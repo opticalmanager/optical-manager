@@ -259,6 +259,7 @@ export function OrdersTableClient({
             syncStatus: inv.syncStatus,
             syncError: inv.syncError,
             queueId: inv.id,
+            shopId: inv.shopId,
           };
         });
 

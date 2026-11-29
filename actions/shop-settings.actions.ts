@@ -8,6 +8,7 @@ import { profiles } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import type { FormState } from "@/utils/validators";
 import { hasModulePermission } from "@/utils/permissions";
+import { resolveAuthorizedShop } from "@/lib/tenant-guard";
 import * as z from "zod";
 
 // Zod schema for Shop Profile & Compliance
@@ -246,23 +247,38 @@ export async function toggleStaffActiveAction(
 /**
  * Server Action: Get Shop settings config (for client components).
  */
-export async function getShopSettingsAction(): Promise<{ success: boolean; data?: any; message?: string }> {
-  const user = await getCurrentUser();
-  if (!user || !user.organizationId) {
-    return { success: false, message: "Unauthorized." };
-  }
-  if (!user.shopId) {
-    return { success: false, message: "No active shop assigned." };
-  }
-
+export async function getShopSettingsAction(
+  requestedShopId?: string
+): Promise<{ success: boolean; data?: any; message?: string }> {
   try {
-    const shop = await getShopById(user.shopId, user.organizationId);
+    const user = await getCurrentUser();
+    if (!user || !user.organizationId) {
+      return { success: false, message: "Unauthorized." };
+    }
+
+    const targetShopId = await resolveAuthorizedShop(user, requestedShopId);
+    if (!targetShopId) {
+      return { success: false, message: "No active shop assigned." };
+    }
+
+    const shop = await getShopById(targetShopId, user.organizationId);
     if (!shop) {
       return { success: false, message: "Shop not found." };
     }
-    return { success: true, data: { name: shop.name, phone: shop.phone, settings: shop.settings } };
+
+    return {
+      success: true,
+      data: {
+        id: shop.id,
+        organizationId: shop.organizationId,
+        name: shop.name,
+        phone: shop.phone,
+        address: shop.address || "",
+        settings: shop.settings || {},
+      },
+    };
   } catch (error: any) {
     console.error("[getShopSettingsAction] error:", error);
-    return { success: false, message: "Failed to retrieve settings." };
+    return { success: false, message: error.message || "Failed to retrieve settings." };
   }
 }

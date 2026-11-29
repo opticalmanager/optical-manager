@@ -22,6 +22,7 @@ export function parseWhatsAppTemplate(template: string, variables: Record<string
  */
 export function openWhatsAppChat(phoneNumber: string, messageText: string): void {
   if (!phoneNumber) return;
+  if (typeof window === "undefined" || typeof document === "undefined") return;
 
   // 1. Clean non-digit characters
   let cleanPhone = phoneNumber.replace(/[^\d]/g, "");

@@ -62,6 +62,7 @@ export interface OrderItem {
   syncStatus?: "PENDING" | "SYNCING" | "SYNCED" | "FAILED";
   syncError?: string | null;
   queueId?: string;
+  shopId?: string;
 }
 
 export interface PriorityReminder {
@@ -390,6 +391,7 @@ export async function getOrdersDashboardData(params: {
         customerPhone: customers.phone,
         customerEmail: customers.email,
         receiptId: orders.receiptId,
+        shopId: invoices.shopId,
       })
       .from(invoices)
       .innerJoin(customers, eq(invoices.customerId, customers.id))
