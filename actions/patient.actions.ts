@@ -11,6 +11,7 @@ import { generateInvoiceNumber } from "@/services/invoice.service";
 import { generateOrderNumber, generateReceiptNumber } from "@/services/receipt.service";
 import { patientVisitSchema } from "@/utils/validators";
 import { safeParseDate, safeToISODate } from "@/lib/invoice-helpers";
+import { sanitizePrescriptionRow } from "@/lib/numeric-sanitize";
 import { revalidatePath } from "next/cache";
 
 export type ActionResponse = {
@@ -375,79 +376,83 @@ export async function registerPatientAndInvoiceAction(
       // 3. Save Prescriptions if enabled
       if (data.prescriptionEnabled) {
         if (data.prescriptionType.distance && data.distancePrescription) {
-          const dp = data.distancePrescription;
-          await tx.insert(prescriptions).values({
-            customerId: customerRecord.id,
-            shopId,
-            organizationId: user.organizationId!,
-            prescriptionType: "DISTANCE",
-            rightSphere: dp.rightSphere || null,
-            rightCylinder: dp.rightCylinder || null,
-            rightAxis: dp.rightAxis || null,
-            rightAdd: dp.rightAdd || null,
-            rightNv: dp.rightNv || null,
-            caddRight: dp.caddRight || null,
-            leftSphere: dp.leftSphere || null,
-            leftCylinder: dp.leftCylinder || null,
-            leftAxis: dp.leftAxis || null,
-            leftAdd: dp.leftAdd || null,
-            leftNv: dp.leftNv || null,
-            caddLeft: dp.caddLeft || null,
-            rxNumber: data.rxNumber || null,
-            rxCategory: data.rxCategory || "SPECTACLES",
-            lensType: data.lensType || null,
-            pdRight: dp.pdRight || null,
-            pdLeft: dp.pdLeft || null,
-            pd: dp.pd || null,
-            doctorName: data.doctorName || null,
-            partyName: data.partyName || null,
-            frameName: data.frameName || null,
-            estimatedDelivery: safeToISODate(data.estimatedDelivery),
-            specialInstructions: data.specialInstructions || null,
-            notes: data.prescriptionNotes || null,
-            prescribedBy: data.doctorName || null,
-            prescribedAt: rxDateStr,
-            createdAt: rxCreatedAt,
-            updatedAt: rxCreatedAt,
-          });
+          const dp = sanitizePrescriptionRow(data.distancePrescription);
+          if (dp) {
+            await tx.insert(prescriptions).values({
+              customerId: customerRecord.id,
+              shopId,
+              organizationId: user.organizationId!,
+              prescriptionType: "DISTANCE",
+              rightSphere: dp.rightSphere,
+              rightCylinder: dp.rightCylinder,
+              rightAxis: dp.rightAxis,
+              rightAdd: dp.rightAdd,
+              rightNv: dp.rightNv,
+              caddRight: dp.caddRight,
+              leftSphere: dp.leftSphere,
+              leftCylinder: dp.leftCylinder,
+              leftAxis: dp.leftAxis,
+              leftAdd: dp.leftAdd,
+              leftNv: dp.leftNv,
+              caddLeft: dp.caddLeft,
+              rxNumber: data.rxNumber || null,
+              rxCategory: data.rxCategory || "SPECTACLES",
+              lensType: data.lensType || null,
+              pdRight: dp.pdRight,
+              pdLeft: dp.pdLeft,
+              pd: dp.pd,
+              doctorName: data.doctorName || null,
+              partyName: data.partyName || null,
+              frameName: data.frameName || null,
+              estimatedDelivery: safeToISODate(data.estimatedDelivery),
+              specialInstructions: data.specialInstructions || null,
+              notes: data.prescriptionNotes || null,
+              prescribedBy: data.doctorName || null,
+              prescribedAt: rxDateStr,
+              createdAt: rxCreatedAt,
+              updatedAt: rxCreatedAt,
+            });
+          }
         }
 
         if (data.prescriptionType.near && data.nearPrescription) {
-          const np = data.nearPrescription;
-          await tx.insert(prescriptions).values({
-            customerId: customerRecord.id,
-            shopId,
-            organizationId: user.organizationId!,
-            prescriptionType: "NEAR",
-            rightSphere: np.rightSphere || null,
-            rightCylinder: np.rightCylinder || null,
-            rightAxis: np.rightAxis || null,
-            rightAdd: np.rightAdd || null,
-            rightNv: np.rightNv || null,
-            caddRight: np.caddRight || null,
-            leftSphere: np.leftSphere || null,
-            leftCylinder: np.leftCylinder || null,
-            leftAxis: np.leftAxis || null,
-            leftAdd: np.leftAdd || null,
-            leftNv: np.leftNv || null,
-            caddLeft: np.caddLeft || null,
-            rxNumber: data.rxNumber || null,
-            rxCategory: data.rxCategory || "SPECTACLES",
-            lensType: data.lensType || null,
-            pdRight: np.pdRight || null,
-            pdLeft: np.pdLeft || null,
-            pd: np.pd || null,
-            doctorName: data.doctorName || null,
-            partyName: data.partyName || null,
-            frameName: data.frameName || null,
-            estimatedDelivery: safeToISODate(data.estimatedDelivery),
-            specialInstructions: data.specialInstructions || null,
-            notes: data.prescriptionNotes || null,
-            prescribedBy: data.doctorName || null,
-            prescribedAt: rxDateStr,
-            createdAt: rxCreatedAt,
-            updatedAt: rxCreatedAt,
-          });
+          const np = sanitizePrescriptionRow(data.nearPrescription);
+          if (np) {
+            await tx.insert(prescriptions).values({
+              customerId: customerRecord.id,
+              shopId,
+              organizationId: user.organizationId!,
+              prescriptionType: "NEAR",
+              rightSphere: np.rightSphere,
+              rightCylinder: np.rightCylinder,
+              rightAxis: np.rightAxis,
+              rightAdd: np.rightAdd,
+              rightNv: np.rightNv,
+              caddRight: np.caddRight,
+              leftSphere: np.leftSphere,
+              leftCylinder: np.leftCylinder,
+              leftAxis: np.leftAxis,
+              leftAdd: np.leftAdd,
+              leftNv: np.leftNv,
+              caddLeft: np.caddLeft,
+              rxNumber: data.rxNumber || null,
+              rxCategory: data.rxCategory || "SPECTACLES",
+              lensType: data.lensType || null,
+              pdRight: np.pdRight,
+              pdLeft: np.pdLeft,
+              pd: np.pd,
+              doctorName: data.doctorName || null,
+              partyName: data.partyName || null,
+              frameName: data.frameName || null,
+              estimatedDelivery: safeToISODate(data.estimatedDelivery),
+              specialInstructions: data.specialInstructions || null,
+              notes: data.prescriptionNotes || null,
+              prescribedBy: data.doctorName || null,
+              prescribedAt: rxDateStr,
+              createdAt: rxCreatedAt,
+              updatedAt: rxCreatedAt,
+            });
+          }
         }
       }
 

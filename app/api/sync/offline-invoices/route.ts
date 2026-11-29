@@ -11,12 +11,17 @@ import {
   receipts,
   profiles,
 } from "@/db/schema";
-import { eq, and, ilike, sql } from "drizzle-orm";
+import { eq, and, ilike } from "drizzle-orm";
 import { patientVisitSchema } from "@/utils/validators";
 import { generateRegistrationId } from "@/services/customer.service";
 import { generateInvoiceNumber } from "@/services/invoice.service";
 import { generateReceiptNumber, generateOrderNumber } from "@/services/receipt.service";
 import { decrementInventoryStock, ingestCustomProductToInventory } from "@/services/inventory.service";
+import {
+  sanitizeOfflinePayloadForSync,
+  sanitizePrescriptionRow,
+} from "@/lib/numeric-sanitize";
+import { safeToISODate } from "@/lib/invoice-helpers";
 
 function isUuid(val: string | null | undefined): boolean {
   if (!val || typeof val !== "string") return false;
@@ -89,8 +94,9 @@ export async function POST(request: Request) {
           continue;
         }
 
-        // 2. Validate payload using patientVisitSchema
-        const validation = patientVisitSchema.safeParse(payload);
+        // 2. Sanitize legacy/dirty numeric fields before Zod validation & DB insertion
+        const sanitizedPayload = sanitizeOfflinePayloadForSync(payload);
+        const validation = patientVisitSchema.safeParse(sanitizedPayload);
         if (!validation.success) {
           const errList = validation.error.errors
             .map((e) => `${e.path.join(".")}: ${e.message}`)
@@ -158,7 +164,7 @@ export async function POST(request: Request) {
                   fullName: data.customer.fullName,
                   email: data.customer.email || null,
                   phone: data.customer.phone,
-                  dateOfBirth: data.customer.dateOfBirth || null,
+                  dateOfBirth: safeToISODate(data.customer.dateOfBirth),
                   address: data.customer.address || null,
                   city: data.customer.city || null,
                   state: data.customer.state || null,
@@ -177,50 +183,86 @@ export async function POST(request: Request) {
             }
           }
 
-          // Save Prescriptions if enabled
+          // Compute shared optical Rx timestamps/dates safely
+          const offlineEffectiveDate = offlineCreatedAt ? new Date(offlineCreatedAt) : new Date();
+          const rxDateStr =
+            safeToISODate(data.prescribedAt) ||
+            safeToISODate(offlineEffectiveDate) ||
+            new Date().toISOString().split("T")[0];
+          const explicitEstDelivery = safeToISODate(data.estimatedDelivery);
+
+          // Save Prescriptions if enabled (strictly sanitized for PostgreSQL DECIMAL columns)
           if (data.prescriptionEnabled) {
+            const commonRxMeta = {
+              rxNumber: data.rxNumber || null,
+              rxCategory: data.rxCategory || "SPECTACLES",
+              lensType: data.lensType || null,
+              doctorName: data.doctorName || null,
+              partyName: data.partyName || null,
+              frameName: data.frameName || null,
+              estimatedDelivery: explicitEstDelivery,
+              specialInstructions: data.specialInstructions || null,
+              notes: data.prescriptionNotes || null,
+              prescribedBy: data.doctorName || null,
+              prescribedAt: rxDateStr,
+              createdAt: offlineEffectiveDate,
+              updatedAt: offlineEffectiveDate,
+            };
+
             if (data.prescriptionType.distance && data.distancePrescription) {
-              const dp = data.distancePrescription;
-              await tx.insert(prescriptions).values({
-                customerId: customerId!,
-                shopId: effectiveShopId,
-                organizationId,
-                prescriptionType: "DISTANCE",
-                rightSphere: dp.rightSphere || null,
-                rightCylinder: dp.rightCylinder || null,
-                rightAxis: dp.rightAxis || null,
-                rightNv: dp.rightNv || null,
-                rightAdd: dp.rightAdd || null,
-                leftSphere: dp.leftSphere || null,
-                leftCylinder: dp.leftCylinder || null,
-                leftAxis: dp.leftAxis || null,
-                leftNv: dp.leftNv || null,
-                leftAdd: dp.leftAdd || null,
-                doctorName: data.doctorName || null,
-                notes: data.prescriptionNotes || null,
-                prescribedAt: data.prescribedAt || null,
-              });
+              const dp = sanitizePrescriptionRow(data.distancePrescription);
+              if (dp) {
+                await tx.insert(prescriptions).values({
+                  customerId: customerId!,
+                  shopId: effectiveShopId,
+                  organizationId,
+                  prescriptionType: "DISTANCE",
+                  rightSphere: dp.rightSphere,
+                  rightCylinder: dp.rightCylinder,
+                  rightAxis: dp.rightAxis,
+                  rightNv: dp.rightNv,
+                  rightAdd: dp.rightAdd,
+                  caddRight: dp.caddRight,
+                  leftSphere: dp.leftSphere,
+                  leftCylinder: dp.leftCylinder,
+                  leftAxis: dp.leftAxis,
+                  leftNv: dp.leftNv,
+                  leftAdd: dp.leftAdd,
+                  caddLeft: dp.caddLeft,
+                  pd: dp.pd,
+                  pdRight: dp.pdRight,
+                  pdLeft: dp.pdLeft,
+                  ...commonRxMeta,
+                });
+              }
             }
 
             if (data.prescriptionType.near && data.nearPrescription) {
-              const np = data.nearPrescription;
-              await tx.insert(prescriptions).values({
-                customerId: customerId!,
-                shopId: effectiveShopId,
-                organizationId,
-                prescriptionType: "NEAR",
-                rightSphere: np.rightSphere || null,
-                rightCylinder: np.rightCylinder || null,
-                rightAxis: np.rightAxis || null,
-                rightNv: np.rightNv || null,
-                leftSphere: np.leftSphere || null,
-                leftCylinder: np.leftCylinder || null,
-                leftAxis: np.leftAxis || null,
-                leftNv: np.leftNv || null,
-                doctorName: data.doctorName || null,
-                notes: data.prescriptionNotes || null,
-                prescribedAt: data.prescribedAt || null,
-              });
+              const np = sanitizePrescriptionRow(data.nearPrescription);
+              if (np) {
+                await tx.insert(prescriptions).values({
+                  customerId: customerId!,
+                  shopId: effectiveShopId,
+                  organizationId,
+                  prescriptionType: "NEAR",
+                  rightSphere: np.rightSphere,
+                  rightCylinder: np.rightCylinder,
+                  rightAxis: np.rightAxis,
+                  rightNv: np.rightNv,
+                  rightAdd: np.rightAdd,
+                  caddRight: np.caddRight,
+                  leftSphere: np.leftSphere,
+                  leftCylinder: np.leftCylinder,
+                  leftAxis: np.leftAxis,
+                  leftNv: np.leftNv,
+                  leftAdd: np.leftAdd,
+                  caddLeft: np.caddLeft,
+                  pd: np.pd,
+                  pdRight: np.pdRight,
+                  pdLeft: np.pdLeft,
+                  ...commonRxMeta,
+                });
+              }
             }
           }
 
@@ -250,21 +292,27 @@ export async function POST(request: Request) {
             }
           }
 
+          const extraDiscount = Math.max(0, Number(data.additionalDiscount || 0) || 0);
+          const effectiveDiscount = calculatedDiscount + extraDiscount;
           const taxableAmount = Math.max(0, subtotal - calculatedDiscount);
-          const grandTotal = Math.round((taxableAmount + totalTax) * 100) / 100;
+          const computedGrandTotal = Math.round((taxableAmount + totalTax) * 100) / 100;
+          const grandTotal = Math.max(0, Math.round((computedGrandTotal - extraDiscount) * 100) / 100);
 
-          const amountPaid = typeof data.amountPaid === "number" ? Math.max(0, data.amountPaid) : grandTotal;
-          const balanceDue = Math.max(0, grandTotal - amountPaid);
+          const appliedCredit = typeof data.creditApplied === "number" ? Math.max(0, data.creditApplied) : 0;
+          const netPayable = Math.max(0, grandTotal - appliedCredit);
+          const amountPaid = typeof data.amountPaid === "number" ? Math.max(0, data.amountPaid) : netPayable;
+          const balanceDue = Math.max(0, Math.round((netPayable - amountPaid) * 100) / 100);
           const paymentStatus = balanceDue <= 0 ? "PAID" : "PENDING";
 
-          // Calculate estimated delivery
-          let deliveryDate = null;
-          if (data.deliveryDays && data.deliveryDays > 0) {
-            const d = new Date();
+          // Calculate estimated delivery (preferring explicit QuickEdit override if present)
+          let deliveryDate: string | null = explicitEstDelivery;
+          if (!deliveryDate && data.deliveryDays && data.deliveryDays > 0) {
+            const d = new Date(offlineEffectiveDate);
             d.setDate(d.getDate() + data.deliveryDays);
             deliveryDate = d.toISOString().split("T")[0];
           }
 
+          const resolvedFulfillmentStatus = data.fulfillmentStatus || "PROCESSING";
           const instructionsWithQueue = `${data.specialInstructions || ""} ${queueMarker} [TEMP_OFFLINE_NO:${offlineInvoiceNumber}]`.trim();
 
           const [invoice] = await tx
@@ -275,21 +323,22 @@ export async function POST(request: Request) {
               customerId: customerId!,
               invoiceNumber: serverInvoiceNumber,
               subtotal: String(subtotal.toFixed(2)),
-              discount: String(calculatedDiscount.toFixed(2)),
+              discount: String(effectiveDiscount.toFixed(2)),
               discountPercent: String((data.discountPercent || 0).toFixed(2)),
               tax: String(totalTax.toFixed(2)),
               taxPercent: String((data.taxPercent || 0).toFixed(2)),
               total: String(grandTotal.toFixed(2)),
               status: paymentStatus,
               paymentMethod: (data.paymentMethod as any) || "CASH",
+              fulfillmentStatus: resolvedFulfillmentStatus,
               amountPaid: String(amountPaid.toFixed(2)),
-              creditApplied: "0.00",
+              creditApplied: String(appliedCredit.toFixed(2)),
               balanceDue: String(balanceDue.toFixed(2)),
               notes: data.notes || null,
               specialInstructions: instructionsWithQueue,
               soldBy: data.soldBy || null,
               estimatedDelivery: deliveryDate,
-              createdAt: offlineCreatedAt ? new Date(offlineCreatedAt) : new Date(),
+              createdAt: offlineEffectiveDate,
             })
             .returning();
 
@@ -368,6 +417,7 @@ export async function POST(request: Request) {
               amountPaid: String(amountPaid.toFixed(2)),
               balanceDue: String(balanceDue.toFixed(2)),
               paymentMethod: (data.paymentMethod as any) || "CASH",
+              transactionId: data.transactionId || null,
               createdAt: effectiveDate,
               updatedAt: effectiveDate,
             })

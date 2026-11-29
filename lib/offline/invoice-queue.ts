@@ -1,6 +1,7 @@
 import { offlineDB, type OfflineQueuedInvoice } from "./db";
 import { warmCache } from "./cache-warmer";
 import { syncOfflineMutations } from "./mutation-queue";
+import { sanitizeOfflinePayloadForSync } from "@/lib/numeric-sanitize";
 
 /**
  * Generates the next sequential offline invoice number for a shop.
@@ -54,13 +55,15 @@ export async function enqueueOfflineInvoice(
     } catch {}
   }
 
+  const sanitizedPayload = sanitizeOfflinePayloadForSync(payload);
+
   const queuedInvoice: OfflineQueuedInvoice = {
     id: queueId,
     shopId,
     organizationId: effectiveOrgId,
     offlineInvoiceNumber,
     payload: {
-      ...payload,
+      ...sanitizedPayload,
       organizationId: effectiveOrgId,
       offlineQueueId: queueId,
       offlineInvoiceNumber,
@@ -73,19 +76,20 @@ export async function enqueueOfflineInvoice(
   let calculatedSubtotal = 0;
   let calculatedTax = 0;
   let calculatedDiscount = 0;
-  if (Array.isArray(payload.invoiceItems)) {
-    for (const item of payload.invoiceItems) {
+  if (Array.isArray(sanitizedPayload.invoiceItems)) {
+    for (const item of sanitizedPayload.invoiceItems) {
       calculatedSubtotal += (Number(item.unitPrice) || 0) * (Number(item.quantity) || 1);
       calculatedDiscount += Number(item.discountAmount) || 0;
       calculatedTax += (Number(item.cgstAmount) || 0) + (Number(item.sgstAmount) || 0) + (Number(item.igstAmount) || 0);
     }
   }
+  const extraDiscount = Number(sanitizedPayload.additionalDiscount) || 0;
   const taxable = Math.max(0, calculatedSubtotal - calculatedDiscount);
-  const calculatedGrandTotal = taxable + calculatedTax;
+  const calculatedGrandTotal = Math.max(0, taxable + calculatedTax - extraDiscount);
 
-  const total = payload.total !== undefined ? Number(payload.total) : calculatedGrandTotal;
-  const amountPaid = payload.amountPaid !== undefined ? Number(payload.amountPaid) : total;
-  const balanceDue = payload.balanceDue !== undefined ? Number(payload.balanceDue) : Math.max(0, total - amountPaid);
+  const total = sanitizedPayload.total !== undefined ? Number(sanitizedPayload.total) : calculatedGrandTotal;
+  const amountPaid = sanitizedPayload.amountPaid !== undefined ? Number(sanitizedPayload.amountPaid) : total;
+  const balanceDue = sanitizedPayload.balanceDue !== undefined ? Number(sanitizedPayload.balanceDue) : Math.max(0, total - amountPaid);
 
   const customerName = payload.customer?.fullName || "Walk-in Patient";
   const customerPhone = payload.customer?.phone || null;
@@ -396,6 +400,161 @@ export async function deleteOfflineInvoice(queueId: string): Promise<boolean> {
   }
 }
 
+export interface OfflineQueueInvoiceUpdateInput {
+  fulfillmentStatus?: "PROCESSING" | "READY" | "DELIVERED" | "ON_HOLD";
+  estimatedDelivery?: string | null;
+  paymentMethod?: "CASH" | "CARD" | "UPI" | "BANK_TRANSFER";
+  amountPaid?: number;
+  additionalDiscount?: number;
+  additionalDiscountIncrement?: number;
+  balanceDue?: number;
+  transactionId?: string;
+}
+
+/**
+ * Updates a still-queued offline invoice locally across offline_invoices_queue,
+ * cached_invoices, and cached_orders before cloud sync completes.
+ */
+export async function updateOfflineQueuedInvoice(
+  queueId: string,
+  updates: OfflineQueueInvoiceUpdateInput
+): Promise<{ success: boolean; message: string; updatedRecord?: OfflineQueuedInvoice }> {
+  try {
+    const existing = await offlineDB.offline_invoices_queue.get(queueId);
+    if (!existing) {
+      return { success: false, message: "Offline invoice record not found in local queue." };
+    }
+    if (existing.syncStatus === "SYNCED" && existing.serverInvoiceId) {
+      return { success: false, message: "This invoice has already synced to Cloud. Refresh to continue." };
+    }
+
+    const prevPayload = existing.payload || {};
+    const items: any[] = prevPayload.invoiceItems || prevPayload.items || [];
+    let subtotal = 0;
+    let itemDiscount = 0;
+    let totalTax = 0;
+    for (const it of items) {
+      subtotal += (Number(it.unitPrice) || 0) * (Number(it.quantity) || 1);
+      itemDiscount += Number(it.discountAmount) || 0;
+      totalTax += (Number(it.cgstAmount) || 0) + (Number(it.sgstAmount) || 0) + (Number(it.igstAmount) || 0);
+    }
+
+    const prevExtraDiscount = Math.max(0, Number(prevPayload.additionalDiscount) || 0);
+    const nextAdditionalDiscount =
+      updates.additionalDiscount !== undefined
+        ? Math.max(0, Number(updates.additionalDiscount) || 0)
+        : updates.additionalDiscountIncrement !== undefined
+        ? Math.max(0, prevExtraDiscount + (Number(updates.additionalDiscountIncrement) || 0))
+        : prevExtraDiscount;
+
+    const netTotal = Math.max(0, Math.round((Math.max(0, subtotal - itemDiscount) + totalTax - nextAdditionalDiscount) * 100) / 100);
+    const appliedCredit = Math.max(0, Number(prevPayload.creditApplied) || 0);
+    const netPayable = Math.max(0, netTotal - appliedCredit);
+
+    const nextAmountPaid =
+      updates.amountPaid !== undefined
+        ? Math.max(0, Number(updates.amountPaid) || 0)
+        : Math.max(0, Number(prevPayload.amountPaid) || 0);
+
+    const nextBalanceDue =
+      updates.balanceDue !== undefined
+        ? Math.max(0, Number(updates.balanceDue) || 0)
+        : Math.max(0, Math.round((netPayable - nextAmountPaid) * 100) / 100);
+
+    const nextFulfillmentStatus =
+      updates.fulfillmentStatus ?? prevPayload.fulfillmentStatus ?? "PROCESSING";
+    const nextEstimatedDelivery =
+      updates.estimatedDelivery !== undefined
+        ? updates.estimatedDelivery
+        : (prevPayload.estimatedDelivery ?? null);
+    const nextPaymentMethod =
+      updates.paymentMethod ?? prevPayload.paymentMethod ?? "CASH";
+    const nextTransactionId =
+      updates.transactionId !== undefined
+        ? updates.transactionId
+        : prevPayload.transactionId;
+
+    const nextPayload = sanitizeOfflinePayloadForSync({
+      ...prevPayload,
+      fulfillmentStatus: nextFulfillmentStatus,
+      estimatedDelivery: nextEstimatedDelivery,
+      paymentMethod: nextPaymentMethod,
+      amountPaid: nextAmountPaid,
+      additionalDiscount: nextAdditionalDiscount,
+      balanceDue: nextBalanceDue,
+      total: netTotal,
+      ...(nextTransactionId ? { transactionId: nextTransactionId } : {}),
+    });
+
+    const nowIso = new Date().toISOString();
+    const nextPaymentStatus: "PAID" | "PARTIALLY_PAID" | "UNPAID" =
+      nextBalanceDue <= 0 ? "PAID" : nextAmountPaid > 0 ? "PARTIALLY_PAID" : "UNPAID";
+    const mappedOrderStatus: "PENDING" | "PROCESSING" | "READY" | "DELIVERED" =
+      nextFulfillmentStatus === "ON_HOLD" ? "PENDING" : nextFulfillmentStatus;
+
+    const updatedRecord: OfflineQueuedInvoice = {
+      ...existing,
+      payload: nextPayload,
+      syncStatus: "PENDING",
+      syncError: null,
+    };
+
+    await offlineDB.transaction(
+      "rw",
+      [
+        offlineDB.offline_invoices_queue,
+        offlineDB.cached_invoices,
+        offlineDB.cached_orders,
+      ],
+      async () => {
+        await offlineDB.offline_invoices_queue.put(updatedRecord);
+
+        await offlineDB.cached_invoices.update(queueId, {
+          discount: (itemDiscount + nextAdditionalDiscount).toFixed(2),
+          total: netTotal.toFixed(2),
+          amountPaid: nextAmountPaid.toFixed(2),
+          balanceDue: nextBalanceDue.toFixed(2),
+          paymentMethod: nextPaymentMethod,
+          status: nextBalanceDue <= 0 ? "PAID" : "PENDING",
+          fulfillmentStatus: nextFulfillmentStatus,
+          estimatedDelivery: nextEstimatedDelivery,
+          updatedAt: nowIso,
+        });
+
+        await offlineDB.cached_orders.update(queueId, {
+          totalAmount: netTotal.toFixed(2),
+          paidAmount: nextAmountPaid.toFixed(2),
+          dueAmount: nextBalanceDue.toFixed(2),
+          status: mappedOrderStatus,
+          paymentStatus: nextPaymentStatus,
+          deliveryDate: nextEstimatedDelivery,
+          updatedAt: nowIso,
+        });
+      }
+    );
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("offline-databank-updated", {
+          detail: { queueId, action: "updated", timestamp: nowIso },
+        })
+      );
+    }
+
+    return {
+      success: true,
+      message: "Offline invoice updated locally.",
+      updatedRecord,
+    };
+  } catch (err: any) {
+    console.error("[OfflineQueue] Failed to update offline invoice:", err);
+    return {
+      success: false,
+      message: err?.message || "Failed to update local offline invoice.",
+    };
+  }
+}
+
 /**
  * Pushes queued offline invoices to cloud server with resilient shop resolution and stale lock protection.
  */
@@ -469,7 +628,7 @@ export async function syncOfflineInvoices(
           offlineQueueId: inv.id,
           offlineInvoiceNumber: inv.offlineInvoiceNumber,
           payload: {
-            ...inv.payload,
+            ...sanitizeOfflinePayloadForSync(inv.payload),
             shopId: inv.payload?.shopId || effectiveShopId,
           },
           createdAt: inv.createdAt,

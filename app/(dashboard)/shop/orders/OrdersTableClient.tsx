@@ -3,6 +3,7 @@
 import { Eye as RxEyeIcon } from "lucide-react";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { FileDown, ChevronLeft, ChevronRight, Receipt, FileCheck, ChevronDown, ExternalLink, Pencil, Lock, Search, FileText, UploadCloud, RefreshCw, AlertCircle, Clock } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
@@ -188,6 +189,7 @@ export function OrdersTableClient({
   limit,
   canEditOrders = false,
 }: OrdersTableClientProps) {
+  const router = useRouter();
   const { shopId } = useOffline();
   const [ordersList, setOrdersList] = useState<OrderItem[]>(orders);
   const [selectedOrder, setSelectedOrder] = useState<OrderItem | null>(null);
@@ -218,7 +220,8 @@ export function OrdersTableClient({
             calculatedDiscount += Number(it.discountAmount) || 0;
             totalTax += (Number(it.cgstAmount) || 0) + (Number(it.sgstAmount) || 0) + (Number(it.igstAmount) || 0);
           }
-          const grandTotal = Math.max(0, subtotal - calculatedDiscount) + totalTax;
+          const extraDiscount = Number(p?.additionalDiscount) || 0;
+          const grandTotal = Math.max(0, Math.max(0, subtotal - calculatedDiscount) + totalTax - extraDiscount);
           const total = p?.total !== undefined ? String(p.total) : String(grandTotal.toFixed(2));
           const amountPaid = p?.amountPaid !== undefined ? String(p.amountPaid) : (p?.paidAmount !== undefined ? String(p.paidAmount) : total);
           const balanceDue = p?.balanceDue !== undefined ? String(p.balanceDue) : String(Math.max(0, Number(total) - Number(amountPaid)).toFixed(2));
@@ -233,7 +236,7 @@ export function OrdersTableClient({
             amountPaid,
             balanceDue,
             paymentMethod: p?.paymentMethod || "CASH",
-            fulfillmentStatus: "PROCESSING",
+            fulfillmentStatus: p?.fulfillmentStatus || "PROCESSING",
             estimatedDelivery: p?.estimatedDelivery || null,
             isRescheduled: false,
             customerId: p?.customerId || p?.customer?.id || "",
@@ -339,8 +342,12 @@ export function OrdersTableClient({
       const res = await syncOfflineInvoices(shopId || "", queueId);
       if (res.syncedCount > 0) {
         toast.success("Bill successfully pushed to cloud!", { id: `sync-${queueId}` });
+        router.refresh();
       } else {
-        toast.error("Sync failed. Check device network or error details.", { id: `sync-${queueId}` });
+        const errMsg = res.results?.[0]?.error;
+        toast.error(errMsg ? `Sync failed: ${errMsg}` : "Sync failed. Check device network or error details.", {
+          id: `sync-${queueId}`,
+        });
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to sync", { id: `sync-${queueId}` });
