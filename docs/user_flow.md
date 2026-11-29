@@ -879,6 +879,14 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Staff can click **"View Bill"** in the Documents column to inspect or print the bill via `/shop/invoices/offline/[id]`.
    - Staff can click the inline **"Sync"** button in the Actions column to trigger immediate single-invoice transmission to the cloud.
    - Staff can click an un-synced offline order row to open **`QuickEditModal`**, update fulfillment status / delivery date / record payments / settle dues with discount directly on the queued local bill (auto-syncing immediately when online without server "Invoice not found" errors), or trigger **"Sync to Cloud Now"** from the modal banner.
+   - **Multi-Message WhatsApp Quick Action (`OrdersWhatsAppAction`)**:
+     - Click the green WhatsApp button in the Actions column of any order row to open the multi-action message popover:
+       - *Send Order Form*: Booking confirmation and prescription link.
+       - *Send Tax Invoice*: Official digital tax invoice link (accessible once invoice is generated/settled).
+       - *Send Prescription*: Dedicated optical prescription link (RE/LE sphere, cylinder, axis, ADD, PD, optometrist).
+       - *Ready for Pickup*: Alert notification that spectacles are ready in-store.
+       - *Payment Reminder*: Outstanding dues and settlement link (highlighted when balanceDue > 0).
+     - **Channel Unification & Zero Cache Lag**: Strictly respects the active store's configured WhatsApp dispatch mode (`desktop_assistant` for 1-click silent counter tool dispatch, `whatsapp_web` for browser/desktop WhatsApp, or `official_api`). When saved in Settings > WhatsApp Utility, settings are immediately written through to IndexedDB and synchronized with server actions, ensuring zero cache lag.
 
 3. **Dedicated Offline Invoices Outbox (`/shop/invoices/offline`)**:
    - Accessible via the Orders table header action menu (*Offline Outbox* with database icon).

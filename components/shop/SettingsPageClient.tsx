@@ -11,6 +11,7 @@ import {
   Share2, ExternalLink, ChevronRight, Eye, Printer
 } from "lucide-react";
 import { toast } from "sonner";
+import { offlineDB } from "@/lib/offline/db";
 import { updateShopProfileAction, updateShopSettingsConfigAction, updateShopDocumentTemplatesAction, toggleStaffActiveAction } from "@/actions/shop-settings.actions";
 import { resolvePrescriptionDisplaySettings, DEFAULT_PRESCRIPTION_ADVISORY_NOTE } from "@/lib/document-config";
 import { parseWhatsAppTemplate } from "@/utils/whatsapp-parser";
@@ -406,6 +407,40 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
       const res = await updateShopSettingsConfigAction(shop.id, { [key]: value });
       if (res.success) {
         toast.success(successMsg);
+
+        // Immediate write-through to IndexedDB so local cache is never stale
+        if (shop?.id && typeof window !== "undefined") {
+          try {
+            const existing = await offlineDB.cached_shop_profile.get(shop.id);
+            const currentSettings = existing?.settings || shop.settings || {};
+            const updatedSettings = { ...currentSettings, [key]: value };
+
+            if (existing) {
+              await offlineDB.cached_shop_profile.update(shop.id, {
+                settings: updatedSettings,
+                updatedAt: new Date().toISOString(),
+              });
+            } else {
+              await offlineDB.cached_shop_profile.put({
+                id: shop.id,
+                organizationId: shop.organizationId,
+                name: shop.name,
+                phone: shop.phone,
+                address: shop.address,
+                settings: updatedSettings,
+                updatedAt: new Date().toISOString(),
+              });
+            }
+
+            window.dispatchEvent(
+              new CustomEvent("offline-databank-updated", {
+                detail: { shopId: shop.id, timestamp: new Date().toISOString() },
+              })
+            );
+          } catch (dexieErr) {
+            console.warn("[SettingsPageClient] Failed to write through to cached_shop_profile:", dexieErr);
+          }
+        }
       } else {
         toast.error(res.message);
       }

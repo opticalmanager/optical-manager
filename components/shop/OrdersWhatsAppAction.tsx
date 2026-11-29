@@ -80,27 +80,60 @@ export function OrdersWhatsAppAction({ order }: OrdersWhatsAppActionProps) {
   const executeDispatch = async (phoneNumber: string, templateKey: string) => {
     setIsSending(true);
     try {
-      // 1. Resolve Shop Settings (from local cache or server)
+      // 1. Resolve Shop Settings (online-first with fast IndexedDB fallback)
       let shopData: any = null;
-      try {
-        const cachedProfiles = await offlineDB.cached_shop_profile.toArray();
-        if (cachedProfiles.length > 0) {
-          shopData = cachedProfiles[0];
-        }
-      } catch {}
+      const isDeviceOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
 
-      if (!shopData && typeof navigator !== "undefined" && navigator.onLine) {
+      if (isDeviceOnline) {
         try {
-          const settingsRes = await getShopSettingsAction();
-          if (settingsRes.success && settingsRes.data) {
+          const fetchPromise = getShopSettingsAction(order.shopId);
+          const timeoutPromise = new Promise<{ success: false }>((resolve) =>
+            setTimeout(() => resolve({ success: false }), 2500)
+          );
+          const settingsRes = await Promise.race([fetchPromise, timeoutPromise]);
+          if (settingsRes && "success" in settingsRes && settingsRes.success && settingsRes.data) {
             shopData = settingsRes.data;
+            if (shopData.id) {
+              offlineDB.cached_shop_profile
+                .put({
+                  id: shopData.id,
+                  organizationId: shopData.organizationId || "",
+                  name: shopData.name,
+                  phone: shopData.phone,
+                  address: shopData.address,
+                  settings: shopData.settings,
+                  updatedAt: new Date().toISOString(),
+                })
+                .catch(() => {});
+            }
           }
-        } catch {}
+        } catch (fetchErr) {
+          console.warn("[OrdersWhatsAppAction] Live settings fetch error:", fetchErr);
+        }
       }
+
+      if (!shopData) {
+        try {
+          if (order.shopId) {
+            shopData = await offlineDB.cached_shop_profile.get(order.shopId);
+          }
+          if (!shopData) {
+            const cachedProfiles = await offlineDB.cached_shop_profile.toArray();
+            if (cachedProfiles.length > 0) {
+              shopData = (order.shopId ? cachedProfiles.find((p) => p.id === order.shopId) : null) || cachedProfiles[0];
+            }
+          }
+        } catch (dexieErr) {
+          console.warn("[OrdersWhatsAppAction] IndexedDB fallback read error:", dexieErr);
+        }
+      }
+
+      const targetShopId = shopData?.id || order.shopId;
+      const targetShopSettings = shopData?.settings || {};
 
       // 2. Resolve Template Config
       const templateConfig =
-        shopData?.settings?.whatsappTemplates?.[templateKey] ||
+        targetShopSettings?.whatsappTemplates?.[templateKey] ||
         shopData?.whatsappTemplates?.[templateKey];
 
       const isEnabled = templateConfig?.enabled ?? true;
@@ -112,7 +145,7 @@ export function OrdersWhatsAppAction({ order }: OrdersWhatsAppActionProps) {
       // 3. Resolve Template Text with Industrial Optical Default Fallback
       const templateText = getWhatsAppTemplateText(
         templateKey,
-        shopData?.settings?.whatsappTemplates || shopData?.whatsappTemplates
+        targetShopSettings?.whatsappTemplates || shopData?.whatsappTemplates
       );
 
       // 4. If prescription template, resolve customer optical prescription
@@ -183,8 +216,8 @@ export function OrdersWhatsAppAction({ order }: OrdersWhatsAppActionProps) {
           mediaType: "DOCUMENT",
           templateKey,
           recipientName: order.customerName,
-          shopId: shopData?.id,
-          shopSettings: shopData?.settings,
+          shopId: targetShopId,
+          shopSettings: targetShopSettings,
           metadata: {
             orderId: order.id,
             invoiceId: order.invoiceId,
@@ -201,6 +234,8 @@ export function OrdersWhatsAppAction({ order }: OrdersWhatsAppActionProps) {
         } else {
           toast.success("Message queued in Optical Manager Tool! (Sent on reconnect)");
         }
+      } else if (res.mode === "official_api") {
+        toast.success("Dispatched via WhatsApp Official Cloud API! ✓");
       } else {
         toast.success("WhatsApp message opened in browser!");
       }
