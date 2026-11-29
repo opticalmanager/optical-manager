@@ -712,6 +712,9 @@ export const patientVisitSchema = z.object({
   amountPaid: z.coerce.number().min(0).default(0),
   creditApplied: z.coerce.number().min(0).default(0),
   balanceDue: z.coerce.number().min(0).default(0),
+  additionalDiscount: z.coerce.number().min(0).default(0),
+  transactionId: z.string().optional().nullable().or(z.literal("")),
+  fulfillmentStatus: z.enum(["PROCESSING", "READY", "DELIVERED", "ON_HOLD"]).optional().nullable(),
   notes: z.string().optional().nullable().or(z.literal("")),
   deliveryDays: z.coerce.number().min(0).default(0),
 });

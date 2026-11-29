@@ -4,6 +4,7 @@ import { db } from "@/lib/drizzle";
 import { prescriptions } from "@/db/schema";
 import { eq, and, desc } from "drizzle-orm";
 import type { Prescription, NewPrescription } from "@/types";
+import { sanitizePrescriptionRow } from "@/lib/numeric-sanitize";
 
 /**
  * Get all prescriptions for a customer.
@@ -63,9 +64,10 @@ export async function getPrescriptionById(
 export async function createPrescription(
   data: NewPrescription
 ): Promise<Prescription> {
+  const sanitized = sanitizePrescriptionRow(data) || data;
   const [prescription] = await db
     .insert(prescriptions)
-    .values(data)
+    .values(sanitized as NewPrescription)
     .returning();
   return prescription;
 }
@@ -78,9 +80,10 @@ export async function updatePrescription(
   organizationId: string,
   data: Partial<NewPrescription>
 ): Promise<Prescription> {
+  const sanitized = sanitizePrescriptionRow(data) || data;
   const [prescription] = await db
     .update(prescriptions)
-    .set({ ...data, updatedAt: new Date() })
+    .set({ ...sanitized, updatedAt: new Date() })
     .where(
       and(
         eq(prescriptions.id, id),

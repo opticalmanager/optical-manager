@@ -4,7 +4,7 @@ import { useState, useTransition, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { X, Calendar, AlertTriangle, Mail, Loader2, ChevronDown, PhoneCall } from "lucide-react";
+import { X, Calendar, AlertTriangle, Mail, Loader2, ChevronDown, PhoneCall, RefreshCw, UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +25,11 @@ import { safeFormatDateLocale } from "@/lib/invoice-helpers";
 import { dispatchWhatsAppMessageAction } from "@/actions/desktop-wa.actions";
 import { offlineDB } from "@/lib/offline/db";
 import { enqueueOfflineMutation } from "@/lib/offline/mutation-queue";
+import {
+  syncOfflineInvoices,
+  updateOfflineQueuedInvoice,
+  type OfflineQueueInvoiceUpdateInput,
+} from "@/lib/offline/invoice-queue";
 import { getLivePublicInvoiceUrl, getLivePublicReceiptUrl, getLivePublicPrescriptionUrl } from "@/lib/gst-utils";
 
 interface QuickEditModalProps {
@@ -39,6 +44,7 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
   const [isPending, startTransition] = useTransition();
   const [isEmailPending, startEmailTransition] = useTransition();
   const [isInvoicePending, startInvoiceTransition] = useTransition();
+  const [isOfflineSyncing, setIsOfflineSyncing] = useState(false);
 
   // Helper to resolve active shopId
   const getActiveShopId = async (): Promise<string> => {
@@ -51,6 +57,73 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
       if (profiles.length > 0) return profiles[0].id;
     } catch {}
     return "";
+  };
+
+  /**
+   * Shared handler for updating an un-synced offline queued bill directly in IndexedDB
+   * and immediately pushing to Cloud when connected (prevents "Invoice not found or unauthorized.").
+   */
+  const applyOfflineQueueAction = async (
+    updates: OfflineQueueInvoiceUpdateInput,
+    localSuccessMessage: string
+  ) => {
+    const queueId = order.queueId || order.id;
+    const res = await updateOfflineQueuedInvoice(queueId, updates);
+    if (!res.success) {
+      toast.error(res.message);
+      return;
+    }
+
+    const isDeviceOnline = typeof navigator !== "undefined" && navigator.onLine;
+    if (isDeviceOnline) {
+      const shopId = await getActiveShopId();
+      const syncRes = await syncOfflineInvoices(shopId, queueId);
+      const itemRes = syncRes.results?.find((r: any) => r.offlineQueueId === queueId);
+      if (itemRes?.success && itemRes?.serverInvoiceId) {
+        toast.success(`Updated & synced to Cloud as #${itemRes.serverInvoiceNumber || "Invoice"}!`);
+        router.refresh();
+        onClose();
+        router.push(`/shop/invoices/${itemRes.serverInvoiceId}`);
+        return;
+      }
+      if (itemRes && !itemRes.success && itemRes.error) {
+        toast.warning(`${localSuccessMessage} (Sync pending: ${itemRes.error})`);
+        onClose();
+        return;
+      }
+    }
+
+    toast.success(localSuccessMessage);
+    onClose();
+  };
+
+  const handleManualSyncOffline = async () => {
+    if (isOfflineSyncing) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      toast.error("Device is currently offline. Connect to the internet to push to Cloud.");
+      return;
+    }
+
+    const queueId = order.queueId || order.id;
+    setIsOfflineSyncing(true);
+    const syncToast = toast.loading("Syncing queued invoice to Cloud...");
+    try {
+      const shopId = await getActiveShopId();
+      const syncRes = await syncOfflineInvoices(shopId, queueId);
+      const itemRes = syncRes.results?.find((r: any) => r.offlineQueueId === queueId);
+      if (itemRes?.success || syncRes.syncedCount > 0) {
+        toast.success(`Synced to Cloud as #${itemRes?.serverInvoiceNumber || "Invoice"}!`, { id: syncToast });
+        router.refresh();
+        onClose();
+      } else {
+        const errMsg = itemRes?.error || "Sync failed. Check network or invoice fields.";
+        toast.error(errMsg, { id: syncToast });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to sync invoice.", { id: syncToast });
+    } finally {
+      setIsOfflineSyncing(false);
+    }
   };
 
   // Get current date string in local YYYY-MM-DD
@@ -217,6 +290,10 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
   };
 
   const handleSendWhatsApp = (key: "invoice_sent" | "order_complete" | "delivery_sent" | "delivery_delay") => {
+    if (order.isOfflinePending) {
+      toast.warning("Please sync this offline bill to Cloud first so public customer document links work.");
+      return;
+    }
     setWhatsappTemplateKey(key);
     const hasPhone = order.customerPhone && order.customerPhone.trim().length >= 10;
     if (hasPhone) {
@@ -267,6 +344,17 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
   // Handle Save (Delivery Status & Date) with offline fallback
   const handleSaveDeliveryDetails = () => {
     startTransition(async () => {
+      if (order.isOfflinePending) {
+        await applyOfflineQueueAction(
+          {
+            fulfillmentStatus,
+            estimatedDelivery: estimatedDelivery || null,
+          },
+          "Delivery details updated on offline bill."
+        );
+        return;
+      }
+
       const isOnline = typeof navigator !== "undefined" && navigator.onLine;
       if (!isOnline) {
         try {
@@ -333,6 +421,10 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
 
   // Handle Send Email
   const handleSendEmail = () => {
+    if (order.isOfflinePending) {
+      toast.warning("Please sync this offline bill to Cloud before sending delivery email alerts.");
+      return;
+    }
     if (!order.customerEmail) {
       toast.warning("No registered email found for this patient");
       return;
@@ -358,6 +450,21 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
   // Handle Generate Invoice (Full Payment)
   const handleGenerateInvoice = () => {
     startInvoiceTransition(async () => {
+      if (order.isOfflinePending) {
+        const currentPaid = parseFloat(order.amountPaid || "0") || 0;
+        const fullPaidTotal = currentPaid + balanceDueNum;
+        await applyOfflineQueueAction(
+          {
+            paymentMethod,
+            amountPaid: fullPaidTotal,
+            balanceDue: 0,
+            transactionId: paymentReference || undefined,
+          },
+          "Full payment recorded on offline bill. Will sync to Cloud when connected."
+        );
+        return;
+      }
+
       try {
         const res = await generateFullPaymentInvoiceAction(order.invoiceId, {
           paymentMethod,
@@ -394,6 +501,19 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
       const currentPaid = parseFloat(order.amountPaid || "0");
       const newAmountPaid = (currentPaid + amount).toFixed(2);
       const newBalanceDue = Math.max(0, balanceDueNum - amount).toFixed(2);
+
+      if (order.isOfflinePending) {
+        await applyOfflineQueueAction(
+          {
+            paymentMethod,
+            amountPaid: currentPaid + amount,
+            balanceDue: Math.max(0, balanceDueNum - amount),
+            transactionId: paymentReference || undefined,
+          },
+          `Partial payment of ₹${amount.toFixed(2)} saved on offline bill.`
+        );
+        return;
+      }
 
       if (!isOnline) {
         try {
@@ -505,6 +625,20 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
       const currentPaid = parseFloat(order.amountPaid || "0");
       const newAmountPaid = (currentPaid + amtRec).toFixed(2);
 
+      if (order.isOfflinePending) {
+        await applyOfflineQueueAction(
+          {
+            paymentMethod,
+            amountPaid: currentPaid + amtRec,
+            additionalDiscountIncrement: disc,
+            balanceDue: 0,
+            transactionId: paymentReference || undefined,
+          },
+          `Offline invoice settled locally (₹${amtRec.toFixed(2)} paid, ₹${disc.toFixed(2)} discount).`
+        );
+        return;
+      }
+
       if (!isOnline) {
         try {
           const shopId = await getActiveShopId();
@@ -613,6 +747,57 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Offline Queue Status Banner (for un-synced local bills) */}
+        {order.isOfflinePending && (
+          <div
+            className={`px-6 py-3 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+              order.syncStatus === "FAILED"
+                ? "bg-rose-50/90 border-rose-200/80 text-rose-900"
+                : "bg-blue-50/80 border-blue-200/70 text-slate-800"
+            }`}
+          >
+            <div className="space-y-0.5 min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                    order.syncStatus === "FAILED"
+                      ? "bg-rose-100 text-rose-700 border-rose-200"
+                      : "bg-blue-100 text-[#0a52c3] border-blue-200"
+                  }`}
+                >
+                  {order.syncStatus === "FAILED" ? "Sync Paused" : "Offline Queue"}
+                </span>
+                <span className="text-xs font-bold">
+                  Stored locally on this device — edits update the queued bill directly and sync to Cloud.
+                </span>
+              </div>
+              {order.syncStatus === "FAILED" && order.syncError && (
+                <p className="text-[11px] font-semibold text-rose-700 break-words">
+                  Sync detail: {order.syncError}
+                </p>
+              )}
+            </div>
+            <Button
+              type="button"
+              onClick={handleManualSyncOffline}
+              disabled={isOfflineSyncing || isPending || isInvoicePending}
+              className="bg-[#0a52c3] hover:bg-[#0845a8] text-white font-black text-xs h-8 px-3.5 rounded-lg flex items-center gap-1.5 shadow-xs border-none cursor-pointer shrink-0"
+            >
+              {isOfflineSyncing ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  Syncing...
+                </>
+              ) : (
+                <>
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  Sync to Cloud Now
+                </>
+              )}
+            </Button>
+          </div>
+        )}
 
         {/* Content Area */}
         <div className="p-6 overflow-y-auto flex-1 bg-white">

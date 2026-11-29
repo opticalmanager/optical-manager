@@ -878,6 +878,7 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
      - `Sync Paused` (Soft rose pill with Alert icon & error tooltip): validation issue or temporary network block.
    - Staff can click **"View Bill"** in the Documents column to inspect or print the bill via `/shop/invoices/offline/[id]`.
    - Staff can click the inline **"Sync"** button in the Actions column to trigger immediate single-invoice transmission to the cloud.
+   - Staff can click an un-synced offline order row to open **`QuickEditModal`**, update fulfillment status / delivery date / record payments / settle dues with discount directly on the queued local bill (auto-syncing immediately when online without server "Invoice not found" errors), or trigger **"Sync to Cloud Now"** from the modal banner.
 
 3. **Dedicated Offline Invoices Outbox (`/shop/invoices/offline`)**:
    - Accessible via the Orders table header action menu (*Offline Outbox* with database icon).

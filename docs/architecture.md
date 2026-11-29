@@ -410,8 +410,10 @@ Optical Manager features an offline-first architecture designed for uninterrupte
    - Renders inline single-order `[Sync]` push action in the Actions column and a direct "View Bill" button in the Documents column linking to `/shop/invoices/offline/[id]`.
    - Listens to `"offline-databank-updated"` custom DOM events to re-hydrate seamlessly the instant synchronization completes.
 
-8. **Self-Healing Sync Engine & Stale-Lock Recovery (`lib/offline/invoice-queue.ts`)**:
+8. **Self-Healing Sync Engine, Payload Sanitization & Queued Quick Actions (`lib/offline/invoice-queue.ts`, `lib/numeric-sanitize.ts`, `QuickEditModal.tsx`)**:
    - `recoverStaleSyncLocks()` automatically scans the local queue for any records stranded in `"SYNCING"` status for >30 seconds (due to network timeout, tab closing, or battery death) and resets them back to `"PENDING"`.
+   - `sanitizeOfflinePayloadForSync()` and `sanitizePrescriptionRow()` sanitize client Rx fields (converting `"-"`, `"--"`, `"nil"`, unit wrappers like `"90°"`/`"31.5mm"` into PostgreSQL `DECIMAL`-safe values) both on queue ingestion, client sync retry, and server reconciliation (`POST /api/sync/offline-invoices`, `actions/patient.actions.ts`, `services/prescription.service.ts`), allowing legacy `FAILED` (`Sync Paused`) bills to self-heal automatically on reconnect.
+   - `updateOfflineQueuedInvoice()` enables `QuickEditModal` to apply fulfillment status, expected delivery, partial payments, full balance payments, and discount waivers directly onto un-synced `isOfflinePending` Dexie queue items (syncing to Cloud immediately when online) instead of calling Postgres actions with un-synced local UUIDs.
    - Resilient shop ID matching (`inv.shopId === shopId || !inv.shopId`) ensures offline invoices created before active shop context resolved are never orphaned.
    - On successful sync, the server invoice number and order ID are propagated into `cached_invoices` and `cached_orders` before the queue entry is marked `"SYNCED"`.
 

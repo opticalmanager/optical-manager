@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Eye, Plus, Calendar, Stethoscope, ChevronDown, Check, Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
+import { sanitizeDecimalInput } from "@/lib/numeric-sanitize";
 
 export interface ClinicalPrescriptionValues {
   rxNumber?: string;
@@ -58,14 +59,30 @@ export interface ClinicalPrescriptionCardProps {
   onSelectPastRx?: (id: string) => void;
 }
 
-// Diopter Auto-formatter (+0.50, -1.25, plano)
+// Diopter Auto-formatter (+0.50, -1.25, 0.00; strips placeholders like "-" / "--" / "N/A")
 export function formatDiopter(val: string | undefined | null): string {
-  if (!val || val.trim() === "") return "";
-  const cleaned = val.trim().toLowerCase();
-  if (cleaned === "plano" || cleaned === "pl" || cleaned === "0" || cleaned === "0.00") return "0.00";
-  const num = parseFloat(cleaned);
-  if (isNaN(num)) return val;
-  return `${num > 0 ? "+" : ""}${num.toFixed(2)}`;
+  const sanitized = sanitizeDecimalInput(val, {
+    min: -999.99,
+    max: 999.99,
+    scale: 2,
+    treatPlanoAsZero: true,
+    fallback: null,
+  });
+  if (sanitized === null) return "";
+  const num = Number(sanitized);
+  return `${num > 0 ? "+" : ""}${sanitized}`;
+}
+
+// Pupillary Distance Auto-formatter (e.g. "31.5mm" -> "31.5", "-" -> "")
+export function formatPupilDistance(val: string | undefined | null): string {
+  const sanitized = sanitizeDecimalInput(val, {
+    min: 0,
+    max: 999.9,
+    scale: 1,
+    stripDecimalsIfWhole: true,
+    fallback: null,
+  });
+  return sanitized ?? "";
 }
 
 // Axis Auto-formatter (1 to 180)
@@ -135,6 +152,13 @@ export function ClinicalPrescriptionCard({
 
   const handleBlurAxis = (field: keyof ClinicalPrescriptionValues, val: string) => {
     const formatted = formatAxis(val);
+    if (formatted !== val) {
+      updateField(field, formatted);
+    }
+  };
+
+  const handleBlurPD = (field: "pdRight" | "pdLeft", val: string) => {
+    const formatted = formatPupilDistance(val);
     if (formatted !== val) {
       updateField(field, formatted);
     }
@@ -509,6 +533,7 @@ export function ClinicalPrescriptionCard({
                     list="clinical-pd-options"
                     value={values.pdRight || ""}
                     onChange={(e) => updateField("pdRight", e.target.value)}
+                    onBlur={(e) => handleBlurPD("pdRight", e.target.value)}
                     placeholder="31.5"
                     className="w-full min-w-0 px-0.5 h-6.5 text-center font-semibold text-xs text-slate-700 bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-[#2563eb] focus:border-[#2563eb] transition-all shadow-2xs placeholder:text-slate-300"
                   />
@@ -631,6 +656,7 @@ export function ClinicalPrescriptionCard({
                     list="clinical-pd-options"
                     value={values.pdLeft || ""}
                     onChange={(e) => updateField("pdLeft", e.target.value)}
+                    onBlur={(e) => handleBlurPD("pdLeft", e.target.value)}
                     placeholder="31.5"
                     className="w-full min-w-0 px-0.5 h-6.5 text-center font-semibold text-xs text-slate-700 bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-[#2563eb] focus:border-[#2563eb] transition-all shadow-2xs placeholder:text-slate-300"
                   />

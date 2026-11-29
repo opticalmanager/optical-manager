@@ -128,19 +128,28 @@ export function OfflineInvoiceView({ queueId }: OfflineInvoiceViewProps) {
   const items: any[] = payload?.invoiceItems || [];
 
   const subtotal = items.reduce((acc, item) => acc + (item.subtotal || 0), 0);
-  const discount = items.reduce((acc, item) => acc + (item.discountAmount || 0), 0);
+  const itemDiscount = items.reduce((acc, item) => acc + (item.discountAmount || 0), 0);
+  const extraDiscount = Number(payload?.additionalDiscount) || 0;
+  const discount = itemDiscount + extraDiscount;
   const totalTax = items.reduce(
     (acc, item) => acc + (item.cgstAmount || 0) + (item.sgstAmount || 0) + (item.igstAmount || 0),
     0
   );
-  const grandTotal = Math.max(0, subtotal - discount) + totalTax;
+  const grandTotal = Math.max(0, Math.max(0, subtotal - itemDiscount) + totalTax - extraDiscount);
   const amountPaid = payload?.amountPaid ?? grandTotal;
   const balanceDue = Math.max(0, grandTotal - amountPaid);
   const rawPrescriptions: any[] = Array.isArray(payload?.prescriptions)
     ? payload.prescriptions
     : payload?.prescription
     ? [payload.prescription]
-    : [];
+    : [
+        ...(payload?.distancePrescription
+          ? [{ ...payload.distancePrescription, prescriptionType: "DISTANCE" }]
+          : []),
+        ...(payload?.nearPrescription
+          ? [{ ...payload.nearPrescription, prescriptionType: "NEAR" }]
+          : []),
+      ];
   const hasRxPowers = (rx: any) =>
     Boolean(
       rx &&
