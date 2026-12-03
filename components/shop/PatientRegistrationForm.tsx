@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ClinicalAutocompleteInput } from "@/components/ui/ClinicalAutocompleteInput";
 import { ClinicalPrescriptionCard } from "./ClinicalPrescriptionCard";
+import { normalizeRxTypeCode } from "@/lib/prescription-helpers";
 import { offlineDB, type CachedCustomer } from "@/lib/offline/db";
 import { enqueueOfflineMutation } from "@/lib/offline/mutation-queue";
 import { handleEnterKeyNavigation } from "@/utils/form-navigation";
@@ -244,9 +245,12 @@ export function PatientRegistrationForm({ initialPatientData, patientId }: Patie
       estimatedDelivery: "",
       specialInstructions: initialPatientData.distancePrescription?.specialInstructions || initialPatientData.nearPrescription?.specialInstructions || "",
       prescriptionNotes: initialPatientData.distancePrescription?.notes || initialPatientData.nearPrescription?.notes || "",
-      lensType: initialPatientData.distancePrescription?.lensType || "SINGLE_VISION",
-      rxNumber: initialPatientData.distancePrescription?.rxNumber || "",
-      rxCategory: initialPatientData.distancePrescription?.rxCategory || "SPECT_RX",
+      lensType: initialPatientData.distancePrescription?.lensType || initialPatientData.nearPrescription?.lensType || "SINGLE_VISION",
+      rxNumber: initialPatientData.distancePrescription?.rxNumber || initialPatientData.nearPrescription?.rxNumber || "",
+      rxCategory: normalizeRxTypeCode(
+        initialPatientData.distancePrescription?.rxCategory || initialPatientData.nearPrescription?.rxCategory,
+        !initialPatientData.distancePrescription && initialPatientData.nearPrescription ? "NEAR" : "DISTANCE"
+      ),
       invoiceEnabled: false,
       invoiceItems: [],
       discountPercent: 0,
@@ -276,7 +280,7 @@ export function PatientRegistrationForm({ initialPatientData, patientId }: Patie
       prescriptionEnabled: true,
       prescriptionType: {
         distance: true,
-        near: true,
+        near: false,
       },
       distancePrescription: {
         rightSphere: "",
@@ -321,7 +325,7 @@ export function PatientRegistrationForm({ initialPatientData, patientId }: Patie
       prescriptionNotes: "",
       lensType: "SINGLE_VISION",
       rxNumber: "",
-      rxCategory: "SPECT_RX",
+      rxCategory: "SPECTACLES",
       invoiceEnabled: false,
       invoiceItems: [],
       discountPercent: 0,
@@ -1088,104 +1092,86 @@ export function PatientRegistrationForm({ initialPatientData, patientId }: Patie
       </div>
 
       {/* SECTION 3: CLINICAL PRESCRIPTION */}
-      <ClinicalPrescriptionCard
-        values={{
-          rxNumber: watch("rxNumber") || "PR-8821",
-          rxCategory: watch("rxCategory") || "SPECTACLES",
-          lensType: watch("prescriptionNotes") || "Single Vision",
-          doctorName: watch("doctorName") || "",
-          prescribedAt: watch("prescribedAt") || new Date().toISOString().split("T")[0],
-          rightSphere: watch("distancePrescription.rightSphere") || "",
-          rightCylinder: watch("distancePrescription.rightCylinder") || "",
-          rightAxis: watch("distancePrescription.rightAxis") || "",
-          rightAdd: watch("distancePrescription.rightAdd") || "",
-          rightNv: watch("distancePrescription.rightNv") || "",
-          pdRight: watch("distancePrescription.pdRight") || "31.5",
-          caddRight: watch("distancePrescription.caddRight") || "",
-          leftSphere: watch("distancePrescription.leftSphere") || "",
-          leftCylinder: watch("distancePrescription.leftCylinder") || "",
-          leftAxis: watch("distancePrescription.leftAxis") || "",
-          leftAdd: watch("distancePrescription.leftAdd") || "",
-          leftNv: watch("distancePrescription.leftNv") || "",
-          pdLeft: watch("distancePrescription.pdLeft") || "31.5",
-          caddLeft: watch("distancePrescription.caddLeft") || "",
-        }}
-        doctorSuggestions={doctorSuggestions}
-        onChange={(updated) => {
-          if (updated.rxNumber !== undefined) setValue("rxNumber", updated.rxNumber);
-          if (updated.rxCategory !== undefined) setValue("rxCategory", updated.rxCategory);
-          if (updated.lensType !== undefined) {
-            setValue("prescriptionNotes", updated.lensType);
-            setValue("lensType", updated.lensType);
-          }
-          if (updated.doctorName !== undefined) setValue("doctorName", updated.doctorName);
-          if (updated.prescribedAt !== undefined) setValue("prescribedAt", updated.prescribedAt);
+      {(() => {
+        const currentRxType = normalizeRxTypeCode(
+          watch("rxCategory"),
+          watch("prescriptionType.near") && !watch("prescriptionType.distance") ? "NEAR" : "DISTANCE"
+        );
+        const activePrefix: "distancePrescription" | "nearPrescription" =
+          currentRxType === "NEAR" ? "nearPrescription" : "distancePrescription";
 
-          if (updated.rightSphere !== undefined) {
-            setValue("distancePrescription.rightSphere", updated.rightSphere);
-          }
-          if (updated.rightCylinder !== undefined) {
-            setValue("distancePrescription.rightCylinder", updated.rightCylinder);
-            setValue("nearPrescription.rightCylinder", updated.rightCylinder);
-          }
-          if (updated.rightAxis !== undefined) {
-            setValue("distancePrescription.rightAxis", updated.rightAxis);
-            setValue("nearPrescription.rightAxis", updated.rightAxis);
-          }
-          if (updated.rightAdd !== undefined) {
-            setValue("distancePrescription.rightAdd", updated.rightAdd);
-            setValue("nearPrescription.rightAdd", updated.rightAdd);
-            if (updated.rightAdd && updated.rightSphere) {
-              const base = parseFloat(updated.rightSphere) || 0;
-              const add = parseFloat(updated.rightAdd) || 0;
-              setValue("nearPrescription.rightSphere", (base + add).toFixed(2));
-            }
-          }
-          if (updated.rightNv !== undefined) {
-            setValue("distancePrescription.rightNv", updated.rightNv);
-          }
-          if (updated.pdRight !== undefined) {
-            setValue("distancePrescription.pdRight", updated.pdRight);
-            setValue("nearPrescription.pdRight", updated.pdRight);
-          }
-          if (updated.caddRight !== undefined) {
-            setValue("distancePrescription.caddRight", updated.caddRight);
-            setValue("nearPrescription.caddRight", updated.caddRight);
-          }
+        return (
+          <ClinicalPrescriptionCard
+            values={{
+              rxNumber: watch("rxNumber") || "PR-8821",
+              rxCategory: currentRxType,
+              activeMode: currentRxType === "NEAR" ? "NEAR" : currentRxType === "DISTANCE" ? "DISTANCE" : "ALL",
+              lensType: watch("prescriptionNotes") || "Single Vision",
+              doctorName: watch("doctorName") || "",
+              prescribedAt: watch("prescribedAt") || new Date().toISOString().split("T")[0],
+              rightSphere: watch(`${activePrefix}.rightSphere`) || "",
+              rightCylinder: watch(`${activePrefix}.rightCylinder`) || "",
+              rightAxis: watch(`${activePrefix}.rightAxis`) || "",
+              rightAdd: watch(`${activePrefix}.rightAdd`) || "",
+              rightNv: watch(`${activePrefix}.rightNv`) || "",
+              pdRight: watch(`${activePrefix}.pdRight`) || "31.5",
+              caddRight: watch(`${activePrefix}.caddRight`) || "",
+              leftSphere: watch(`${activePrefix}.leftSphere`) || "",
+              leftCylinder: watch(`${activePrefix}.leftCylinder`) || "",
+              leftAxis: watch(`${activePrefix}.leftAxis`) || "",
+              leftAdd: watch(`${activePrefix}.leftAdd`) || "",
+              leftNv: watch(`${activePrefix}.leftNv`) || "",
+              pdLeft: watch(`${activePrefix}.pdLeft`) || "31.5",
+              caddLeft: watch(`${activePrefix}.caddLeft`) || "",
+            }}
+            doctorSuggestions={doctorSuggestions}
+            onChange={(updated) => {
+              const nextType =
+                updated.rxCategory !== undefined
+                  ? normalizeRxTypeCode(updated.rxCategory)
+                  : currentRxType;
+              const targetPrefix: "distancePrescription" | "nearPrescription" =
+                nextType === "NEAR" ? "nearPrescription" : "distancePrescription";
 
-          if (updated.leftSphere !== undefined) {
-            setValue("distancePrescription.leftSphere", updated.leftSphere);
-          }
-          if (updated.leftCylinder !== undefined) {
-            setValue("distancePrescription.leftCylinder", updated.leftCylinder);
-            setValue("nearPrescription.leftCylinder", updated.leftCylinder);
-          }
-          if (updated.leftAxis !== undefined) {
-            setValue("distancePrescription.leftAxis", updated.leftAxis);
-            setValue("nearPrescription.leftAxis", updated.leftAxis);
-          }
-          if (updated.leftAdd !== undefined) {
-            setValue("distancePrescription.leftAdd", updated.leftAdd);
-            setValue("nearPrescription.leftAdd", updated.leftAdd);
-            if (updated.leftAdd && updated.leftSphere) {
-              const base = parseFloat(updated.leftSphere) || 0;
-              const add = parseFloat(updated.leftAdd) || 0;
-              setValue("nearPrescription.leftSphere", (base + add).toFixed(2));
-            }
-          }
-          if (updated.leftNv !== undefined) {
-            setValue("distancePrescription.leftNv", updated.leftNv);
-          }
-          if (updated.pdLeft !== undefined) {
-            setValue("distancePrescription.pdLeft", updated.pdLeft);
-            setValue("nearPrescription.pdLeft", updated.pdLeft);
-          }
-          if (updated.caddLeft !== undefined) {
-            setValue("distancePrescription.caddLeft", updated.caddLeft);
-            setValue("nearPrescription.caddLeft", updated.caddLeft);
-          }
-        }}
-      />
+              if (updated.rxNumber !== undefined) setValue("rxNumber", updated.rxNumber);
+              if (updated.rxCategory !== undefined) {
+                setValue("rxCategory", nextType);
+                setValue("prescriptionType.distance", nextType !== "NEAR");
+                setValue("prescriptionType.near", nextType === "NEAR");
+              }
+              if (updated.lensType !== undefined) {
+                setValue("prescriptionNotes", updated.lensType);
+                setValue("lensType", updated.lensType);
+              }
+              if (updated.doctorName !== undefined) setValue("doctorName", updated.doctorName);
+              if (updated.prescribedAt !== undefined) setValue("prescribedAt", updated.prescribedAt);
+
+              const fieldMap = [
+                ["rightSphere", updated.rightSphere],
+                ["rightCylinder", updated.rightCylinder],
+                ["rightAxis", updated.rightAxis],
+                ["rightAdd", updated.rightAdd],
+                ["rightNv", updated.rightNv],
+                ["pdRight", updated.pdRight],
+                ["caddRight", updated.caddRight],
+                ["leftSphere", updated.leftSphere],
+                ["leftCylinder", updated.leftCylinder],
+                ["leftAxis", updated.leftAxis],
+                ["leftAdd", updated.leftAdd],
+                ["leftNv", updated.leftNv],
+                ["pdLeft", updated.pdLeft],
+                ["caddLeft", updated.caddLeft],
+              ] as const;
+
+              for (const [key, val] of fieldMap) {
+                if (val !== undefined) {
+                  setValue(`${targetPrefix}.${key}` as any, val);
+                }
+              }
+            }}
+          />
+        );
+      })()}
 
       {/* Action Buttons at the Bottom */}
       <div className="flex justify-end pt-4">

@@ -19,7 +19,13 @@ import {
 } from "@/lib/invoice-helpers";
 import { formatCurrency, cn } from "@/lib/utils";
 import { resolveOpticalCategory } from "@/lib/optical-category-resolver";
-import { resolveOrderPrescriptionPair } from "@/lib/prescription-helpers";
+import {
+  resolveOrderPrescriptionPair,
+  resolvePrescriptionDisplaySections,
+  isRedundantNearClone,
+  getRxTypeBadgeMeta,
+} from "@/lib/prescription-helpers";
+import { PrescriptionClinicalTable } from "@/components/shop/PrescriptionClinicalTable";
 import { Printer } from "lucide-react";
 
 const formatRxPower = (val: number | string | null | undefined): string => {
@@ -94,14 +100,16 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
     );
 
     const hasNearRx = Boolean(
-      nearRx && (
-        nearRx.rightSphere || nearRx.rightCylinder || nearRx.rightAxis || nearRx.rightAdd || nearRx.rightNv ||
-        nearRx.leftSphere || nearRx.leftCylinder || nearRx.leftAxis || nearRx.leftAdd || nearRx.leftNv
-      )
+      nearRx &&
+        !isRedundantNearClone(distRx, nearRx) &&
+        (
+          nearRx.rightSphere || nearRx.rightCylinder || nearRx.rightAxis || nearRx.rightAdd || nearRx.rightNv ||
+          nearRx.leftSphere || nearRx.leftCylinder || nearRx.leftAxis || nearRx.leftAdd || nearRx.leftNv
+        )
     );
 
     const hasPrescription = hasDistanceRx || hasNearRx;
-    const rxCategory = distRx?.rxCategory || nearRx?.rxCategory || "";
+    const rxCategory = getRxTypeBadgeMeta(distRx?.rxCategory || nearRx?.rxCategory, (distRx || nearRx)?.prescriptionType).label;
     const rxDoctorName = distRx?.doctorName || nearRx?.doctorName || "";
     const rxNumber = distRx?.rxNumber || nearRx?.rxNumber || "";
 
@@ -1052,14 +1060,16 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
     );
 
     const hasNearRx = Boolean(
-      nearRx && (
-        nearRx.rightSphere || nearRx.rightCylinder || nearRx.rightAxis || nearRx.rightAdd || nearRx.rightNv ||
-        nearRx.leftSphere || nearRx.leftCylinder || nearRx.leftAxis || nearRx.leftAdd || nearRx.leftNv
-      )
+      nearRx &&
+        !isRedundantNearClone(distRx, nearRx) &&
+        (
+          nearRx.rightSphere || nearRx.rightCylinder || nearRx.rightAxis || nearRx.rightAdd || nearRx.rightNv ||
+          nearRx.leftSphere || nearRx.leftCylinder || nearRx.leftAxis || nearRx.leftAdd || nearRx.leftNv
+        )
     );
 
     const hasPrescription = hasDistanceRx || hasNearRx;
-    const rxCategory = distRx?.rxCategory || nearRx?.rxCategory || "";
+    const rxCategory = getRxTypeBadgeMeta(distRx?.rxCategory || nearRx?.rxCategory, (distRx || nearRx)?.prescriptionType).label;
     const rxDoctorName = distRx?.doctorName || nearRx?.doctorName || "";
     const rxNumber = distRx?.rxNumber || nearRx?.rxNumber || "";
 
@@ -1703,15 +1713,12 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
     );
   } else {
     // -------------------------------------------------------------
-    // PRESCRIPTION MODE (Inspired directly by Optical Order Form)
+    // PRESCRIPTION MODE (Inspired directly by Optical Order Form & Rx Card)
     // -------------------------------------------------------------
-    const resolvedRxPair = resolveOrderPrescriptionPair(prescriptions, invoice?.createdAt);
-    const distRx = resolvedRxPair.distRx;
-    const nearRx = resolvedRxPair.nearRx;
-    const metaRx = resolvedRxPair.metaRx;
-    const hasDistanceRx = resolvedRxPair.hasDistanceRx;
-    const hasNearRx = resolvedRxPair.hasNearRx;
-    const hasPrescription = resolvedRxPair.hasPrescription;
+    const rxDisplay = resolvePrescriptionDisplaySections(prescriptions, invoice?.createdAt);
+    const metaRx = rxDisplay.metaRx;
+    const primaryTypeMeta = rxDisplay.primaryTypeMeta;
+    const hasPrescription = rxDisplay.hasPrescription;
 
     const rxDateSource =
       metaRx?.prescribedAt || metaRx?.createdAt || data?.order?.createdAt || invoice?.createdAt || new Date();
@@ -1720,9 +1727,7 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
     const formattedTime =
       formatReceiptTime(metaRx?.createdAt || invoice?.createdAt);
 
-    const rxCategory =
-      metaRx?.rxCategory ||
-      (hasDistanceRx && hasNearRx ? "DISTANCE & NEAR" : hasDistanceRx ? "DISTANCE" : hasNearRx ? "NEAR" : "");
+    const rxCategory = hasPrescription ? primaryTypeMeta.label : "";
     const rxDoctorName = metaRx?.doctorName || metaRx?.prescribedBy || "";
     const rxNumber =
       metaRx?.rxNumber || data?.order?.orderNumber || invoice?.invoiceNumber || "RX-CARD";
@@ -1961,7 +1966,7 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
                 {rxCategory && (
                   <div className="flex items-center gap-1.5 font-semibold text-slate-600">
                     <span>PRESCRIPTION TYPE:</span>
-                    <span className="px-2 py-0.5 rounded text-[8px] font-extrabold uppercase border bg-blue-50 text-[#0a52c3] border-blue-200">
+                    <span className={`px-2 py-0.5 rounded text-[8px] font-extrabold uppercase border ${primaryTypeMeta.badgeClassName}`}>
                       {rxCategory}
                     </span>
                   </div>
@@ -1990,7 +1995,7 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
                     OPTICAL PRESCRIPTION (RX DETAILS)
                   </h3>
                   {rxCategory && (
-                    <span className="text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-blue-50 text-[#0a52c3] border border-blue-200">
+                    <span className={`text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${primaryTypeMeta.badgeClassName}`}>
                       {rxCategory}
                     </span>
                   )}
@@ -2004,139 +2009,10 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
               </div>
 
               {hasPrescription ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-center border-collapse border border-slate-300 text-[10px] leading-tight bg-white">
-                    <thead>
-                      <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 font-extrabold uppercase text-[8.5px]">
-                        <th className="border-r border-slate-300 py-2 px-2 w-[16%] text-left">TYPE / EYE</th>
-                        <th className="border-r border-slate-300 py-2 px-1.5 w-[12%]">SPH</th>
-                        <th className="border-r border-slate-300 py-2 px-1.5 w-[12%]">CYL</th>
-                        <th className="border-r border-slate-300 py-2 px-1.5 w-[10%]">AXIS</th>
-                        <th className="border-r border-slate-300 py-2 px-1.5 w-[12%]">ADD</th>
-                        <th className="border-r border-slate-300 py-2 px-1.5 w-[12%]">V/N</th>
-                        <th className="border-r border-slate-300 py-2 px-1.5 w-[11%]">CADD</th>
-                        <th className="py-2 px-1.5 w-[15%]">P.D. (MM)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 text-[10px] font-bold">
-                      {/* DISTANCE RX */}
-                      {hasDistanceRx && (
-                        <>
-                          <tr className="border-b border-slate-200">
-                            <td className="border-r border-slate-300 py-2.5 px-2 text-left font-black text-slate-900 bg-slate-50/70">
-                              DIST (RE / OD)
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-900 font-black">
-                              {formatRxPower(distRx?.rightSphere)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-800 font-extrabold">
-                              {formatRxPower(distRx?.rightCylinder)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-800 font-extrabold">
-                              {distRx?.rightAxis ? `${distRx.rightAxis}°` : "-"}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-[#0a52c3] font-black">
-                              {formatRxPower(distRx?.rightAdd)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-700">
-                              {distRx?.rightNv || "-"}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-700">
-                              {distRx?.caddRight || "-"}
-                            </td>
-                            <td className="py-2.5 px-1.5 text-slate-700 font-semibold">
-                              {distRx?.pdRight ? `R: ${distRx.pdRight}mm` : (distRx?.pd ? `${distRx.pd}mm` : "-")}
-                            </td>
-                          </tr>
-                          <tr className="border-b border-slate-200">
-                            <td className="border-r border-slate-300 py-2.5 px-2 text-left font-black text-slate-900 bg-slate-50/70">
-                              DIST (LE / OS)
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-900 font-black">
-                              {formatRxPower(distRx?.leftSphere)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-800 font-extrabold">
-                              {formatRxPower(distRx?.leftCylinder)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-800 font-extrabold">
-                              {distRx?.leftAxis ? `${distRx.leftAxis}°` : "-"}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-[#0a52c3] font-black">
-                              {formatRxPower(distRx?.leftAdd)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-700">
-                              {distRx?.leftNv || "-"}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-700">
-                              {distRx?.caddLeft || "-"}
-                            </td>
-                            <td className="py-2.5 px-1.5 text-slate-700 font-semibold">
-                              {distRx?.pdLeft ? `L: ${distRx.pdLeft}mm` : (distRx?.pd ? `${distRx.pd}mm` : "-")}
-                            </td>
-                          </tr>
-                        </>
-                      )}
-
-                      {/* NEAR RX */}
-                      {hasNearRx && (
-                        <>
-                          <tr className="border-b border-slate-200 bg-blue-50/20">
-                            <td className="border-r border-slate-300 py-2.5 px-2 text-left font-black text-slate-900 bg-slate-50/70">
-                              NEAR (RE / OD)
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-900 font-black">
-                              {formatRxPower(nearRx?.rightSphere)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-800 font-extrabold">
-                              {formatRxPower(nearRx?.rightCylinder)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-800 font-extrabold">
-                              {nearRx?.rightAxis ? `${nearRx.rightAxis}°` : "-"}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-[#0a52c3] font-black">
-                              {formatRxPower(nearRx?.rightAdd)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-700">
-                              {nearRx?.rightNv || "-"}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-700">
-                              {nearRx?.caddRight || "-"}
-                            </td>
-                            <td className="py-2.5 px-1.5 text-slate-700 font-semibold">
-                              {nearRx?.pdRight ? `R: ${nearRx.pdRight}mm` : "-"}
-                            </td>
-                          </tr>
-                          <tr className="bg-blue-50/20">
-                            <td className="border-r border-slate-300 py-2.5 px-2 text-left font-black text-slate-900 bg-slate-50/70">
-                              NEAR (LE / OS)
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-900 font-black">
-                              {formatRxPower(nearRx?.leftSphere)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-800 font-extrabold">
-                              {formatRxPower(nearRx?.leftCylinder)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-800 font-extrabold">
-                              {nearRx?.leftAxis ? `${nearRx.leftAxis}°` : "-"}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-[#0a52c3] font-black">
-                              {formatRxPower(nearRx?.leftAdd)}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-700">
-                              {nearRx?.leftNv || "-"}
-                            </td>
-                            <td className="border-r border-slate-300 py-2.5 px-1.5 text-slate-700">
-                              {nearRx?.caddLeft || "-"}
-                            </td>
-                            <td className="py-2.5 px-1.5 text-slate-700 font-semibold">
-                              {nearRx?.pdLeft ? `L: ${nearRx.pdLeft}mm` : "-"}
-                            </td>
-                          </tr>
-                        </>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                <PrescriptionClinicalTable
+                  sections={rxDisplay.sections}
+                  isDualDistinct={rxDisplay.isDualDistinct}
+                />
               ) : (
                 <div className="bg-white border border-slate-200 rounded py-6 px-4 text-center space-y-1">
                   <p className="font-black text-slate-800 uppercase text-[10.5px]">
