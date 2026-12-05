@@ -30,4 +30,5 @@ export const receipts = pgTable("receipts", {
   orgIdIdx: index("receipts_org_id_idx").on(table.organizationId),
   invoiceIdIdx: index("receipts_invoice_id_idx").on(table.invoiceId),
   receiptNumberIdx: index("receipts_receipt_number_idx").on(table.receiptNumber),
+  shopCreatedIdx: index("receipts_shop_created_idx").on(table.shopId, table.createdAt),
 }));

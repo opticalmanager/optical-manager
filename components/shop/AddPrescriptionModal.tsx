@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { savePatientPrescriptionAction, getClinicalSuggestionsAction } from "@/actions/patient.actions";
 import { ClinicalPrescriptionCard, type ClinicalPrescriptionValues } from "./ClinicalPrescriptionCard";
+import { normalizeRxTypeCode } from "@/lib/prescription-helpers";
 import { X, Eye, Loader2, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { offlineDB } from "@/lib/offline/db";
@@ -70,6 +71,30 @@ export function AddPrescriptionModal({
     setIsSubmitting(true);
     const loadingToast = toast.loading("Saving new clinical prescription...");
 
+    const normalizedType = normalizeRxTypeCode(
+      rxValues.rxCategory,
+      rxValues.activeMode === "NEAR" ? "NEAR" : rxValues.activeMode === "DISTANCE" ? "DISTANCE" : null
+    );
+    const isNearOnly = normalizedType === "NEAR";
+
+    const activeRow = {
+      rightSphere: rxValues.rightSphere || undefined,
+      rightCylinder: rxValues.rightCylinder || undefined,
+      rightAxis: rxValues.rightAxis || undefined,
+      rightAdd: rxValues.rightAdd || undefined,
+      rightNv: rxValues.rightNv || undefined,
+      caddRight: rxValues.caddRight || undefined,
+      leftSphere: rxValues.leftSphere || undefined,
+      leftCylinder: rxValues.leftCylinder || undefined,
+      leftAxis: rxValues.leftAxis || undefined,
+      leftAdd: rxValues.leftAdd || undefined,
+      leftNv: rxValues.leftNv || undefined,
+      caddLeft: rxValues.caddLeft || undefined,
+      pdRight: rxValues.pdRight || undefined,
+      pdLeft: rxValues.pdLeft || undefined,
+      pd: rxValues.pdRight || undefined,
+    };
+
     const rxPayload = {
       customerId,
       doctorName: rxValues.doctorName?.trim() || undefined,
@@ -77,49 +102,11 @@ export function AddPrescriptionModal({
       prescriptionNotes: rxValues.lensType?.trim() || undefined,
       lensType: rxValues.lensType?.trim() || undefined,
       rxNumber: rxValues.rxNumber?.trim() || undefined,
-      rxCategory: rxValues.rxCategory || "SPECTACLES",
-      distanceEnabled: true,
-      nearEnabled: true,
-      distancePrescription: {
-        rightSphere: rxValues.rightSphere || undefined,
-        rightCylinder: rxValues.rightCylinder || undefined,
-        rightAxis: rxValues.rightAxis || undefined,
-        rightAdd: rxValues.rightAdd || undefined,
-        rightNv: rxValues.rightNv || undefined,
-        caddRight: rxValues.caddRight || undefined,
-        leftSphere: rxValues.leftSphere || undefined,
-        leftCylinder: rxValues.leftCylinder || undefined,
-        leftAxis: rxValues.leftAxis || undefined,
-        leftAdd: rxValues.leftAdd || undefined,
-        leftNv: rxValues.leftNv || undefined,
-        caddLeft: rxValues.caddLeft || undefined,
-        pdRight: rxValues.pdRight || undefined,
-        pdLeft: rxValues.pdLeft || undefined,
-        pd: rxValues.pdRight || undefined,
-      },
-      nearPrescription: {
-        rightSphere:
-          rxValues.rightAdd && rxValues.rightSphere
-            ? (parseFloat(rxValues.rightSphere) + parseFloat(rxValues.rightAdd)).toFixed(2)
-            : rxValues.rightSphere || undefined,
-        rightCylinder: rxValues.rightCylinder || undefined,
-        rightAxis: rxValues.rightAxis || undefined,
-        rightAdd: rxValues.rightAdd || undefined,
-        rightNv: rxValues.rightNv || undefined,
-        caddRight: rxValues.caddRight || undefined,
-        leftSphere:
-          rxValues.leftAdd && rxValues.leftSphere
-            ? (parseFloat(rxValues.leftSphere) + parseFloat(rxValues.leftAdd)).toFixed(2)
-            : rxValues.leftSphere || undefined,
-        leftCylinder: rxValues.leftCylinder || undefined,
-        leftAxis: rxValues.leftAxis || undefined,
-        leftAdd: rxValues.leftAdd || undefined,
-        leftNv: rxValues.leftNv || undefined,
-        caddLeft: rxValues.caddLeft || undefined,
-        pdRight: rxValues.pdRight || undefined,
-        pdLeft: rxValues.pdLeft || undefined,
-        pd: rxValues.pdRight || undefined,
-      },
+      rxCategory: normalizedType,
+      distanceEnabled: !isNearOnly,
+      nearEnabled: isNearOnly,
+      distancePrescription: !isNearOnly ? activeRow : undefined,
+      nearPrescription: isNearOnly ? activeRow : undefined,
     };
 
     const saveOfflinePrescription = async () => {
@@ -129,24 +116,24 @@ export function AddPrescriptionModal({
 
         const localRx = {
           id: "rx-offline-" + Date.now(),
-          prescriptionType: "DISTANCE" as const,
-          rightSphere: rxPayload.distancePrescription.rightSphere || null,
-          rightCylinder: rxPayload.distancePrescription.rightCylinder || null,
-          rightAxis: rxPayload.distancePrescription.rightAxis || null,
-          rightAdd: rxPayload.distancePrescription.rightAdd || null,
-          rightNv: rxPayload.distancePrescription.rightNv || null,
-          leftSphere: rxPayload.distancePrescription.leftSphere || null,
-          leftCylinder: rxPayload.distancePrescription.leftCylinder || null,
-          leftAxis: rxPayload.distancePrescription.leftAxis || null,
-          leftAdd: rxPayload.distancePrescription.leftAdd || null,
-          leftNv: rxPayload.distancePrescription.leftNv || null,
-          pd: rxPayload.distancePrescription.pd || null,
-          pdRight: rxPayload.distancePrescription.pdRight || null,
-          pdLeft: rxPayload.distancePrescription.pdLeft || null,
-          caddRight: rxPayload.distancePrescription.caddRight || null,
-          caddLeft: rxPayload.distancePrescription.caddLeft || null,
+          prescriptionType: (isNearOnly ? "NEAR" : "DISTANCE") as "DISTANCE" | "NEAR",
+          rightSphere: activeRow.rightSphere || null,
+          rightCylinder: activeRow.rightCylinder || null,
+          rightAxis: activeRow.rightAxis || null,
+          rightAdd: activeRow.rightAdd || null,
+          rightNv: activeRow.rightNv || null,
+          leftSphere: activeRow.leftSphere || null,
+          leftCylinder: activeRow.leftCylinder || null,
+          leftAxis: activeRow.leftAxis || null,
+          leftAdd: activeRow.leftAdd || null,
+          leftNv: activeRow.leftNv || null,
+          pd: activeRow.pd || null,
+          pdRight: activeRow.pdRight || null,
+          pdLeft: activeRow.pdLeft || null,
+          caddRight: activeRow.caddRight || null,
+          caddLeft: activeRow.caddLeft || null,
           rxNumber: rxValues.rxNumber || null,
-          rxCategory: rxValues.rxCategory || "SPECTACLES",
+          rxCategory: normalizedType,
           lensType: rxValues.lensType || null,
           doctorName: rxValues.doctorName || "Optometrist",
           prescribedAt: rxValues.prescribedAt || new Date().toISOString().split("T")[0],

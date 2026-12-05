@@ -64,9 +64,51 @@ export default async function ShopAnalyticsPage({ searchParams }: PageProps) {
     granularity: params.granularity as any,
     periodA: params.periodA,
     periodB: params.periodB,
+    portionStrategy: timeframe === "all" && compareMode === "none" ? "latest-year-first" : undefined,
   };
 
-  const data = await getDashboardData(shopId, opts);
+  let data: any = {
+    kpis: {
+      revenue: 0,
+      collections: 0,
+      pendingOrders: 0,
+      readyForPickupOrders: 0,
+      delayedOrders: 0,
+      appointmentsToday: 0,
+      lowStockAlerts: 0,
+      pendingPayments: 0,
+      totalOrdersCount: 0,
+      avgOrderValue: 0,
+      paidInvoicesCount: 0,
+      patientVisitsCount: 0,
+    },
+    revenueChart: [],
+    priorityActions: [],
+    deliveryPerformance: { onTime: 0, delayed: 0, cancelled: 0 },
+    recentOrders: [],
+    pendingOrders: [],
+    pickupOrders: [],
+    delayedOrders: [],
+    stockAlerts: [],
+    topSKUs: [],
+    topCustomers: [],
+    categorySales: [],
+    appointments: [],
+    todayAppointments: [],
+    recentActivities: [],
+  };
+
+  try {
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Shop analytics DB query timeout")), 8000)
+    );
+    data = await Promise.race([
+      getDashboardData(shopId, opts, user?.organizationId || undefined),
+      timeoutPromise,
+    ]);
+  } catch (err) {
+    console.warn("[ShopAnalyticsPage] Failed to fetch analytics data (offline/timeout fallback):", err);
+  }
 
   return (
     <AnalyticsClient 
@@ -76,6 +118,7 @@ export default async function ShopAnalyticsPage({ searchParams }: PageProps) {
       currentGranularity={params.granularity}
       currentPeriodA={params.periodA}
       currentPeriodB={params.periodB}
+      shopId={shopId}
     />
   );
 }

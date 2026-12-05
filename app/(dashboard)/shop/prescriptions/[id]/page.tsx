@@ -62,10 +62,6 @@ export default async function PrescriptionDocumentPage({ params }: PrescriptionD
     notFound();
   }
 
-  if (user.role === "SHOP_MANAGER" && user.shopId && data.invoice.shopId !== user.shopId) {
-    redirect("/shop/orders");
-  }
-
   return (
     <div className="bg-slate-100 min-h-screen py-6 px-2 sm:px-4 flex flex-col items-center gap-4 print:bg-white print:py-0 print:px-0 print:m-0 print:min-h-0 print:block font-sans text-black w-full min-w-0">
       <DocumentActionBar documentType="Prescription" data={data} />

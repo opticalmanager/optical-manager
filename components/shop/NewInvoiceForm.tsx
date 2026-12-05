@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ClinicalAutocompleteInput } from "@/components/ui/ClinicalAutocompleteInput";
 import { ClinicalPrescriptionCard } from "./ClinicalPrescriptionCard";
+import { normalizeRxTypeCode } from "@/lib/prescription-helpers";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { handleEnterKeyNavigation } from "@/utils/form-navigation";
 import {
@@ -529,7 +530,7 @@ export function NewInvoiceForm({
 
   // Section 03: Eye Prescription States
   const [distanceEnabled, setDistanceEnabled] = useState(true);
-  const [nearEnabled, setNearEnabled] = useState(true);
+  const [nearEnabled, setNearEnabled] = useState(false);
 
   // Distance Prescription Right/Left
   const [distODSphere, setDistODSphere] = useState("");
@@ -965,6 +966,9 @@ export function NewInvoiceForm({
       setPdLeft("31.5");
       setPartyName("");
       setFrameName("");
+      setRxCategory("SPECTACLES");
+      setDistanceEnabled(true);
+      setNearEnabled(false);
       setRxNumber(`PR-${Date.now().toString().slice(-4)}`);
       return;
     }
@@ -974,6 +978,7 @@ export function NewInvoiceForm({
 
     if (dist) {
       setDistanceEnabled(true);
+      setNearEnabled(false);
       setDistODSphere(dist.rightSphere || "");
       setDistODCylinder(dist.rightCylinder || "");
       setDistODAxis(dist.rightAxis || "");
@@ -989,35 +994,34 @@ export function NewInvoiceForm({
       setPdRight(dist.pdRight || dist.pd || "31.5");
       setPdLeft(dist.pdLeft || dist.pd || "31.5");
       if (dist.rxNumber) setRxNumber(dist.rxNumber);
-      if (dist.rxCategory) setRxCategory(dist.rxCategory);
+      setRxCategory(normalizeRxTypeCode(dist.rxCategory, "DISTANCE"));
       if (dist.lensType) setLensType(dist.lensType);
       if (dist.doctorName) setDoctorName(dist.doctorName);
       if (dist.prescribedAt) setPrescribedAt(String(dist.prescribedAt));
       setPartyName(dist.partyName || "");
       setFrameName(dist.frameName || "");
-    }
-
-    if (near) {
+    } else if (near) {
+      setDistanceEnabled(false);
       setNearEnabled(true);
-      setNearODSphere(near.rightSphere || "");
-      setNearODCylinder(near.rightCylinder || "");
-      setNearODAxis(near.rightAxis || "");
-      setNearODNv(near.rightNv || "");
-      setNearOSSphere(near.leftSphere || "");
-      setNearOSCylinder(near.leftCylinder || "");
-      setNearOSAxis(near.leftAxis || "");
-      setNearOSNv(near.leftNv || "");
-      if (!dist) {
-        setPdRight(near.pdRight || near.pd || "31.5");
-        setPdLeft(near.pdLeft || near.pd || "31.5");
-        if (near.caddRight) setCaddRight(near.caddRight);
-        if (near.caddLeft) setCaddLeft(near.caddLeft);
-        if (near.rxNumber) setRxNumber(near.rxNumber);
-        if (near.rxCategory) setRxCategory(near.rxCategory);
-        if (near.lensType) setLensType(near.lensType);
-        if (near.doctorName) setDoctorName(near.doctorName);
-        if (near.prescribedAt) setPrescribedAt(String(near.prescribedAt));
-      }
+      setDistODSphere(near.rightSphere || "");
+      setDistODCylinder(near.rightCylinder || "");
+      setDistODAxis(near.rightAxis || "");
+      setDistODNv(near.rightNv || "");
+      setDistODAdd(near.rightAdd || "");
+      setCaddRight(near.caddRight || "");
+      setDistOSSphere(near.leftSphere || "");
+      setDistOSCylinder(near.leftCylinder || "");
+      setDistOSAxis(near.leftAxis || "");
+      setDistOSNv(near.leftNv || "");
+      setDistOSAdd(near.leftAdd || "");
+      setCaddLeft(near.caddLeft || "");
+      setPdRight(near.pdRight || near.pd || "31.5");
+      setPdLeft(near.pdLeft || near.pd || "31.5");
+      if (near.rxNumber) setRxNumber(near.rxNumber);
+      setRxCategory("NEAR");
+      if (near.lensType) setLensType(near.lensType);
+      if (near.doctorName) setDoctorName(near.doctorName);
+      if (near.prescribedAt) setPrescribedAt(String(near.prescribedAt));
     }
 
     if (dist?.notes || near?.notes) {
@@ -2296,39 +2300,47 @@ export function NewInvoiceForm({
         },
         prescriptionEnabled: true,
         prescriptionType: {
-          distance: distanceEnabled,
-          near: nearEnabled,
+          distance: normalizeRxTypeCode(rxCategory) !== "NEAR",
+          near: normalizeRxTypeCode(rxCategory) === "NEAR",
         },
-        distancePrescription: {
-          rightSphere: distODSphere || undefined,
-          rightCylinder: distODCylinder || undefined,
-          rightAxis: distODAxis || undefined,
-          rightNv: distODNv || undefined,
-          rightAdd: distODAdd || undefined,
-          caddRight: caddRight || undefined,
-          leftSphere: distOSSphere || undefined,
-          leftCylinder: distOSCylinder || undefined,
-          leftAxis: distOSAxis || undefined,
-          leftNv: distOSNv || undefined,
-          leftAdd: distOSAdd || undefined,
-          caddLeft: caddLeft || undefined,
-          pdRight: pdRight || undefined,
-          pdLeft: pdLeft || undefined,
-        },
-        nearPrescription: {
-          rightSphere: nearODSphere || undefined,
-          rightCylinder: nearODCylinder || undefined,
-          rightAxis: nearODAxis || undefined,
-          rightNv: nearODNv || undefined,
-          caddRight: caddRight || undefined,
-          leftSphere: nearOSSphere || undefined,
-          leftCylinder: nearOSCylinder || undefined,
-          leftAxis: nearOSAxis || undefined,
-          leftNv: nearOSNv || undefined,
-          caddLeft: caddLeft || undefined,
-          pdRight: pdRight || undefined,
-          pdLeft: pdLeft || undefined,
-        },
+        distancePrescription:
+          normalizeRxTypeCode(rxCategory) !== "NEAR"
+            ? {
+                rightSphere: distODSphere || undefined,
+                rightCylinder: distODCylinder || undefined,
+                rightAxis: distODAxis || undefined,
+                rightNv: distODNv || undefined,
+                rightAdd: distODAdd || undefined,
+                caddRight: caddRight || undefined,
+                leftSphere: distOSSphere || undefined,
+                leftCylinder: distOSCylinder || undefined,
+                leftAxis: distOSAxis || undefined,
+                leftNv: distOSNv || undefined,
+                leftAdd: distOSAdd || undefined,
+                caddLeft: caddLeft || undefined,
+                pdRight: pdRight || undefined,
+                pdLeft: pdLeft || undefined,
+              }
+            : undefined,
+        nearPrescription:
+          normalizeRxTypeCode(rxCategory) === "NEAR"
+            ? {
+                rightSphere: distODSphere || undefined,
+                rightCylinder: distODCylinder || undefined,
+                rightAxis: distODAxis || undefined,
+                rightNv: distODNv || undefined,
+                rightAdd: distODAdd || undefined,
+                caddRight: caddRight || undefined,
+                leftSphere: distOSSphere || undefined,
+                leftCylinder: distOSCylinder || undefined,
+                leftAxis: distOSAxis || undefined,
+                leftNv: distOSNv || undefined,
+                leftAdd: distOSAdd || undefined,
+                caddLeft: caddLeft || undefined,
+                pdRight: pdRight || undefined,
+                pdLeft: pdLeft || undefined,
+              }
+            : undefined,
         doctorName: doctorName || undefined,
         prescribedAt: prescribedAt || undefined,
         estimatedDelivery: deliveryDate || undefined,
@@ -2336,7 +2348,7 @@ export function NewInvoiceForm({
         prescriptionNotes: lensType || undefined,
         lensType: lensType || undefined,
         rxNumber: rxNumber || undefined,
-        rxCategory: rxCategory || "SPECTACLES",
+        rxCategory: normalizeRxTypeCode(rxCategory),
         invoiceEnabled: true,
         invoiceItems: lineItems.map((item) => {
           const qty = item.quantity === "" ? 0 : (item.quantity as number);
@@ -2919,49 +2931,28 @@ export function NewInvoiceForm({
         onSelectPastRx={handleSelectPastRx}
         onChange={(updated) => {
           if (updated.rxNumber !== undefined) setRxNumber(updated.rxNumber);
-          if (updated.rxCategory !== undefined) setRxCategory(updated.rxCategory);
+          if (updated.rxCategory !== undefined) {
+            const normalizedType = normalizeRxTypeCode(updated.rxCategory);
+            setRxCategory(normalizedType);
+            setDistanceEnabled(normalizedType !== "NEAR");
+            setNearEnabled(normalizedType === "NEAR");
+          }
           if (updated.lensType !== undefined) setLensType(updated.lensType);
           if (updated.doctorName !== undefined) setDoctorName(updated.doctorName);
           if (updated.prescribedAt !== undefined) setPrescribedAt(updated.prescribedAt);
 
           if (updated.rightSphere !== undefined) setDistODSphere(updated.rightSphere);
-          if (updated.rightCylinder !== undefined) {
-            setDistODCylinder(updated.rightCylinder);
-            setNearODCylinder(updated.rightCylinder);
-          }
-          if (updated.rightAxis !== undefined) {
-            setDistODAxis(updated.rightAxis);
-            setNearODAxis(updated.rightAxis);
-          }
-          if (updated.rightAdd !== undefined) {
-            setDistODAdd(updated.rightAdd);
-            if (updated.rightAdd && updated.rightSphere) {
-              const base = parseFloat(updated.rightSphere) || 0;
-              const add = parseFloat(updated.rightAdd) || 0;
-              setNearODSphere((base + add).toFixed(2));
-            }
-          }
+          if (updated.rightCylinder !== undefined) setDistODCylinder(updated.rightCylinder);
+          if (updated.rightAxis !== undefined) setDistODAxis(updated.rightAxis);
+          if (updated.rightAdd !== undefined) setDistODAdd(updated.rightAdd);
           if (updated.rightNv !== undefined) setDistODNv(updated.rightNv);
           if (updated.pdRight !== undefined) setPdRight(updated.pdRight);
           if (updated.caddRight !== undefined) setCaddRight(updated.caddRight);
 
           if (updated.leftSphere !== undefined) setDistOSSphere(updated.leftSphere);
-          if (updated.leftCylinder !== undefined) {
-            setDistOSCylinder(updated.leftCylinder);
-            setNearOSCylinder(updated.leftCylinder);
-          }
-          if (updated.leftAxis !== undefined) {
-            setDistOSAxis(updated.leftAxis);
-            setNearOSAxis(updated.leftAxis);
-          }
-          if (updated.leftAdd !== undefined) {
-            setDistOSAdd(updated.leftAdd);
-            if (updated.leftAdd && updated.leftSphere) {
-              const base = parseFloat(updated.leftSphere) || 0;
-              const add = parseFloat(updated.leftAdd) || 0;
-              setNearOSSphere((base + add).toFixed(2));
-            }
-          }
+          if (updated.leftCylinder !== undefined) setDistOSCylinder(updated.leftCylinder);
+          if (updated.leftAxis !== undefined) setDistOSAxis(updated.leftAxis);
+          if (updated.leftAdd !== undefined) setDistOSAdd(updated.leftAdd);
           if (updated.leftNv !== undefined) setDistOSNv(updated.leftNv);
           if (updated.pdLeft !== undefined) setPdLeft(updated.pdLeft);
           if (updated.caddLeft !== undefined) setCaddLeft(updated.caddLeft);

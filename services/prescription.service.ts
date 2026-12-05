@@ -1,10 +1,147 @@
 "use server";
 
 import { db } from "@/lib/drizzle";
-import { prescriptions } from "@/db/schema";
-import { eq, and, desc } from "drizzle-orm";
+import { prescriptions, customers } from "@/db/schema";
+import { eq, and, desc, or, ilike, sql } from "drizzle-orm";
 import type { Prescription, NewPrescription } from "@/types";
 import { sanitizePrescriptionRow } from "@/lib/numeric-sanitize";
+
+export interface PrescriptionLedgerItem {
+  id: string;
+  customerId: string;
+  customerName: string;
+  registrationId: string | null;
+  customerPhone: string | null;
+  rxNumber: string | null;
+  rxCategory: string;
+  prescriptionType: string;
+  doctorName: string | null;
+  prescribedBy: string | null;
+  prescribedAt: string | null;
+  rightSphere: string | null;
+  rightCylinder: string | null;
+  rightAxis: string | null;
+  leftSphere: string | null;
+  leftCylinder: string | null;
+  leftAxis: string | null;
+  createdAt: Date;
+}
+
+export async function getPrescriptionsPaginatedByShop(options: {
+  shopId: string;
+  organizationId: string;
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  rxCategory?: string;
+}): Promise<{
+  items: PrescriptionLedgerItem[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  kpis: {
+    totalRecords: number;
+    todaysExams: number;
+    spectacleCount: number;
+    contactLensCount: number;
+  };
+}> {
+  const page = Math.max(1, Number(options.page) || 1);
+  const pageSize = Math.min(100, Math.max(5, Number(options.pageSize) || 25));
+  const offset = (page - 1) * pageSize;
+
+  const whereParts: any[] = [
+    eq(prescriptions.shopId, options.shopId),
+    eq(prescriptions.organizationId, options.organizationId),
+  ];
+
+  const cat = (options.rxCategory || "ALL").toUpperCase();
+  if (cat && cat !== "ALL") {
+    whereParts.push(eq(prescriptions.rxCategory, cat));
+  }
+
+  const q = (options.search || "").trim();
+  if (q) {
+    const pattern = `%${q}%`;
+    whereParts.push(
+      or(
+        ilike(customers.fullName, pattern),
+        ilike(customers.phone, pattern),
+        ilike(customers.registrationId, pattern),
+        ilike(prescriptions.rxNumber, pattern),
+        ilike(prescriptions.doctorName, pattern)
+      )
+    );
+  }
+
+  const combinedWhere = and(...whereParts);
+  const todayIso = new Date().toISOString().split("T")[0];
+
+  const [countRes, items, kpiRows] = await Promise.all([
+    db
+      .select({ value: sql<number>`count(*)::int` })
+      .from(prescriptions)
+      .innerJoin(customers, eq(prescriptions.customerId, customers.id))
+      .where(combinedWhere),
+
+    db
+      .select({
+        id: prescriptions.id,
+        customerId: prescriptions.customerId,
+        customerName: customers.fullName,
+        registrationId: customers.registrationId,
+        customerPhone: customers.phone,
+        rxNumber: prescriptions.rxNumber,
+        rxCategory: prescriptions.rxCategory,
+        prescriptionType: prescriptions.prescriptionType,
+        doctorName: prescriptions.doctorName,
+        prescribedBy: prescriptions.prescribedBy,
+        prescribedAt: prescriptions.prescribedAt,
+        rightSphere: prescriptions.rightSphere,
+        rightCylinder: prescriptions.rightCylinder,
+        rightAxis: prescriptions.rightAxis,
+        leftSphere: prescriptions.leftSphere,
+        leftCylinder: prescriptions.leftCylinder,
+        leftAxis: prescriptions.leftAxis,
+        createdAt: prescriptions.createdAt,
+      })
+      .from(prescriptions)
+      .innerJoin(customers, eq(prescriptions.customerId, customers.id))
+      .where(combinedWhere)
+      .orderBy(desc(sql`COALESCE(${prescriptions.prescribedAt}::timestamp, ${prescriptions.createdAt})`), desc(prescriptions.createdAt))
+      .limit(pageSize)
+      .offset(offset),
+
+    db
+      .select({
+        totalRecords: sql<number>`count(*)::int`,
+        todaysExams: sql<number>`count(*) filter (where ${prescriptions.prescribedAt} = ${todayIso})::int`,
+        spectacleCount: sql<number>`count(*) filter (where ${prescriptions.rxCategory} = 'SPECTACLES')::int`,
+        contactLensCount: sql<number>`count(*) filter (where ${prescriptions.rxCategory} = 'CONTACT_LENS')::int`,
+      })
+      .from(prescriptions)
+      .where(
+        and(
+          eq(prescriptions.shopId, options.shopId),
+          eq(prescriptions.organizationId, options.organizationId)
+        )
+      ),
+  ]);
+
+  const kpi = kpiRows[0];
+  return {
+    items,
+    totalCount: Number(countRes[0]?.value || 0),
+    page,
+    pageSize,
+    kpis: {
+      totalRecords: Number(kpi?.totalRecords || 0),
+      todaysExams: Number(kpi?.todaysExams || 0),
+      spectacleCount: Number(kpi?.spectacleCount || 0),
+      contactLensCount: Number(kpi?.contactLensCount || 0),
+    },
+  };
+}
 
 /**
  * Get all prescriptions for a customer.

@@ -39,15 +39,8 @@ export async function GET() {
       }
     }
 
-    // Conditions: Owners without specific shop get all organization customers; Shop managers get active shop
-    const whereConditions = isOwner && !activeShopId
-      ? [eq(customers.organizationId, user.organizationId)]
-      : activeShopId
-      ? [
-          eq(customers.shopId, activeShopId),
-          eq(customers.organizationId, user.organizationId),
-        ]
-      : [eq(customers.organizationId, user.organizationId)];
+    // Org-wide customer directory so POS & offline search never creates cross-branch duplicates
+    const whereConditions = [eq(customers.organizationId, user.organizationId)];
 
     // Fetch customers
     const customerList = await db

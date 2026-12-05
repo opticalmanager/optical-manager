@@ -12,6 +12,7 @@ import { generateOrderNumber, generateReceiptNumber } from "@/services/receipt.s
 import { patientVisitSchema } from "@/utils/validators";
 import { safeParseDate, safeToISODate } from "@/lib/invoice-helpers";
 import { sanitizePrescriptionRow } from "@/lib/numeric-sanitize";
+import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
 import { revalidatePath } from "next/cache";
 
 export type ActionResponse = {
@@ -80,17 +81,56 @@ export async function registerPatientAction(
       attempts++;
       try {
         result = await db.transaction(async (tx) => {
-          // 1. Generate sequential Registration ID
-          const registrationId = await generateRegistrationId(shopId, tx);
+          // 1. Check org-wide for exact (normalizedPhone + normalizedFullName) to prevent duplicates across stores
+          // while preserving family members sharing a phone number as separate profiles
+          const existingOrgCust = await findOrgCustomerByPhoneAndName(
+            tx,
+            user.organizationId!,
+            data.customer.phone,
+            data.customer.fullName
+          );
 
-          // 2. Insert Customer
-          const [customer] = await tx
-            .insert(customers)
-            .values({
-              shopId,
-              organizationId: user.organizationId!,
-              registrationId,
-              fullName: data.customer.fullName,
+          let customer: any;
+          if (existingOrgCust) {
+            const [updated] = await tx
+              .update(customers)
+              .set({
+                email: data.customer.email || undefined,
+                dateOfBirth: data.customer.dateOfBirth || undefined,
+                address: data.customer.address || undefined,
+                city: data.customer.city || undefined,
+                state: data.customer.state || undefined,
+                pincode: data.customer.pincode || undefined,
+                gender: (data.customer.gender as any) || undefined,
+                bloodGroup: (data.customer.bloodGroup as any) || undefined,
+                referredBy: data.customer.referredBy || undefined,
+                chiefComplaint: data.customer.chiefComplaint || undefined,
+                familyHistory: data.customer.familyHistory || undefined,
+                systemicIllness: data.customer.systemicIllness || undefined,
+                allergies: data.customer.allergies || undefined,
+                notes: data.customer.notes || undefined,
+                gstin: data.customer.gstin || undefined,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(customers.id, existingOrgCust.id),
+                  eq(customers.organizationId, user.organizationId!)
+                )
+              )
+              .returning();
+            customer = updated;
+          } else {
+            // Generate sequential Registration ID and insert new Customer
+            const registrationId = await generateRegistrationId(shopId, tx);
+
+            const [inserted] = await tx
+              .insert(customers)
+              .values({
+                shopId,
+                organizationId: user.organizationId!,
+                registrationId,
+                fullName: data.customer.fullName,
           email: data.customer.email || null,
           phone: data.customer.phone,
           dateOfBirth: data.customer.dateOfBirth || null,
@@ -109,6 +149,8 @@ export async function registerPatientAction(
           gstin: data.customer.gstin || null,
         })
         .returning();
+            customer = inserted;
+          }
 
       // 3. Save Prescriptions if enabled
       if (data.prescriptionEnabled) {
@@ -274,27 +316,14 @@ export async function registerPatientAndInvoiceAction(
       let customerRecord: any;
 
       if (!customerId && data.customer.phone) {
-        const [existingPhoneCust] = await tx
-          .select()
-          .from(customers)
-          .where(
-            and(
-              eq(customers.shopId, shopId),
-              eq(customers.phone, data.customer.phone)
-            )
-          )
-          .limit(1);
-
-        if (existingPhoneCust) {
-          const isSamePerson =
-            existingPhoneCust.fullName.trim().toLowerCase() ===
-            data.customer.fullName.trim().toLowerCase();
-
-          if (isSamePerson) {
-            customerId = existingPhoneCust.id;
-          }
-          // Note: If names differ (family member sharing the phone number), do NOT reuse customerId,
-          // which safely allows inserting a new customer record with data.customer.fullName below.
+        const matchedOrgCust = await findOrgCustomerByPhoneAndName(
+          tx,
+          user.organizationId!,
+          data.customer.phone,
+          data.customer.fullName
+        );
+        if (matchedOrgCust) {
+          customerId = matchedOrgCust.id;
         }
       }
 

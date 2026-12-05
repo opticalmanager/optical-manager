@@ -22,6 +22,7 @@ import {
 import { eq, and } from "drizzle-orm";
 import { generateRegistrationId } from "@/services/customer.service";
 import { generateReceiptNumber } from "@/services/receipt.service";
+import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
 import { getNextSkuSequence } from "@/services/sku.service";
 import { generateSKU } from "@/lib/utils";
 import { recordStockMovement } from "@/services/inventory.service";
@@ -66,17 +67,15 @@ export async function POST(request: Request) {
 
       try {
         if (type === "PATIENT_CREATE") {
-          // Check if customer with phone already exists in this shop
-          const [existingCust] = await db
-            .select({ id: customers.id, registrationId: customers.registrationId })
-            .from(customers)
-            .where(
-              and(
-                eq(customers.shopId, effectiveShopId),
-                eq(customers.phone, payload.customer?.phone || payload.phone)
-              )
-            )
-            .limit(1);
+          const c = payload.customer || payload;
+          // Check org-wide by normalized (phone + fullName) so sister-store patients aren't duplicated
+          // while family members sharing a phone number remain distinct profiles
+          const existingCust = await findOrgCustomerByPhoneAndName(
+            db,
+            organizationId,
+            c.phone,
+            c.fullName
+          );
 
           if (existingCust) {
             const _res = {
@@ -86,13 +85,12 @@ export async function POST(request: Request) {
               serverResultId: existingCust.id,
               registrationId: existingCust.registrationId,
             };
-          recordProcessedMutation(organizationId, effectiveShopId, id, _res);
-          results.push(_res);
+            recordProcessedMutation(organizationId, effectiveShopId, id, _res);
+            results.push(_res);
             continue;
           }
 
           const registrationId = await generateRegistrationId(effectiveShopId);
-          const c = payload.customer || payload;
           const [newCust] = await db
             .insert(customers)
             .values({

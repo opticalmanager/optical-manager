@@ -68,7 +68,14 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
     );
     const results = await Promise.race([
       Promise.all([
-        getDashboardData(targetShopId, timeframe, user.organizationId),
+        getDashboardData(
+          targetShopId,
+          {
+            timeframe,
+            portionStrategy: timeframe === "all" ? "latest-year-first" : undefined,
+          },
+          user.organizationId
+        ),
         getOrganizationById(user.organizationId),
         getShopsByOrganization(user.organizationId),
       ]),

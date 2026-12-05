@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Eye, Plus, Calendar, Stethoscope, ChevronDown, Check, Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { sanitizeDecimalInput } from "@/lib/numeric-sanitize";
+import { normalizeRxTypeCode, getRxTypeBadgeMeta, type CanonicalRxTypeCode } from "@/lib/prescription-helpers";
 
 export interface ClinicalPrescriptionValues {
   rxNumber?: string;
@@ -120,10 +121,25 @@ export function ClinicalPrescriptionCard({
   selectedPastRxId,
   onSelectPastRx,
 }: ClinicalPrescriptionCardProps) {
-  const [rxCategory, setRxCategory] = useState<"SPECTACLES" | "CONTACT_LENS">(
-    (values.rxCategory as any) || "SPECTACLES"
+  const activeTab: CanonicalRxTypeCode = normalizeRxTypeCode(
+    values.rxCategory,
+    values.activeMode === "NEAR" ? "NEAR" : values.activeMode === "DISTANCE" ? "DISTANCE" : null
   );
-  const [activeTab, setActiveTab] = useState<"SPECTACLES" | "CONTACT_LENS" | "DISTANCE" | "NEAR">("SPECTACLES");
+  const activeTypeMeta = getRxTypeBadgeMeta(
+    values.rxCategory,
+    values.activeMode === "NEAR" ? "NEAR" : values.activeMode === "DISTANCE" ? "DISTANCE" : null
+  );
+
+  const selectRxTab = (tab: CanonicalRxTypeCode) => {
+    if (!onChange) return;
+    const activeMode: ClinicalPrescriptionValues["activeMode"] =
+      tab === "NEAR" ? "NEAR" : tab === "DISTANCE" ? "DISTANCE" : "ALL";
+    onChange({
+      ...values,
+      rxCategory: tab,
+      activeMode,
+    });
+  };
 
   const updateField = (field: keyof ClinicalPrescriptionValues, val: string) => {
     if (!onChange) return;
@@ -268,68 +284,28 @@ export function ClinicalPrescriptionCard({
         {!readOnly ? (
           <div className="flex items-center gap-1 shrink-0">
             <div className="flex items-center bg-slate-100 p-0.5 rounded border border-slate-300 text-[10px] font-bold">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("SPECTACLES");
-                  setRxCategory("SPECTACLES");
-                  updateField("rxCategory", "SPECTACLES");
-                }}
-                title="Spectacles Prescription"
-                className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                  activeTab === "SPECTACLES"
-                    ? "bg-[#2563eb] text-white shadow-2xs font-extrabold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Specs
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("CONTACT_LENS");
-                  setRxCategory("CONTACT_LENS");
-                  updateField("rxCategory", "CONTACT_LENS");
-                }}
-                title="Contact Lens Prescription"
-                className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                  activeTab === "CONTACT_LENS"
-                    ? "bg-[#2563eb] text-white shadow-2xs font-extrabold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                CL
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("DISTANCE");
-                  updateField("activeMode", "DISTANCE");
-                }}
-                title="Distance Vision Mode"
-                className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                  activeTab === "DISTANCE"
-                    ? "bg-[#2563eb] text-white shadow-2xs font-extrabold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Dist
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("NEAR");
-                  updateField("activeMode", "NEAR");
-                }}
-                title="Near Vision Mode"
-                className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
-                  activeTab === "NEAR"
-                    ? "bg-[#2563eb] text-white shadow-2xs font-extrabold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Near
-              </button>
+              {(
+                [
+                  { id: "SPECTACLES", label: "Specs", title: "Spectacles Prescription" },
+                  { id: "CONTACT_LENS", label: "CL", title: "Contact Lens Prescription" },
+                  { id: "DISTANCE", label: "Dist", title: "Distance Vision Mode" },
+                  { id: "NEAR", label: "Near", title: "Near Vision Mode" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => selectRxTab(tab.id)}
+                  title={tab.title}
+                  className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
+                    activeTab === tab.id
+                      ? "bg-[#2563eb] text-white shadow-2xs font-extrabold"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             <button
@@ -343,7 +319,12 @@ export function ClinicalPrescriptionCard({
             </button>
           </div>
         ) : (
-          <div className="text-[10px] font-extrabold uppercase text-slate-400">Clinical Refraction</div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-extrabold uppercase text-slate-400">Clinical Refraction</span>
+            <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold uppercase border ${activeTypeMeta.badgeClassName}`}>
+              {activeTypeMeta.label}
+            </span>
+          </div>
         )}
 
         {/* Right: Lens Type + Prescription Date + Save Rx */}

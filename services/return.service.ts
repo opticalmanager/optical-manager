@@ -11,6 +11,7 @@ import {
   customerCreditLedger,
 } from "@/db/schema";
 import { eq, and, or, ilike, sql, desc, inArray, gte, lte } from "drizzle-orm";
+import { extractTrailingSerial } from "@/utils/document-series";
 
 export interface ReturnDashboardKPIs {
   totalReturns: number;
@@ -81,42 +82,58 @@ export async function generateReturnNumber(shopId: string): Promise<string> {
   const shopNum = shopIndex !== -1 ? shopIndex + 1 : 1;
 
   const currentYear = new Date().getFullYear().toString();
-  const pattern = `RET-${shopNum}-${currentYear}-%`;
+  const seriesPrefix = `RET-${shopNum}-${currentYear}-`;
 
-  const [lastReturn] = await db
+  const candidateReturns = await db
     .select({
       returnNumber: salesReturns.returnNumber,
     })
     .from(salesReturns)
     .where(
       and(
-        eq(salesReturns.shopId, shopId),
-        ilike(salesReturns.returnNumber, pattern)
+        eq(salesReturns.organizationId, shop.organizationId),
+        ilike(salesReturns.returnNumber, `${seriesPrefix}%`)
       )
     )
-    .orderBy(sql`return_number DESC`)
-    .limit(1);
+    .orderBy(
+      sql`length(${salesReturns.returnNumber}) DESC`,
+      desc(salesReturns.returnNumber)
+    )
+    .limit(50);
 
-  let nextSerial = 1;
-  if (lastReturn?.returnNumber) {
-    const parts = lastReturn.returnNumber.split("-");
-    if (parts.length === 4) {
-      const lastSerialStr = parts[3];
-      const lastSerial = parseInt(lastSerialStr, 10);
-      if (!isNaN(lastSerial)) {
-        nextSerial = lastSerial + 1;
-      }
-    } else {
-      const lastSerialStr = parts[parts.length - 1];
-      const lastSerial = parseInt(lastSerialStr, 10);
-      if (!isNaN(lastSerial)) {
-        nextSerial = lastSerial + 1;
+  let maxDbSerial: number | null = null;
+  for (const ret of candidateReturns) {
+    if (ret?.returnNumber) {
+      const parsed = extractTrailingSerial(ret.returnNumber, seriesPrefix);
+      if (parsed !== null && (maxDbSerial === null || parsed > maxDbSerial)) {
+        maxDbSerial = parsed;
       }
     }
   }
 
-  const paddedSerial = nextSerial.toString().padStart(4, "0");
-  return `RET-${shopNum}-${currentYear}-${paddedSerial}`;
+  let nextSerial = maxDbSerial !== null ? maxDbSerial + 1 : 1;
+  let candidateNumber = `${seriesPrefix}${nextSerial.toString().padStart(4, "0")}`;
+
+  let probes = 0;
+  while (probes < 100) {
+    const [existing] = await db
+      .select({ id: salesReturns.id })
+      .from(salesReturns)
+      .where(
+        and(
+          eq(salesReturns.organizationId, shop.organizationId),
+          eq(salesReturns.returnNumber, candidateNumber)
+        )
+      )
+      .limit(1);
+
+    if (!existing) break;
+    nextSerial++;
+    candidateNumber = `${seriesPrefix}${nextSerial.toString().padStart(4, "0")}`;
+    probes++;
+  }
+
+  return candidateNumber;
 }
 
 /**

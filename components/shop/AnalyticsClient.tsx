@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
+import { usePortionedDashboard } from "@/hooks/usePortionedDashboard";
+import { PortionedTimeframeBar } from "@/components/dashboard/PortionedTimeframeBar";
 import { 
   ArrowUpRight, 
   ChevronRight, 
@@ -39,6 +41,7 @@ interface AnalyticsClientProps {
   currentGranularity?: string;
   currentPeriodA?: string;
   currentPeriodB?: string;
+  shopId?: string;
 }
 
 const timeframeOptions = [
@@ -65,14 +68,21 @@ const timeframeLabels: Record<string, string> = {
 };
 
 export default function AnalyticsClient({ 
-  data, 
+  data: initialData, 
   currentTimeframe,
   currentCompareMode = "none",
   currentGranularity,
   currentPeriodA,
   currentPeriodB,
+  shopId,
 }: AnalyticsClientProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const { data, progress, selectPortion, togglePause } = usePortionedDashboard({
+    initialData,
+    shopId: shopId || "all",
+    timeframe: currentTimeframe || "7d",
+  });
   
   const [fromDate, setFromDate] = useState(() => {
     const d = new Date();
@@ -110,12 +120,14 @@ export default function AnalyticsClient({
       setIsCustomRange(true);
     } else {
       setIsCustomRange(false);
-      router.push(`/shop/analytics?timeframe=${val}&compare=${currentCompareMode}`);
+      const shopParam = shopId && shopId !== "all" && pathname?.startsWith("/owner") ? `&shopId=${shopId}` : "";
+      router.push(`${pathname || "/shop/analytics"}?timeframe=${val}&compare=${currentCompareMode}${shopParam}`);
     }
   };
 
   const handleCustomApply = () => {
-    router.push(`/shop/analytics?timeframe=custom&from=${fromDate}&to=${toDate}&compare=${currentCompareMode}`);
+    const shopParam = shopId && shopId !== "all" && pathname?.startsWith("/owner") ? `&shopId=${shopId}` : "";
+    router.push(`${pathname || "/shop/analytics"}?timeframe=custom&from=${fromDate}&to=${toDate}&compare=${currentCompareMode}${shopParam}`);
   };
 
   const currentLabel = data.periodALabel || timeframeLabels[currentTimeframe] || "Last 7 Days";
@@ -138,14 +150,6 @@ export default function AnalyticsClient({
           <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
             {formattedA}
           </div>
-          {currentCompareMode !== "none" && (
-            <div className="mt-1 flex items-center gap-1">
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-100">
-                <ArrowUpRight className="h-3 w-3" /> +14.2%
-              </span>
-              <span className="text-[10px] font-semibold text-slate-400">vs prev window</span>
-            </div>
-          )}
         </div>
       );
     }
@@ -269,6 +273,12 @@ export default function AnalyticsClient({
           </Button>
         </div>
       </div>
+
+      <PortionedTimeframeBar
+        progress={progress}
+        onSelectPortion={selectPortion}
+        onTogglePause={togglePause}
+      />
 
       {/* Active Comparison Banner */}
       {isComparing && (

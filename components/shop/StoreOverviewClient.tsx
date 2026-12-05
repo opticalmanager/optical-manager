@@ -39,11 +39,14 @@ import {
 import { AppointmentDetailsModal } from "./AppointmentDetailsModal";
 import { offlineDB } from "@/lib/offline/db";
 import { openWhatsAppChat } from "@/utils/whatsapp-parser";
+import { usePortionedDashboard } from "@/hooks/usePortionedDashboard";
+import { PortionedTimeframeBar } from "@/components/dashboard/PortionedTimeframeBar";
 
 interface StoreOverviewClientProps {
   data: DashboardData;
   shopName?: string;
   currentTimeframe?: string;
+  shopId?: string;
 }
 
 const timeframeOptions = [
@@ -79,11 +82,17 @@ function getRelativeTimeString(dateIso: string) {
 }
 
 export default function StoreOverviewClient({ 
-  data, 
+  data: initialData, 
   shopName = "Vision Plus Outlet", 
-  currentTimeframe = "24h" 
+  currentTimeframe = "24h",
+  shopId,
 }: StoreOverviewClientProps) {
   const router = useRouter();
+  const { data, progress, selectPortion, togglePause } = usePortionedDashboard({
+    initialData,
+    shopId: shopId || "all",
+    timeframe: currentTimeframe || "24h",
+  });
 
   // DEFAULT ACTIVE TAB: Starts with 1st KPI Card (Pending Orders)
   const [activeTab, setActiveTab] = useState<"pending" | "pickup" | "delayed" | "appointments">("pending");
@@ -378,6 +387,12 @@ export default function StoreOverviewClient({
           </Link>
         </div>
       </div>
+
+      <PortionedTimeframeBar
+        progress={progress}
+        onSelectPortion={selectPortion}
+        onTogglePause={togglePause}
+      />
 
       {/* ========================================================================= */}
       {/* FINANCIAL OVERVIEW SNAPSHOT STRIP (Live Revenue, Cash Inflow, Dues, Ticket) */}

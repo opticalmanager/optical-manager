@@ -4,7 +4,7 @@ import { getOrganizationById } from "@/services/organization.service";
 import { OwnerShell } from "@/components/owner/OwnerShell";
 import { db } from "@/lib/drizzle";
 import { inventory } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, and, lte } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +48,13 @@ export default async function OwnerLayout({
         db
           .select({ id: inventory.id })
           .from(inventory)
-          .where(eq(inventory.organizationId, user.organizationId))
+          .where(
+            and(
+              eq(inventory.organizationId, user.organizationId),
+              eq(inventory.isActive, true),
+              lte(inventory.quantity, inventory.minQuantity)
+            )
+          )
           .limit(1)
           .catch(() => []),
       ]),

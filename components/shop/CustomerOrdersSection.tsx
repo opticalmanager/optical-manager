@@ -454,6 +454,8 @@ interface CustomerOrdersSectionProps {
     phone: string;
   };
   canEditOrders?: boolean;
+  activeShopId?: string | null;
+  userRole?: string;
   onOrderUpdated?: () => void;
 }
 
@@ -461,6 +463,8 @@ export function CustomerOrdersSection({
   orders: initialOrders,
   customer,
   canEditOrders = false,
+  activeShopId = null,
+  userRole,
   onOrderUpdated,
 }: CustomerOrdersSectionProps) {
   const [ordersList, setOrdersList] = useState<OrderItem[]>(initialOrders || []);
@@ -821,6 +825,10 @@ export function CustomerOrdersSection({
                 filteredOrders.map((order) => {
                   const itemsCount = order.skus.reduce((sum, s) => sum + s.quantity, 0);
                   const isFullyPaid = parseFloat(order.balanceDue) === 0;
+                  const isSisterStore =
+                    Boolean(activeShopId && order.shopId && order.shopId !== activeShopId);
+                  const isSisterReadOnly =
+                    userRole === "SHOP_MANAGER" && isSisterStore;
                   const isDelayed =
                     order.fulfillmentStatus !== "DELIVERED" &&
                     order.estimatedDelivery &&
@@ -829,14 +837,31 @@ export function CustomerOrdersSection({
                   return (
                     <tr
                       key={order.id}
-                      onClick={() => openQuickEdit(order)}
-                      className="group hover:bg-blue-50/30 transition-colors align-middle cursor-pointer"
+                      onClick={() => {
+                        if (!isSisterReadOnly) openQuickEdit(order);
+                      }}
+                      className={`group transition-colors align-middle ${
+                        isSisterReadOnly ? "hover:bg-slate-50/70" : "hover:bg-blue-50/30 cursor-pointer"
+                      }`}
                     >
-                      {/* Order ID */}
+                      {/* Order ID & Branch Badge */}
                       <td className="px-4 py-2.5 font-bold text-slate-900 text-xs">
                         <span className="font-mono text-[#0a52c3] group-hover:underline">
                           {order.orderNumber}
                         </span>
+                        {order.shopName && (
+                          <div className="mt-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border ${
+                                isSisterStore
+                                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                  : "bg-slate-100 text-slate-600 border-slate-200"
+                              }`}
+                            >
+                              {order.shopName}
+                            </span>
+                          </div>
+                        )}
                       </td>
 
                       {/* Date */}
@@ -926,34 +951,45 @@ export function CustomerOrdersSection({
                             customerName={customer.fullName}
                           />
 
-                          {/* Quick Change Status Modal Trigger */}
-                          <button
-                            type="button"
-                            onClick={() => openQuickEdit(order)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0a52c3] bg-blue-50 hover:bg-blue-100 border border-blue-200/90 rounded-lg transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                            title="Update status, payment, or delivery date"
-                          >
-                            <SlidersHorizontal className="h-3 w-3 text-[#0a52c3]" />
-                            <span>Status</span>
-                          </button>
-
-                          {/* Full Edit Order Action Button */}
-                          {canEditOrders ? (
-                            <Link
-                              href={`/shop/orders/${order.id}/edit`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 hover:text-amber-900 border border-amber-200/90 rounded-lg transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98]"
-                              title="Edit Order, Products & Billing"
-                            >
-                              <Pencil className="h-3 w-3 text-amber-600" />
-                              <span>Edit</span>
-                            </Link>
-                          ) : (
+                          {/* Quick Change Status Modal Trigger & Full Edit Action (Read-Only for Sister Store Managers) */}
+                          {isSisterReadOnly ? (
                             <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-slate-350 bg-slate-50 border border-slate-200/60 rounded-md cursor-not-allowed select-none"
-                              title="Permission required to edit orders"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200 rounded-lg select-none"
+                              title="Sister-branch order is read-only for branch managers"
                             >
-                              <Lock className="h-2.5 w-2.5 text-slate-350" />
+                              <Lock className="h-3 w-3 text-slate-400" />
+                              <span>Read-Only</span>
                             </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openQuickEdit(order)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0a52c3] bg-blue-50 hover:bg-blue-100 border border-blue-200/90 rounded-lg transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                                title="Update status, payment, or delivery date"
+                              >
+                                <SlidersHorizontal className="h-3 w-3 text-[#0a52c3]" />
+                                <span>Status</span>
+                              </button>
+
+                              {canEditOrders ? (
+                                <Link
+                                  href={`/shop/orders/${order.id}/edit`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 hover:text-amber-900 border border-amber-200/90 rounded-lg transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                  title="Edit Order, Products & Billing"
+                                >
+                                  <Pencil className="h-3 w-3 text-amber-600" />
+                                  <span>Edit</span>
+                                </Link>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-slate-350 bg-slate-50 border border-slate-200/60 rounded-md cursor-not-allowed select-none"
+                                  title="Permission required to edit orders"
+                                >
+                                  <Lock className="h-2.5 w-2.5 text-slate-350" />
+                                </span>
+                              )}
+                            </>
                           )}
                         </div>
                       </td>

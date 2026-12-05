@@ -1,0 +1,44 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/services/auth.service";
+import { resolveAuthorizedShop } from "@/lib/tenant-guard";
+import { hasModulePermission } from "@/utils/permissions";
+import { getPrescriptionsPaginatedByShop } from "@/services/prescription.service";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user || !user.organizationId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!hasModulePermission(user, "customers") && !hasModulePermission(user, "sales")) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    let shopId: string;
+    try {
+      shopId = await resolveAuthorizedShop(user, searchParams.get("shopId"));
+    } catch (authErr: any) {
+      return NextResponse.json(
+        { error: authErr?.message || "Forbidden" },
+        { status: authErr?.message?.includes("Forbidden") ? 403 : 400 }
+      );
+    }
+
+    const data = await getPrescriptionsPaginatedByShop({
+      shopId,
+      organizationId: user.organizationId,
+      page: Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1),
+      pageSize: Math.min(100, Math.max(5, parseInt(searchParams.get("pageSize") || "25", 10) || 25)),
+      search: searchParams.get("q") || "",
+      rxCategory: searchParams.get("rxCategory") || "ALL",
+    });
+
+    return NextResponse.json(data);
+  } catch (error: any) {
+    console.error("[API] Error listing prescriptions:", error);
+    return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 });
+  }
+}

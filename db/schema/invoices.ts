@@ -84,6 +84,10 @@ export const invoices = pgTable("invoices", {
   orgInvoiceNumUnique: uniqueIndex("invoices_org_invoice_num_unique").on(table.organizationId, table.invoiceNumber),
   shopIdIdx: index("invoices_shop_id_idx").on(table.shopId),
   orgIdIdx: index("invoices_org_id_idx").on(table.organizationId),
+  customerIdIdx: index("invoices_customer_id_idx").on(table.customerId),
   invoiceNumberIdx: index("invoices_invoice_number_idx").on(table.invoiceNumber),
   deletedAtIdx: index("invoices_deleted_at_idx").on(table.deletedAt),
+  shopCreatedIdx: index("invoices_shop_created_idx").on(table.shopId, table.createdAt),
+  orgCreatedIdx: index("invoices_org_created_idx").on(table.organizationId, table.createdAt),
+  shopStatusIdx: index("invoices_shop_status_idx").on(table.shopId, table.status),
 }));

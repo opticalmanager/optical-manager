@@ -412,3 +412,13 @@ Optical Manager exposes RESTful API endpoints for data exporting, inventory quic
 - **Description**: Updates `whatsapp_configs` status to `DISCONNECTED` and revalidates relevant paths.
 - **Response**: `{ success: boolean, error?: string }`.
 
+---
+
+### 8. High-Volume Paginated Listing & Export Endpoints
+- **`GET /api/customers/list` & `GET /api/customers/export`**: Server-paginated customer directory and RFC 4180 CSV export scoped to patients registered at OR having non-deleted invoices in the authorized `shopId`, with `hasModulePermission(user, "customers")` RBAC enforcement and interactive status, dues, doctor, and referral filters.
+- **`GET /api/inventory/list` & `GET /api/inventory/export`**: Server-paginated optical inventory ledger and CSV export enforcing `hasModulePermission(user, "inventory")` and `isActive = true` by default with optional `includeInactive=true` toggle for historical/sold unique tags (`isActive = false`).
+- **`GET /api/prescriptions/list`**: Server-paginated clinical prescription ledger (`SPECTACLES` / `CONTACT_LENS`) enforcing `hasModulePermission(user, "customers") || hasModulePermission(user, "sales")`, joined with `customers` and real SQL KPIs.
+- **`GET /api/dashboard/portion`**: Authenticated & RBAC-guarded (`analytics` or `dashboard` module permission; `"all"` chain scope restricted strictly to `OWNER`/`SUPER_ADMIN`) endpoint serving single-year All-Time telemetry slices (`mode=year&year=YYYY`) and exact cross-year deduplicated `DISTINCT` rollups (`mode=distinct-rollup`), backed by bounded LRU TTL caching (`lib/dashboard-cache.ts`).
+- **Tenant Guard Hardening (`resolveAuthorizedShop`)**: `/api/inventory/search`, `/api/orders/export`, and `/api/returns/search-invoices` validate user sessions via `getCurrentUser()` and `resolveAuthorizedShop()` instead of raw `profiles.shopId` queries.
+- **Org-Wide Customer Identity & Offline Sync (`lib/customer-identity.ts`)**: `/api/search`, `/api/offline/customers`, `/api/offline/sync-all`, `/api/sync/offline-invoices`, and `/api/sync/offline-mutations` resolve customers org-wide by normalized `(10-digit phone + fullName)` while keeping family members sharing a phone distinct, removing 5,000-row offline sync truncation caps, and enforcing `inventory.isActive = true` on full syncs.
+

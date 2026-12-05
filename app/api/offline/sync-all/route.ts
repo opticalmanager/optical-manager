@@ -73,15 +73,8 @@ export async function GET(request: Request) {
       activeShopId = "owner-all-shops";
     }
 
-    // Filter conditions:
-    // When role is OWNER, cache all organization data across all branches!
-    // When role is SHOP_MANAGER, scope strictly to the active shop branch.
-    const customerWhere = isOwner
-      ? [eq(customers.organizationId, organizationId)]
-      : [
-          eq(customers.shopId, activeShopId!),
-          eq(customers.organizationId, organizationId),
-        ];
+    // Customer directory is cached org-wide so offline search prevents cross-branch duplicates
+    const customerWhere = [eq(customers.organizationId, organizationId)];
     if (sinceDate) {
       customerWhere.push(gt(customers.updatedAt, sinceDate));
     }
@@ -89,7 +82,9 @@ export async function GET(request: Request) {
     const inventoryWhere = isOwner
       ? [eq(inventory.organizationId, organizationId)]
       : [eq(inventory.shopId, activeShopId!)];
-    if (sinceDate) {
+    if (!sinceDate) {
+      inventoryWhere.push(eq(inventory.isActive, true));
+    } else {
       inventoryWhere.push(gt(inventory.updatedAt, sinceDate));
     }
 
@@ -259,8 +254,7 @@ export async function GET(request: Request) {
         })
         .from(customers)
         .where(and(...customerWhere))
-        .orderBy(customers.fullName)
-        .limit(isOwner ? 5000 : 1000),
+        .orderBy(customers.fullName),
 
       db
         .select({
@@ -282,8 +276,7 @@ export async function GET(request: Request) {
         })
         .from(inventory)
         .where(and(...inventoryWhere))
-        .orderBy(inventory.name)
-        .limit(isOwner ? 5000 : 2000),
+        .orderBy(inventory.name),
 
       db
         .select({

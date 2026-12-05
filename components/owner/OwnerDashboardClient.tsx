@@ -24,6 +24,8 @@ import {
 import { formatCurrency, cn } from "@/lib/utils";
 import { DashboardData } from "@/services/dashboard.service";
 import DashboardDonut from "./DashboardDonut";
+import { usePortionedDashboard } from "@/hooks/usePortionedDashboard";
+import { PortionedTimeframeBar } from "@/components/dashboard/PortionedTimeframeBar";
 
 export interface ShopOption {
   id: string;
@@ -53,7 +55,7 @@ const timeframeOptions = [
 ];
 
 export default function OwnerDashboardClient({
-  data,
+  data: initialData,
   userName = "Owner",
   shopName = "Optical Network",
   currentTimeframe = "90d",
@@ -61,6 +63,11 @@ export default function OwnerDashboardClient({
   shops = [],
 }: OwnerDashboardClientProps) {
   const router = useRouter();
+  const { data, progress, selectPortion, togglePause } = usePortionedDashboard({
+    initialData,
+    shopId: currentShopId || "all",
+    timeframe: currentTimeframe || "90d",
+  });
 
   // Date range picker dropdown state
   const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -444,6 +451,12 @@ export default function OwnerDashboardClient({
           </div>
         </div>
       </div>
+
+      <PortionedTimeframeBar
+        progress={progress}
+        onSelectPortion={selectPortion}
+        onTogglePause={togglePause}
+      />
 
       {/* ========================================================================= */}
       {/* ROW 1: 5 KPI CARDS GRID (Universal multi-breakpoint responsive grid) */}

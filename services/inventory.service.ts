@@ -13,20 +13,235 @@ import {
   productCategories,
   organizations,
 } from "@/db/schema";
-import { eq, and, lte, or, ilike, sql, desc, ne } from "drizzle-orm";
+import { eq, and, lte, gt, or, ilike, sql, desc, asc, ne } from "drizzle-orm";
 import type { InventoryItem, NewInventoryItem } from "@/types";
+
+
+export interface InventoryPaginatedFilters {
+  shopId: string;
+  category?: string;
+  filter?: string;
+  sort?: string;
+  search?: string;
+  includeInactive?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface InventoryDashboardKPIs {
+  totalSkuCount: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  backorderedCount: number;
+  inventoryCostValue: number;
+  inventoryRetailValue: number;
+  historicalCount: number;
+}
+
+function buildInventoryWhereParts(filters: InventoryPaginatedFilters) {
+  const parts: any[] = [eq(inventory.shopId, filters.shopId)];
+
+  if (!filters.includeInactive) {
+    parts.push(eq(inventory.isActive, true));
+  }
+
+  const cat = (filters.category || "").trim().toUpperCase();
+  if (cat) {
+    parts.push(eq(inventory.category, cat as any));
+  }
+
+  const stockFilter = (filters.filter || "").trim().toLowerCase();
+  if (stockFilter === "low-stock") {
+    parts.push(and(gt(inventory.quantity, 0), lte(inventory.quantity, inventory.minQuantity)));
+  } else if (stockFilter === "out-of-stock") {
+    parts.push(eq(inventory.quantity, 0));
+  } else if (stockFilter === "backordered") {
+    parts.push(sql`${inventory.quantity} < 0`);
+  } else if (stockFilter === "historical") {
+    parts.push(eq(inventory.isActive, false));
+  }
+
+  const q = (filters.search || "").trim();
+  if (q) {
+    const pattern = `%${q}%`;
+    parts.push(
+      or(
+        ilike(inventory.productCode, pattern),
+        ilike(inventory.productName, pattern),
+        ilike(inventory.name, pattern),
+        ilike(inventory.brand, pattern),
+        ilike(inventory.model, pattern),
+        ilike(inventory.sku, pattern)
+      )
+    );
+  }
+
+  return and(...parts);
+}
+
+export async function getInventoryPaginated(
+  filters: InventoryPaginatedFilters
+): Promise<{
+  items: InventoryItem[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  kpis: InventoryDashboardKPIs;
+}> {
+  const page = Math.max(1, Number(filters.page) || 1);
+  const pageSize = Math.min(100, Math.max(5, Number(filters.pageSize) || 25));
+  const offset = (page - 1) * pageSize;
+
+  const whereCond = buildInventoryWhereParts(filters);
+
+  const sortMode = (filters.sort || "SKU").toUpperCase();
+  const orderByClauses =
+    sortMode === "PRICE"
+      ? [desc(sql`COALESCE(${inventory.price}, 0)`), asc(inventory.name)]
+      : sortMode === "STOCK"
+      ? [desc(inventory.quantity), asc(inventory.name)]
+      : [desc(inventory.isActive), asc(inventory.sku), asc(inventory.name)];
+
+  const cat = (filters.category || "").trim().toUpperCase();
+  const kpiWhere = cat
+    ? and(eq(inventory.shopId, filters.shopId), eq(inventory.category, cat as any))
+    : eq(inventory.shopId, filters.shopId);
+
+  const [countRes, items, kpiRows] = await Promise.all([
+    db
+      .select({ value: sql<number>`count(*)::int` })
+      .from(inventory)
+      .where(whereCond),
+
+    db
+      .select()
+      .from(inventory)
+      .where(whereCond)
+      .orderBy(...orderByClauses)
+      .limit(pageSize)
+      .offset(offset),
+
+    db
+      .select({
+        totalSkuCount: sql<number>`count(*) filter (where ${inventory.isActive} = true)::int`,
+        lowStockCount: sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} > 0 and ${inventory.quantity} <= ${inventory.minQuantity})::int`,
+        outOfStockCount: sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} = 0)::int`,
+        backorderedCount: sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} < 0)::int`,
+        inventoryCostValue: sql<string>`COALESCE(sum(CASE WHEN ${inventory.isActive} = true THEN COALESCE(${inventory.costPrice}, 0) * ${inventory.quantity} ELSE 0 END), 0)`,
+        inventoryRetailValue: sql<string>`COALESCE(sum(CASE WHEN ${inventory.isActive} = true THEN COALESCE(${inventory.price}, 0) * ${inventory.quantity} ELSE 0 END), 0)`,
+        historicalCount: sql<number>`count(*) filter (where ${inventory.isActive} = false)::int`,
+      })
+      .from(inventory)
+      .where(kpiWhere),
+  ]);
+
+  const kRow = kpiRows[0];
+  return {
+    items,
+    totalCount: Number(countRes[0]?.value || 0),
+    page,
+    pageSize,
+    kpis: {
+      totalSkuCount: Number(kRow?.totalSkuCount || 0),
+      lowStockCount: Number(kRow?.lowStockCount || 0),
+      outOfStockCount: Number(kRow?.outOfStockCount || 0),
+      backorderedCount: Number(kRow?.backorderedCount || 0),
+      inventoryCostValue: Number(kRow?.inventoryCostValue || 0),
+      inventoryRetailValue: Number(kRow?.inventoryRetailValue || 0),
+      historicalCount: Number(kRow?.historicalCount || 0),
+    },
+  };
+}
+
+export async function exportInventoryCSVData(
+  filters: InventoryPaginatedFilters
+): Promise<string> {
+  const whereCond = buildInventoryWhereParts(filters);
+  const items = await db
+    .select()
+    .from(inventory)
+    .where(whereCond)
+    .orderBy(desc(inventory.isActive), asc(inventory.sku), asc(inventory.name));
+
+  const escapeCSV = (val: unknown) => {
+    const raw = String(val ?? "");
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    if (safe.includes(",") || safe.includes('"') || safe.includes("\n") || safe.includes("\r")) {
+      return `"${safe.replace(/"/g, '""')}"`;
+    }
+    return safe;
+  };
+
+  const headers = [
+    "Product Code",
+    "Product Name",
+    "SKU",
+    "Item Name",
+    "Brand",
+    "Model",
+    "Category",
+    "Status",
+    "Current Stock",
+    "Min Stock Level",
+    "Cost Price",
+    "Selling Price",
+    "Vendor",
+    "HSN Code",
+    "CGST %",
+    "SGST %",
+    "Rack Location",
+    "Purchase Invoice No.",
+    "Purchase Date",
+  ];
+
+  const lines = [headers.map(escapeCSV).join(",")];
+  for (const i of items) {
+    lines.push(
+      [
+        i.productCode || "",
+        i.productName || "",
+        i.sku || "",
+        i.name,
+        i.brand || "",
+        i.model || "",
+        i.category,
+        i.isActive ? "Active" : "Sold / Historical",
+        i.quantity,
+        i.minQuantity,
+        Number(i.costPrice || 0).toFixed(2),
+        Number(i.price || 0).toFixed(2),
+        i.vendorName || "",
+        i.hsnCode || "",
+        i.cgstPercent || "0.00",
+        i.sgstPercent || "0.00",
+        i.rackLocation || "",
+        i.purchaseInvoiceNo || "",
+        i.inwardDate || "",
+      ]
+        .map(escapeCSV)
+        .join(",")
+    );
+  }
+
+  return "\uFEFF" + lines.join("\r\n");
+}
 
 
 /**
  * Get all inventory items for a shop.
  */
 export async function getInventoryByShop(
-  shopId: string
+  shopId: string,
+  options?: { includeInactive?: boolean }
 ): Promise<InventoryItem[]> {
+  const conditions = [eq(inventory.shopId, shopId)];
+  if (!options?.includeInactive) {
+    conditions.push(eq(inventory.isActive, true));
+  }
   return db
     .select()
     .from(inventory)
-    .where(eq(inventory.shopId, shopId))
+    .where(and(...conditions))
     .orderBy(inventory.name);
 }
 
@@ -89,6 +304,7 @@ export async function getLowStockItems(
     .where(
       and(
         eq(inventory.shopId, shopId),
+        eq(inventory.isActive, true),
         lte(inventory.quantity, inventory.minQuantity)
       )
     );
@@ -145,6 +361,7 @@ export async function searchInventoryItems(
 ): Promise<InventoryItem[]> {
   const baseCondition = and(
     eq(inventory.shopId, shopId),
+    eq(inventory.isActive, true),
     or(
       ilike(inventory.productCode, `%${query}%`),
       ilike(inventory.productName, `%${query}%`),
@@ -722,6 +939,7 @@ export async function ingestCustomProductToInventory(
         and(
           eq(inventory.shopId, input.shopId),
           eq(inventory.organizationId, input.organizationId),
+          eq(inventory.isActive, true),
           or(
             ilike(inventory.productCode, input.productCode.trim()),
             ilike(inventory.sku, input.productCode.trim())
@@ -744,6 +962,7 @@ export async function ingestCustomProductToInventory(
         and(
           eq(inventory.shopId, input.shopId),
           eq(inventory.organizationId, input.organizationId),
+          eq(inventory.isActive, true),
           ilike(inventory.name, cleanDescription),
           ilike(inventory.category, cleanCategory)
         )

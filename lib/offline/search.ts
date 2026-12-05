@@ -25,29 +25,45 @@ export async function searchCustomersOffline(
   }
 
   try {
-    let queryBuilder = targetShopId
-      ? offlineDB.cached_customers.where("shopId").equals(targetShopId)
-      : offlineDB.cached_customers.toCollection();
+    const matchesCustomer = (customer: CachedCustomer) => {
+      const nameMatch = customer.fullName.toLowerCase().includes(lowerQuery);
+      const phoneMatch = customer.phone.toLowerCase().includes(lowerQuery);
+      const regMatch = customer.registrationId
+        ? customer.registrationId.toLowerCase().includes(lowerQuery)
+        : false;
+      const gstinMatch = customer.gstin
+        ? customer.gstin.toLowerCase().includes(lowerQuery)
+        : false;
 
-    const results = await queryBuilder
-      .filter((customer) => {
-        const nameMatch = customer.fullName.toLowerCase().includes(lowerQuery);
-        const phoneMatch = customer.phone.toLowerCase().includes(lowerQuery);
-        const regMatch = customer.registrationId
-          ? customer.registrationId.toLowerCase().includes(lowerQuery)
-          : false;
-        const gstinMatch = customer.gstin
-          ? customer.gstin.toLowerCase().includes(lowerQuery)
-          : false;
+      return nameMatch || phoneMatch || regMatch || gstinMatch;
+    };
 
-        return nameMatch || phoneMatch || regMatch || gstinMatch;
-      })
-      .limit(limit)
-      .toArray();
+    // Prioritize active branch customers first via shopId index so local matches are never truncated,
+    // then fill remaining slots with org-wide sister-branch customers to prevent duplicate registrations.
+    let results: CachedCustomer[] = [];
+    if (targetShopId) {
+      results = await offlineDB.cached_customers
+        .where("shopId")
+        .equals(targetShopId)
+        .filter(matchesCustomer)
+        .limit(limit)
+        .toArray();
+    }
+
+    if (results.length < limit) {
+      const seenIds = new Set(results.map((r) => r.id));
+      const orgMatches = await offlineDB.cached_customers
+        .toCollection()
+        .filter((customer) => !seenIds.has(customer.id) && matchesCustomer(customer))
+        .limit(limit - results.length)
+        .toArray();
+      results = [...results, ...orgMatches];
+    }
 
     // Map to match the shape expected by frontend (same as /api/search)
-    return results.map((c) => ({
+    return results.slice(0, limit).map((c) => ({
       id: c.id,
+      shopId: c.shopId,
       name: c.fullName,
       phone: c.phone,
       registrationId: c.registrationId,
@@ -98,7 +114,7 @@ export async function searchInventoryOffline(
       ? offlineDB.cached_inventory.where("shopId").equals(targetShopId)
       : offlineDB.cached_inventory.toCollection();
 
-    let results = await queryBuilder
+    const results = await queryBuilder
       .filter((item) => {
         if (item.isActive === false) return false;
 
@@ -113,26 +129,6 @@ export async function searchInventoryOffline(
       })
       .limit(limit)
       .toArray();
-
-    // If no results found scoped to targetShopId, search entire cached_inventory across organization
-    if (results.length === 0 && targetShopId) {
-      results = await offlineDB.cached_inventory
-        .toCollection()
-        .filter((item) => {
-          if (item.isActive === false) return false;
-
-          const nameMatch = item.name ? item.name.toLowerCase().includes(lowerQuery) : false;
-          const prodNameMatch = item.productName ? item.productName.toLowerCase().includes(lowerQuery) : false;
-          const prodCodeMatch = item.productCode ? item.productCode.toLowerCase().includes(lowerQuery) : false;
-          const skuMatch = item.sku ? item.sku.toLowerCase().includes(lowerQuery) : false;
-          const brandMatch = item.brand ? item.brand.toLowerCase().includes(lowerQuery) : false;
-          const modelMatch = item.model ? item.model.toLowerCase().includes(lowerQuery) : false;
-
-          return nameMatch || prodNameMatch || prodCodeMatch || skuMatch || brandMatch || modelMatch;
-        })
-        .limit(limit)
-        .toArray();
-    }
 
     // Map to match the shape expected by NewInvoiceForm line-items
     return results.map((item) => ({

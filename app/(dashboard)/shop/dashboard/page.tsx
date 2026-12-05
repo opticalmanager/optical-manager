@@ -82,7 +82,14 @@ export default async function ShopDashboardPage({ searchParams }: PageProps) {
     );
     const results = await Promise.race([
       Promise.all([
-        getDashboardData(shopId, timeframe),
+        getDashboardData(
+          shopId,
+          {
+            timeframe,
+            portionStrategy: timeframe === "all" ? "latest-year-first" : undefined,
+          },
+          user.organizationId
+        ),
         getShopById(shopId, user.organizationId),
       ]),
       timeoutPromise,
@@ -98,6 +105,7 @@ export default async function ShopDashboardPage({ searchParams }: PageProps) {
       data={data} 
       shopName={shop?.name || "Vision Plus Outlet"} 
       currentTimeframe={timeframe} 
+      shopId={shopId}
     />
   );
 }

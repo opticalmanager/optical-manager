@@ -1,7 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { resolveOrderPrescriptionPair, hasPopulatedRxValues } from "../lib/prescription-helpers";
+import {
+  resolveOrderPrescriptionPair,
+  hasPopulatedRxValues,
+  normalizeRxTypeCode,
+  getRxTypeBadgeMeta,
+  isRedundantNearClone,
+  resolvePrescriptionDisplaySections,
+} from "../lib/prescription-helpers";
+import {
+  formatClinicalDiopter,
+  formatClinicalAdd,
+  formatClinicalAxis,
+} from "../components/shop/PrescriptionClinicalTable";
 import { getLivePublicPrescriptionUrl, getLivePublicInvoiceUrl, getLivePublicReceiptUrl } from "../lib/gst-utils";
 import { resolvePrescriptionDisplaySettings, DEFAULT_PRESCRIPTION_ADVISORY_NOTE } from "../lib/document-config";
 import { DEFAULT_WHATSAPP_TEMPLATES } from "../utils/whatsapp-templates";
@@ -173,4 +185,151 @@ test("5. resolvePrescriptionDisplaySettings merges shop documentTemplates with c
   assert.equal(custom.printRxShowEyewearDetails, false);
   assert.equal(custom.printRxShowGstin, true);
   assert.equal(custom.prescriptionAdvisoryNote, "Valid for 6 months only.");
+});
+
+test("6. normalizeRxTypeCode & getRxTypeBadgeMeta map all 4 form types cleanly", () => {
+  assert.equal(normalizeRxTypeCode("SPECTACLES"), "SPECTACLES");
+  assert.equal(normalizeRxTypeCode("SPECT_RX"), "SPECTACLES");
+  assert.equal(normalizeRxTypeCode("CONTACT_LENS"), "CONTACT_LENS");
+  assert.equal(normalizeRxTypeCode("CL"), "CONTACT_LENS");
+  assert.equal(normalizeRxTypeCode("DISTANCE"), "DISTANCE");
+  assert.equal(normalizeRxTypeCode("DIST"), "DISTANCE");
+  assert.equal(normalizeRxTypeCode("NEAR"), "NEAR");
+  assert.equal(normalizeRxTypeCode(null, "NEAR"), "NEAR");
+
+  assert.equal(getRxTypeBadgeMeta("CONTACT_LENS").label, "CONTACT LENS");
+  assert.equal(getRxTypeBadgeMeta("DISTANCE").label, "DISTANCE");
+  assert.equal(getRxTypeBadgeMeta("NEAR").label, "NEAR");
+  assert.equal(getRxTypeBadgeMeta("SPECTACLES").label, "SPECTACLES");
+});
+
+test("7. resolvePrescriptionDisplaySections collapses legacy auto-cloned NEAR rows into single 2-row section", () => {
+  const orderTime = new Date("2026-12-03T18:33:00Z");
+  const records: Prescription[] = [
+    makeRx({
+      id: "rx-dist",
+      rxNumber: "PR-8821",
+      rxCategory: "SPECTACLES",
+      prescriptionType: "DISTANCE",
+      rightSphere: "-3.00",
+      rightCylinder: "-1.25",
+      rightAxis: "180.0",
+      rightAdd: "0.00",
+      rightNv: "6/6",
+      leftSphere: "-2.50",
+      leftCylinder: "-1.50",
+      leftAxis: "180.0",
+      leftAdd: "0.00",
+      leftNv: "6/6",
+      pdRight: "31.5",
+      pdLeft: "31.5",
+      createdAt: orderTime,
+    }),
+    makeRx({
+      id: "rx-near-clone",
+      rxNumber: "PR-8821",
+      rxCategory: "SPECTACLES",
+      prescriptionType: "NEAR",
+      rightSphere: "-3.00",
+      rightCylinder: "-1.25",
+      rightAxis: "180.0",
+      leftSphere: "-2.50",
+      leftCylinder: "-1.50",
+      leftAxis: "180.0",
+      pdRight: "31.5",
+      pdLeft: "31.5",
+      createdAt: orderTime,
+    }),
+  ];
+
+  assert.equal(isRedundantNearClone(records[0], records[1]), true);
+  const display = resolvePrescriptionDisplaySections(records, orderTime);
+  assert.equal(display.hasPrescription, true);
+  assert.equal(display.isDualDistinct, false);
+  assert.equal(display.sections.length, 1);
+  assert.equal(display.primaryTypeMeta.label, "SPECTACLES");
+  assert.equal(display.sections[0].rx.id, "rx-dist");
+});
+
+test("8. resolvePrescriptionDisplaySections handles Near-only, CL, Dist, and genuine dual Rx", () => {
+  const orderTime = new Date("2026-12-03T18:33:00Z");
+
+  // Near-only form selection
+  const nearOnly = resolvePrescriptionDisplaySections(
+    [
+      makeRx({
+        id: "rx-near-only",
+        rxCategory: "NEAR",
+        prescriptionType: "NEAR",
+        rightSphere: "+1.75",
+        leftSphere: "+1.75",
+        rightNv: "N6",
+        leftNv: "N6",
+        createdAt: orderTime,
+      }),
+    ],
+    orderTime
+  );
+  assert.equal(nearOnly.sections.length, 1);
+  assert.equal(nearOnly.primaryTypeMeta.label, "NEAR");
+  assert.equal(nearOnly.isDualDistinct, false);
+
+  // Contact Lens form selection
+  const clOnly = resolvePrescriptionDisplaySections(
+    [
+      makeRx({
+        id: "rx-cl",
+        rxCategory: "CONTACT_LENS",
+        prescriptionType: "DISTANCE",
+        rightSphere: "-4.00",
+        leftSphere: "-3.75",
+        createdAt: orderTime,
+      }),
+    ],
+    orderTime
+  );
+  assert.equal(clOnly.sections.length, 1);
+  assert.equal(clOnly.primaryTypeMeta.label, "CONTACT LENS");
+
+  // Genuine distinct dual Distance + Near (different Near V/N acuity & power)
+  const dualDistinct = resolvePrescriptionDisplaySections(
+    [
+      makeRx({
+        id: "rx-d",
+        rxNumber: "PR-9901",
+        rxCategory: "SPECTACLES",
+        prescriptionType: "DISTANCE",
+        rightSphere: "-1.00",
+        rightNv: "6/6",
+        leftSphere: "-1.25",
+        leftNv: "6/6",
+        createdAt: orderTime,
+      }),
+      makeRx({
+        id: "rx-n",
+        rxNumber: "PR-9901",
+        rxCategory: "SPECTACLES",
+        prescriptionType: "NEAR",
+        rightSphere: "+1.25",
+        rightNv: "N6",
+        leftSphere: "+1.00",
+        leftNv: "N6",
+        createdAt: orderTime,
+      }),
+    ],
+    orderTime
+  );
+  assert.equal(dualDistinct.isDualDistinct, true);
+  assert.equal(dualDistinct.sections.length, 2);
+});
+
+test("9. Clinical formatting helpers render ADD 0.00 as '-' and clean Axis degrees", () => {
+  assert.equal(formatClinicalDiopter("-3.00"), "-3.00");
+  assert.equal(formatClinicalDiopter("0.00"), "0.00");
+  assert.equal(formatClinicalDiopter("1.25"), "+1.25");
+  assert.equal(formatClinicalAdd("0.00"), "-");
+  assert.equal(formatClinicalAdd(null), "-");
+  assert.equal(formatClinicalAdd("2.00"), "+2.00");
+  assert.equal(formatClinicalAxis("180.0"), "180°");
+  assert.equal(formatClinicalAxis("90"), "90°");
 });

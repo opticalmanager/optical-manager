@@ -87,7 +87,8 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
 2. **Prescription Recording & Past Rx Selection**:
    - **Smart Past Prescription Dropdown**: When an existing patient is loaded from the database or via URL (`?customerId=...`), a high-density prescription selection bar displays all historical exams with date, doctor, and OD/OS power previews. Optometrists can switch between past records to auto-populate refraction inputs or select `+ Blank / Fresh Prescription Exam` to test and save fresh readings.
    - Features the unified high-density **Clinical Prescription Card** (`SPECT(S) RX / CLINICAL PRESCRIPTION`) across `/shop/invoices/new`, `/shop/patients/new`, `/shop/customers/[id]`, and printable invoices.
-   - Refraction tabs (`Spect(s) Rx`, `CL Rx`, `Distance`, `Near`) and sequential Rx ID tracking (`Rx #PR-XXXX`).
+   - Refraction tabs (`Specs`, `CL`, `Dist`, `Near`) map cleanly to normalized prescription types (`SPECTACLES`, `CONTACT_LENS`, `DISTANCE`, `NEAR`) with sequential Rx ID tracking (`Rx #PR-XXXX`).
+   - Standalone Prescription Page (`/shop/prescriptions/[id]`, `/share/prescription/[id]`, and offline Rx viewer via `PrescriptionClinicalTable`) mirrors the 2-row clinical grid (`RE (OD)` and `LE (OS)` in `EYE | SPH | CYL | AXIS | ADD | V/N | P.D. | CADD` column order) tagged with the active selected type badge, collapses legacy auto-mirrored `NEAR` clones via `resolvePrescriptionDisplaySections`, formats `ADD: 0.00` as `-`, and strips trailing `.0` from axis degrees.
    - 8-column optometry grid (`EYE/TYPE`, `SPHL. (SPH)`, `CYL. (CYL)`, `AXIS (Â°)`, `ADDN. (ADD)`, `VISION (V/N)`, `P.D. (MM)`, `CADD`) for Right (`â¢ RE (OD)`) and Left (`â¢ LE (OS)`) eyes.
    - Smart industrial logic: highlighted ADD column, bilateral ADD diopter auto-sync, monocular PD auto-split (`31.5mm / 31.5mm`), lens design selection (`Single Vision`, `Bifocal`, `Progressive`, `Blue-cut`, etc.), and doctor attribution.
    - **Zero-Latency Reactive Syncing**: Removed manual "Apply to Job" button; all prescription data continuously updates form state and commits automatically when saving bills or patients.
@@ -1127,3 +1128,16 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Interactive KPI cards instantly filter the view with zero re-rendering lag.
    - **Patient Drawer**: Clicking "View Patients" opens a slide-over drawer displaying patient names, phone numbers, last visit dates, and lifetime spend.
    - **AI Copy Studio**: Clicking "AI Copy Studio" opens the Gemini-powered prompt modal to generate or adapt clinical WhatsApp templates, calculate estimated ROI and message costs, and dispatch or schedule the cohort campaign.
+
+
+---
+
+## 16. Cross-Branch Patient Continuity & Historical Ledger Workflows
+1. **Cross-Store Patient Search & Billing**:
+   - Store staff searching by phone or name in POS (`/shop/invoices/new`) or global search see org-wide matching patients with branch tags; family members sharing one mobile number remain distinct selectable profiles.
+2. **Branch Customer Directory & Cross-Store Profile (`/shop/customers`, `/shop/customers/[id]`)**:
+   - `/shop/customers` paginates customers registered at OR having invoices at the active branch with instant SQL search and interactive KPI filtering.
+   - `/shop/customers/[id]` shows unified clinical prescriptions and orders across all stores with branch badges; `SHOP_MANAGER` can view sister-store invoices, receipts, and prescriptions read-only while edits remain locked to the owning branch.
+3. **Inventory Historical Tag View & Prescription Ledger (`/shop/inventory`, `/shop/prescriptions`)**:
+   - Store managers browse active stock in 25-row paginated pages and can check `"Show Historical/Sold Tags"` to inspect archived sold tags (`isActive = false`).
+   - `/shop/prescriptions` provides a live paginated ledger across Spectacle and Contact Lens prescriptions with patient navigation links.
