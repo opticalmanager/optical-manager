@@ -634,3 +634,28 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
   3. **Tier 3 (Live API)**: Appyflow taxpayer verification API (`https://appyflow.in/api/verifyGST`) executed securely via Server Action `actions/gst-lookup.actions.ts`. API key handling includes automatic sanitization to prevent escaped quote and backslash errors.
 - **Admin Add-ons Management**: Super Admin controls add-ons per organization in `/admin/organizations/[id]` using `OrganizationAddonsCard.tsx`. Includes one-click enable/disable toggles, period-filtered consumption telemetry, active call audits, and accrued cost tracking (@ ₹0.40/call).
 - **Extensibility**: Database schema (`organization_addons`, `addon_usage_logs`) is architected with dynamic JSONB configs to support future modular add-ons including WhatsApp Marketing Automation, Government e-Invoicing (IRN & QR), and Transactional SMS alerts.
+
+---
+
+### 24. Org-Wide Customer Identity, Sister-Branch Read-Only Access & Historical SKU Isolation
+1. **Cross-Store Customer Identity Engine (`lib/customer-identity.ts`)**:
+   - Normalizes Indian 10-digit mobile numbers (`normalizePhone10`) and patient names (`normalizeFullName`), resolving customers organization-wide (`organizationId`) without fuzzy-merging spelling variants or colliding family members sharing one mobile number.
+   - Guarantees offline POS search (`lib/offline/search.ts`) and offline sync (`/api/sync/offline-invoices`, `/api/sync/offline-mutations`) preserve valid cross-branch `customerId` references.
+2. **Branch-Aware Read-Only Visibility for `SHOP_MANAGER`**:
+   - `/shop/customers` lists branch-registered AND branch-visiting customers via paginated SQL queries (`getCustomersPaginated`).
+   - `/shop/customers/[id]` displays full org-wide Prescriptions and Orders tagged with Branch Badges, while UI controls (`CustomerOrdersSection`), `/shop/orders/[id]/edit`, and order mutation Server Actions (`actions/order.actions.ts`) strictly keep sister-branch orders read-only for `SHOP_MANAGER`.
+3. **Active vs Historical/Sold Tag Guard (`inventory.isActive`)**:
+   - All operational POS, low-stock, dashboard, owner layout, and full-sync queries filter `inventory.isActive = true` so historical sold unique tags (`isActive = false`, `quantity = 0`, `minQuantity = 0`) remain intact for SKU analytics while hidden from active stock counts unless explicitly toggled in `/shop/inventory`.
+4. **Length-First Sequence Generators**:
+   - `generateBatchRegistrationIds` (`services/customer.service.ts`) and `generateReturnNumber` (`services/return.service.ts`) use `length(...) DESC` sorting + `extractTrailingSerial` + org-level scoping for collision-free numbering beyond 9,999 records.
+
+---
+
+### 25. SQL Push-Down Analytics & Portioned Multi-Year "All Time" Streaming Architecture
+1. **Zero Full-Table Hydration (`services/dashboard.service.ts`)**:
+   - All dashboard and analytics metrics (period revenue, collections, receivable balances, `DATE_TRUNC` hourly/daily/monthly revenue trajectories, `customerBifurcation` CTEs, `GROUPING SETS` 5-dimension `salesBifurcation`, lifetime `retentionRate` CTEs, `stockValuation`, and `deadStock` `NOT EXISTS` counts) execute completely inside PostgreSQL, returning compact aggregated buckets instead of hydrating tens of thousands of invoice/line-item rows into Node.js memory.
+2. **Progressive Year-by-Year Portion Streaming (`hooks/usePortionedDashboard.ts`, `lib/dashboard-portions.ts`, `/api/dashboard/portion`)**:
+   - When `timeframe=all` is selected on `/owner`, `/owner/analytics`, `/shop/dashboard`, or `/shop/analytics`, initial SSR renders **only the latest active calendar-year portion** alongside global operational KPIs (`portionStrategy: "latest-year-first"`), preventing 8-second SSR timeouts on high-volume multi-year chains.
+   - The client controller streams earlier disjoint year portions (`2025`, `2024`, ..., `2017`) sequentially with `AbortController` cleanup, merges additive metrics incrementally (`mergeDashboardPortions`), allows instant isolated inspection of any individual year via `PortionedTimeframeBar`, and executes one final cross-year `DISTINCT` rollup (`applyDistinctRollup`) so unique-customer counts remain exact without double-counting.
+3. **Bounded LRU Portion Cache (`lib/dashboard-cache.ts`)**:
+   - Caches immutable closed historical year slices for 5 minutes and active-year/distinct rollups for 20 seconds (capped at 250 entries), eliminating repeat DB CPU/RAM overhead across branch and year switches.

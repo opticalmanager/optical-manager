@@ -72,6 +72,7 @@ export default async function OwnerAnalyticsPage({ searchParams }: PageProps) {
     granularity: params.granularity as any,
     periodA: params.periodA,
     periodB: params.periodB,
+    portionStrategy: timeframe === "all" && compareMode === "none" ? "latest-year-first" : undefined,
   };
 
   try {

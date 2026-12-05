@@ -77,4 +77,5 @@ export const inventory = pgTable("inventory", {
   productCodeShopIdx: uniqueIndex("inventory_shop_product_code_idx").on(table.shopId, table.productCode),
   productCodeIdx: index("inventory_product_code_idx").on(table.productCode),
   shopActiveIdx: index("inventory_shop_active_idx").on(table.shopId, table.isActive),
+  orgActiveIdx: index("inventory_org_active_idx").on(table.organizationId, table.isActive),
 }));

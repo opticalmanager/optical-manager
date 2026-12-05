@@ -45,6 +45,10 @@ export default async function EditOrderPage({
     redirect("/shop/orders?error=offline_order_unavailable");
   }
 
+  if (user.role === "SHOP_MANAGER" && user.shopId && orderData.order.shopId !== user.shopId) {
+    redirect("/shop/orders?error=sister_branch_read_only");
+  }
+
   return (
     <div className="max-w-[1400px] mx-auto pb-16 space-y-6 text-slate-900">
       <EditOrderForm initialData={orderData} canDeleteOrders={canDelete} />

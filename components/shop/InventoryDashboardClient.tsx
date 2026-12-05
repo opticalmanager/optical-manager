@@ -63,31 +63,54 @@ interface InventoryItem {
   updatedAt: Date;
 }
 
+interface InventoryDashboardKPIs {
+  totalSkuCount: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  backorderedCount: number;
+  inventoryCostValue: number;
+  inventoryRetailValue: number;
+  historicalCount?: number;
+}
+
 interface InventoryDashboardClientProps {
   initialItems: InventoryItem[];
+  initialTotalCount?: number;
+  initialKpis?: InventoryDashboardKPIs;
   initialCategory?: string;
   initialFilter?: string;
   initialSort?: string;
   categories?: CategoryItem[];
 }
 
-const ITEMS_PER_PAGE = 15;
+const ITEMS_PER_PAGE = 25;
 
 export function InventoryDashboardClient({
   initialItems,
+  initialTotalCount,
+  initialKpis,
   initialCategory = "",
   initialFilter = "",
   initialSort = "SKU",
   categories = [],
 }: InventoryDashboardClientProps) {
   const router = useRouter();
+  const hasServerPagination = initialTotalCount !== undefined;
   const [items, setItems] = useState<InventoryItem[]>(initialItems);
+  const [totalCount, setTotalCount] = useState<number>(initialTotalCount ?? initialItems.length);
+  const [serverKpis, setServerKpis] = useState<InventoryDashboardKPIs | undefined>(initialKpis);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+
   const [category, setCategory] = useState<string>(initialCategory.toUpperCase());
   const [filter, setFilter] = useState<string>(initialFilter.toLowerCase());
   const [sort, setSort] = useState<string>(initialSort.toUpperCase());
+  const [includeInactive, setIncludeInactive] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [activeBarcodeItem, setActiveBarcodeItem] = useState<InventoryItem | null>(null);
+  const isFirstRender = useRef(true);
 
   // Top-Right Add Item Dropdown State
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
@@ -147,14 +170,26 @@ export function InventoryDashboardClient({
   useEffect(() => {
     if (typeof navigator === "undefined" || navigator.onLine) {
       setItems(initialItems || []);
+      if (initialTotalCount !== undefined) setTotalCount(initialTotalCount);
+      if (initialKpis) setServerKpis(initialKpis);
     }
-  }, [initialItems]);
+  }, [initialItems, initialTotalCount, initialKpis]);
+
+  // Debounce search query
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setCurrentPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
   // Resilient IndexedDB hydration: activates when offline or when initial items are empty
   useEffect(() => {
     async function loadOfflineInventory() {
       if (typeof navigator === "undefined") return;
-      if (!navigator.onLine || !initialItems || initialItems.length === 0) {
+      if (!navigator.onLine || (!hasServerPagination && (!initialItems || initialItems.length === 0))) {
+        if (!navigator.onLine) setIsOfflineMode(true);
         try {
           const cached = await offlineDB.cached_inventory.toArray();
           if (cached && cached.length > 0) {
@@ -190,10 +225,13 @@ export function InventoryDashboardClient({
               updatedAt: new Date(c.updatedAt),
             }));
             setItems(mapped);
+            setTotalCount(mapped.length);
           }
         } catch (err) {
           console.warn("[InventoryDashboardClient] Failed to load offline inventory:", err);
         }
+      } else {
+        setIsOfflineMode(false);
       }
     }
 
@@ -204,14 +242,80 @@ export function InventoryDashboardClient({
         loadOfflineInventory();
       }
     };
+    const handleOnline = () => setIsOfflineMode(false);
 
     window.addEventListener("offline-databank-updated", handleDataUpdated);
     window.addEventListener("offline", loadOfflineInventory);
+    window.addEventListener("online", handleOnline);
     return () => {
       window.removeEventListener("offline-databank-updated", handleDataUpdated);
       window.removeEventListener("offline", loadOfflineInventory);
+      window.removeEventListener("online", handleOnline);
     };
-  }, [initialItems]);
+  }, [initialItems, hasServerPagination]);
+
+  // Fetch paginated slice from API when filters/search/page/toggle change while online
+  useEffect(() => {
+    if (!hasServerPagination || isOfflineMode) return;
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      if (
+        currentPage === 1 &&
+        !debouncedSearch.trim() &&
+        !includeInactive &&
+        category === initialCategory.toUpperCase() &&
+        filter === initialFilter.toLowerCase() &&
+        sort === initialSort.toUpperCase()
+      ) {
+        return;
+      }
+    }
+
+    const controller = new AbortController();
+    setIsLoading(true);
+    const qs = new URLSearchParams({
+      page: String(currentPage),
+      pageSize: String(ITEMS_PER_PAGE),
+      category,
+      filter,
+      sort,
+      q: debouncedSearch,
+      includeInactive: includeInactive ? "true" : "false",
+    });
+
+    fetch(`/api/inventory/list?${qs.toString()}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to fetch inventory"))))
+      .then((data) => {
+        setItems(data.items || []);
+        setTotalCount(Number(data.totalCount || 0));
+        if (data.kpis) setServerKpis(data.kpis);
+      })
+      .catch((err) => {
+        if (err?.name !== "AbortError") {
+          console.warn("[InventoryDashboardClient] Paginated fetch error:", err);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [
+    hasServerPagination,
+    isOfflineMode,
+    currentPage,
+    category,
+    filter,
+    sort,
+    debouncedSearch,
+    includeInactive,
+    initialCategory,
+    initialFilter,
+    initialSort,
+  ]);
 
   // Synced URL parameters on interaction without Next.js page re-rendering lag
   useEffect(() => {
@@ -229,23 +333,31 @@ export function InventoryDashboardClient({
     window.history.replaceState(null, "", newUrl);
   }, [category, filter, sort, searchQuery]);
 
-  // Reset pagination when filter/search/category changes
+  // Reset pagination when filter/search/category/toggle changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [category, filter, searchQuery]);
+  }, [category, filter, searchQuery, includeInactive]);
 
   // Read search parameter query on initial mount (in case they entered through a shared URL with ?q=...)
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
     const q = searchParams.get("q");
-    if (q) setSearchQuery(q);
+    if (q) {
+      setSearchQuery(q);
+      setDebouncedSearch(q);
+    }
   }, []);
 
-  // Compute live KPIs based on selected category (All Items, Frames, Lenses, Contacts, Accessories)
+  // Compute live KPIs (preferring full SQL aggregates when online & paginated)
   const kpis = useMemo(() => {
-    const itemsToCompute = category 
-      ? items.filter((i) => i.category === category)
-      : items;
+    if (hasServerPagination && !isOfflineMode && serverKpis) {
+      return serverKpis;
+    }
+
+    const activeItems = items.filter((i) => i.isActive !== false);
+    const itemsToCompute = category
+      ? activeItems.filter((i) => i.category === category)
+      : activeItems;
 
     const totalSkuCount = itemsToCompute.length;
     const lowStockCount = itemsToCompute.filter(
@@ -253,12 +365,12 @@ export function InventoryDashboardClient({
     ).length;
     const outOfStockCount = itemsToCompute.filter((i) => i.quantity === 0).length;
     const backorderedCount = itemsToCompute.filter((i) => i.quantity < 0).length;
-    
+
     const inventoryCostValue = itemsToCompute.reduce(
       (sum, i) => sum + Number(i.costPrice || 0) * i.quantity,
       0
     );
-    
+
     const inventoryRetailValue = itemsToCompute.reduce(
       (sum, i) => sum + Number(i.price) * i.quantity,
       0
@@ -270,13 +382,16 @@ export function InventoryDashboardClient({
       outOfStockCount,
       backorderedCount,
       inventoryCostValue,
-      inventoryRetailValue
+      inventoryRetailValue,
+      historicalCount: items.filter((i) => i.isActive === false).length,
     };
-  }, [items, category]);
+  }, [hasServerPagination, isOfflineMode, serverKpis, items, category]);
 
-  // Filter, Search, and Sort Logic (In-Memory for 0ms lag)
+  // Filter, Search, and Sort Logic (Client-side when offline or unpaginated)
   const filteredAndSortedItems = useMemo(() => {
-    let result = [...items];
+    if (hasServerPagination && !isOfflineMode) return items;
+
+    let result = includeInactive ? [...items] : items.filter((i) => i.isActive !== false);
 
     // 1. Category filter
     if (category) {
@@ -296,7 +411,7 @@ export function InventoryDashboardClient({
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       result = result.filter(
-        (item) => 
+        (item) =>
           (item.productCode || "").toLowerCase().includes(q) ||
           (item.productName || "").toLowerCase().includes(q) ||
           (item.name || "").toLowerCase().includes(q) ||
@@ -312,23 +427,35 @@ export function InventoryDashboardClient({
     } else if (sort === "STOCK") {
       result.sort((a, b) => b.quantity - a.quantity);
     } else {
-      // Default: SKU
       result.sort((a, b) => (a.sku || "").localeCompare(b.sku || ""));
     }
 
     return result;
-  }, [items, category, filter, searchQuery, sort]);
+  }, [hasServerPagination, isOfflineMode, includeInactive, items, category, filter, searchQuery, sort]);
 
-  // Client-Side Pagination
+  const effectiveTotalCount =
+    hasServerPagination && !isOfflineMode ? totalCount : filteredAndSortedItems.length;
+
   const paginatedItems = useMemo(() => {
+    if (hasServerPagination && !isOfflineMode) return items;
     const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
     return filteredAndSortedItems.slice(startIndex, startIndex + ITEMS_PER_PAGE);
-  }, [filteredAndSortedItems, currentPage]);
+  }, [hasServerPagination, isOfflineMode, items, filteredAndSortedItems, currentPage]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredAndSortedItems.length / ITEMS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(effectiveTotalCount / ITEMS_PER_PAGE));
 
   // Export CSV Handler
   const handleExportCSV = () => {
+    if (hasServerPagination && !isOfflineMode) {
+      const qs = new URLSearchParams({
+        category,
+        filter,
+        q: debouncedSearch,
+        includeInactive: includeInactive ? "true" : "false",
+      });
+      window.location.href = `/api/inventory/export?${qs.toString()}`;
+      return;
+    }
     const headers = [
       "Product Code",
       "Product Name",
@@ -473,7 +600,7 @@ export function InventoryDashboardClient({
             variant="outline" 
             className="font-bold text-xs shadow-xs h-9 cursor-pointer border-slate-200"
             onClick={handleExportCSV}
-            disabled={filteredAndSortedItems.length === 0}
+            disabled={effectiveTotalCount === 0}
           >
             <Download className="mr-1.5 h-3.5 w-3.5 text-slate-500" /> Export CSV
           </Button>
@@ -793,6 +920,28 @@ export function InventoryDashboardClient({
               <option value="PRICE">SORT BY: PRICE</option>
               <option value="STOCK">SORT BY: STOCK</option>
             </select>
+
+            <label
+              className={`h-9 px-3 border rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer whitespace-nowrap select-none transition-colors ${
+                includeInactive
+                  ? "bg-indigo-50 border-indigo-300 text-indigo-700"
+                  : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+              title="Toggle visibility of historical / sold unique tags (isActive = false)"
+            >
+              <input
+                type="checkbox"
+                checked={includeInactive}
+                onChange={(e) => setIncludeInactive(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-[#2563eb] focus:ring-[#2563eb] cursor-pointer"
+              />
+              <span>
+                Show Historical/Sold Tags
+                {typeof kpis.historicalCount === "number" && kpis.historicalCount > 0
+                  ? ` (${kpis.historicalCount.toLocaleString()})`
+                  : ""}
+              </span>
+            </label>
           </div>
         </div>
       </div>
@@ -816,7 +965,9 @@ export function InventoryDashboardClient({
                 paginatedItems.map((item) => (
                   <tr
                     key={item.id}
-                    className="hover:bg-slate-50/50 transition-colors group"
+                    className={`hover:bg-slate-50/50 transition-colors group ${
+                      item.isActive === false ? "opacity-75 bg-slate-50/40" : ""
+                    }`}
                   >
                     <td className="px-4 py-2.5 font-mono font-bold text-[#2563eb] text-xs">
                       <div>{item.productCode || item.sku}</div>
@@ -858,7 +1009,11 @@ export function InventoryDashboardClient({
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       <div className="flex flex-col items-center gap-0.5">
-                        {item.quantity < 0 ? (
+                        {item.isActive === false ? (
+                          <span className="text-[9px] font-black uppercase tracking-wider py-0.5 px-2 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                            SOLD / HISTORICAL
+                          </span>
+                        ) : item.quantity < 0 ? (
                           <span className="text-[9px] font-black uppercase tracking-wider py-0.5 px-2 rounded-full bg-purple-50 text-purple-700 border border-purple-200/80">
                             BACKORDERED
                           </span>
@@ -951,12 +1106,12 @@ export function InventoryDashboardClient({
           </table>
         </div>
 
-        {filteredAndSortedItems.length > 0 && (
+        {effectiveTotalCount > 0 && (
           <div className="p-4 border-t border-slate-100 flex flex-col sm:flex-row gap-3 items-center justify-between text-xs text-slate-455 uppercase tracking-wider font-bold bg-slate-50/50 text-center sm:text-left">
             <p>
-              Showing {Math.min(filteredAndSortedItems.length, (currentPage - 1) * ITEMS_PER_PAGE + 1)} to{" "}
-              {Math.min(filteredAndSortedItems.length, currentPage * ITEMS_PER_PAGE)} of{" "}
-              {filteredAndSortedItems.length} items
+              Showing {Math.min(effectiveTotalCount, (currentPage - 1) * ITEMS_PER_PAGE + 1).toLocaleString()} to{" "}
+              {Math.min(effectiveTotalCount, currentPage * ITEMS_PER_PAGE).toLocaleString()} of{" "}
+              {effectiveTotalCount.toLocaleString()} items{isLoading ? " (updating...)" : ""}
             </p>
             {totalPages > 1 && (
               <div className="flex gap-1 items-center">

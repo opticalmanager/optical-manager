@@ -1,5 +1,5 @@
 import { getCurrentUser } from "@/services/auth.service";
-import { getInventoryByShop } from "@/services/inventory.service";
+import { getInventoryPaginated } from "@/services/inventory.service";
 import { getShopsByOrganization } from "@/services/shop.service";
 import { AlertCircle } from "lucide-react";
 import { InventoryDashboardClient } from "@/components/shop/InventoryDashboardClient";
@@ -50,13 +50,11 @@ export default async function InventoryPage({ searchParams }: PageProps) {
     );
   }
 
-  // Await search parameters for initial state setup
   const params = await searchParams;
   const initialCategory = params.category || "";
   const initialSort = params.sort || "SKU";
   const initialFilter = params.filter || "";
 
-  // Fetch categories
   let categories: any[] = [];
   if (user?.organizationId) {
     try {
@@ -64,24 +62,27 @@ export default async function InventoryPage({ searchParams }: PageProps) {
     } catch {}
   }
 
-  // Fetch real items from database (fast-fail timeout for offline resilience)
-  let allInventory: any[] = [];
+  let initialData: Awaited<ReturnType<typeof getInventoryPaginated>> | null = null;
   try {
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("Inventory DB query timeout")), 8000)
-    );
-    allInventory = await Promise.race([
-      getInventoryByShop(shopId),
-      timeoutPromise,
-    ]);
+    initialData = await getInventoryPaginated({
+      shopId,
+      category: initialCategory,
+      filter: initialFilter,
+      sort: initialSort,
+      includeInactive: false,
+      page: 1,
+      pageSize: 25,
+    });
   } catch (err) {
-    console.warn("[InventoryPage] Failed to fetch inventory from database (offline/timeout fallback):", err);
-    allInventory = [];
+    console.warn("[InventoryPage] Failed to fetch paginated inventory (offline fallback):", err);
+    initialData = null;
   }
 
   return (
     <InventoryDashboardClient
-      initialItems={allInventory}
+      initialItems={initialData?.items || []}
+      initialTotalCount={initialData?.totalCount}
+      initialKpis={initialData?.kpis}
       initialCategory={initialCategory}
       initialFilter={initialFilter}
       initialSort={initialSort}

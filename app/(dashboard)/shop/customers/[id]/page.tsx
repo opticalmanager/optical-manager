@@ -52,7 +52,13 @@ export default async function CustomerDetailPage({ params }: CustomerDetailPageP
 
   return (
     <div className="px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto py-2 sm:py-3">
-      <CustomerProfileClient initialProfile={profileData} customerId={id} canEditOrders={canEditOrders} />
+      <CustomerProfileClient
+        initialProfile={profileData}
+        customerId={id}
+        canEditOrders={canEditOrders}
+        activeShopId={user.shopId || null}
+        userRole={user.role}
+      />
     </div>
   );
 }

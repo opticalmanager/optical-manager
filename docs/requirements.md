@@ -131,3 +131,8 @@ This document details the functional, non-functional, and compliance requirement
 ### NFR-3: Reliability & Build Quality
 - Production builds must pass with **0 TypeScript errors** and **0 compilation errors**.
 - Type-safe database queries managed via Drizzle ORM.
+
+### NFR-4: High-Volume Multi-Branch Scalability & Cross-Store Read-Only Boundaries
+- Customer, Inventory, and Prescription ledgers must support tens of thousands of historical records via indexed SQL pagination without full-table timeouts or offline sync truncation caps.
+- Cross-branch `SHOP_MANAGER` access allows read-only clinical Rx and order viewing on `/shop/customers/[id]` while blocking sister-store mutations across UI, page routes, and server actions.
+- Inactive/sold unique inventory tags (`isActive = false`) must be excluded from active stock alerts, POS searches, and low-stock KPIs while preserved for historical analytics.

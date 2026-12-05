@@ -31,31 +31,30 @@ export async function GET(request: Request) {
       return NextResponse.json({ customers: [], inventory: [], invoices: [] });
     }
 
-    // 1. Parallel Lookup: Search Patients (Customers)
-    const customerScope = activeShopId
-      ? and(
-          eq(customers.shopId, activeShopId),
-          eq(customers.organizationId, user.organizationId),
-          or(
-            ilike(customers.fullName, `%${query}%`),
-            ilike(customers.phone, `%${query}%`),
-            ilike(customers.registrationId, `%${query}%`),
-            ilike(customers.gstin, `%${query}%`)
-          )
-        )
-      : and(
-          eq(customers.organizationId, user.organizationId),
-          or(
-            ilike(customers.fullName, `%${query}%`),
-            ilike(customers.phone, `%${query}%`),
-            ilike(customers.registrationId, `%${query}%`),
-            ilike(customers.gstin, `%${query}%`)
-          )
-        );
+    // 1. Parallel Lookup: Search Patients (Customers) Org-Wide to prevent cross-branch duplicates
+    const digitsOnly = query.replace(/\D/g, "");
+    const customerOrs: any[] = [
+      ilike(customers.fullName, `%${query}%`),
+      ilike(customers.phone, `%${query}%`),
+      ilike(customers.registrationId, `%${query}%`),
+      ilike(customers.gstin, `%${query}%`),
+    ];
+    if (digitsOnly.length >= 4) {
+      customerOrs.push(
+        sql`regexp_replace(COALESCE(${customers.phone}, ''), '[^0-9]', '', 'g') LIKE ${`%${digitsOnly}%`}`
+      );
+    }
+
+    const customerScope = and(
+      eq(customers.organizationId, user.organizationId),
+      or(...customerOrs)
+    );
 
     const customerQuery = db
       .select({
         id: customers.id,
+        shopId: customers.shopId,
+        shopName: shops.name,
         name: customers.fullName,
         fullName: customers.fullName,
         phone: customers.phone,
@@ -77,8 +76,15 @@ export async function GET(request: Request) {
         allergies: customers.allergies,
       })
       .from(customers)
+      .leftJoin(shops, eq(customers.shopId, shops.id))
       .where(customerScope)
-      .limit(10);
+      .orderBy(
+        activeShopId
+          ? sql`CASE WHEN ${customers.shopId} = ${activeShopId} THEN 0 ELSE 1 END`
+          : customers.fullName,
+        customers.fullName
+      )
+      .limit(15);
 
     // 2. Parallel Lookup: Search Stock Inventory (Frames, Lenses, etc.)
     const inventoryScope = and(

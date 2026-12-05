@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/services/auth.service";
-import { getCustomersDashboard } from "@/services/customer.service";
+import { getCustomersPaginated } from "@/services/customer.service";
 import { getShopsByOrganization } from "@/services/shop.service";
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
@@ -8,8 +8,8 @@ import { CustomerRecordsClient } from "@/components/shop/CustomerRecordsClient";
 
 export default async function CustomersPage() {
   const user = await getCurrentUser();
-  
-  if (!user) {
+
+  if (!user || !user.organizationId) {
     redirect("/login");
   }
 
@@ -40,20 +40,27 @@ export default async function CustomersPage() {
     );
   }
 
-  // Fetch customer metrics from database with fast-fail timeout for offline resilience
-  let customers: any[] = [];
+  let initialData: Awaited<ReturnType<typeof getCustomersPaginated>> | null = null;
   try {
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("Customer DB query timeout")), 8000)
-    );
-    customers = await Promise.race([
-      getCustomersDashboard(shopId),
-      timeoutPromise,
-    ]);
+    initialData = await getCustomersPaginated({
+      shopId,
+      organizationId: user.organizationId,
+      page: 1,
+      pageSize: 25,
+    });
   } catch (err) {
-    console.warn("[CustomersPage] Failed to fetch customer metrics (offline/timeout fallback):", err);
-    customers = [];
+    console.warn("[CustomersPage] Failed to fetch paginated customers (offline fallback):", err);
+    initialData = null;
   }
 
-  return <CustomerRecordsClient initialCustomers={customers} />;
+  return (
+    <CustomerRecordsClient
+      initialCustomers={initialData?.items || []}
+      initialTotalCount={initialData?.totalCount}
+      initialKpis={initialData?.kpis}
+      initialReferredBy={initialData?.uniqueReferredBy}
+      initialDoctors={initialData?.uniqueDoctors}
+      activeShopId={shopId}
+    />
+  );
 }

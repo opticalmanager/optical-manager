@@ -63,6 +63,7 @@ export interface OrderItem {
   syncError?: string | null;
   queueId?: string;
   shopId?: string;
+  shopName?: string | null;
 }
 
 export interface PriorityReminder {
@@ -216,13 +217,13 @@ export async function buildOrderFilters(params: {
 
   const upperFilter = (filter || "ALL").toUpperCase();
   if (upperFilter === "DELIVERED") {
-    filters.push(eq(invoices.fulfillmentStatus, "DELIVERED"));
+    filters.push(and(eq(invoices.fulfillmentStatus, "DELIVERED"), ne(invoices.status, "CANCELLED"))!);
   } else if (upperFilter === "PENDING") {
-    filters.push(ne(invoices.fulfillmentStatus, "DELIVERED"));
+    filters.push(and(ne(invoices.fulfillmentStatus, "DELIVERED"), ne(invoices.status, "CANCELLED"))!);
   } else if (upperFilter === "READY") {
-    filters.push(eq(invoices.fulfillmentStatus, "READY"));
+    filters.push(and(eq(invoices.fulfillmentStatus, "READY"), ne(invoices.status, "CANCELLED"))!);
   } else if (upperFilter === "PROCESSING") {
-    filters.push(eq(invoices.fulfillmentStatus, "PROCESSING"));
+    filters.push(and(eq(invoices.fulfillmentStatus, "PROCESSING"), ne(invoices.status, "CANCELLED"))!);
   } else if (upperFilter === "ON_HOLD") {
     filters.push(eq(invoices.fulfillmentStatus, "ON_HOLD"));
   } else if (upperFilter === "DELAYED") {
@@ -230,6 +231,7 @@ export async function buildOrderFilters(params: {
     filters.push(
       and(
         sql`${invoices.fulfillmentStatus} != 'DELIVERED'`,
+        ne(invoices.status, "CANCELLED"),
         sql`${invoices.estimatedDelivery} IS NOT NULL`,
         sql`${invoices.estimatedDelivery} < ${nowStr}`
       )!
@@ -334,12 +336,12 @@ export async function getOrdersDashboardData(params: {
   const [kpiRes, prevKpiRes, countRes, ordersListRaw, overduePartialsRaw, delayedDeliveriesRaw] = await Promise.all([
     db
       .select({
-        totalOrders: sql<number>`count(*)::int`,
-        deliveredOrders: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} = 'DELIVERED')::int`,
-        pendingOrders: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} != 'DELIVERED')::int`,
-        criticalPending: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} != 'DELIVERED' and ${invoices.createdAt} < NOW() - INTERVAL '7 days')::int`,
-        delayedOrders: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} != 'DELIVERED' and ${invoices.estimatedDelivery} is not null and ${invoices.estimatedDelivery} < CURRENT_DATE)::int`,
-        criticalDelayed: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} != 'DELIVERED' and ${invoices.estimatedDelivery} is not null and ${invoices.estimatedDelivery} < CURRENT_DATE - INTERVAL '3 days')::int`,
+        totalOrders: sql<number>`count(*) filter (where ${invoices.status} != 'CANCELLED')::int`,
+        deliveredOrders: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} = 'DELIVERED' and ${invoices.status} != 'CANCELLED')::int`,
+        pendingOrders: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} != 'DELIVERED' and ${invoices.status} != 'CANCELLED')::int`,
+        criticalPending: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} != 'DELIVERED' and ${invoices.status} != 'CANCELLED' and ${invoices.createdAt} < NOW() - INTERVAL '7 days')::int`,
+        delayedOrders: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} != 'DELIVERED' and ${invoices.status} != 'CANCELLED' and ${invoices.estimatedDelivery} is not null and ${invoices.estimatedDelivery} < CURRENT_DATE)::int`,
+        criticalDelayed: sql<number>`count(*) filter (where ${invoices.fulfillmentStatus} != 'DELIVERED' and ${invoices.status} != 'CANCELLED' and ${invoices.estimatedDelivery} is not null and ${invoices.estimatedDelivery} < CURRENT_DATE - INTERVAL '3 days')::int`,
       })
       .from(invoices)
       .where(
@@ -353,7 +355,7 @@ export async function getOrdersDashboardData(params: {
 
     prevStartIso && prevEndIso
       ? db
-          .select({ count: sql<number>`count(*)::int` })
+          .select({ count: sql<number>`count(*) filter (where ${invoices.status} != 'CANCELLED')::int` })
           .from(invoices)
           .where(
             and(
@@ -443,6 +445,7 @@ export async function getOrdersDashboardData(params: {
         and(
           eq(invoices.shopId, shopId),
           isNull(invoices.deletedAt),
+          ne(invoices.status, "CANCELLED"),
           ne(invoices.fulfillmentStatus, "DELIVERED"),
           sql`${invoices.estimatedDelivery} IS NOT NULL`,
           sql`${invoices.estimatedDelivery} < CURRENT_DATE`

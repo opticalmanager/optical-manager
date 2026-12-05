@@ -43,6 +43,7 @@ export function OwnerAnalyticsClient({
         currentGranularity={currentGranularity}
         currentPeriodA={currentPeriodA}
         currentPeriodB={currentPeriodB}
+        shopId={currentShopId}
       />
     </div>
   );

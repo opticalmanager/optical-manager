@@ -65,6 +65,10 @@ export const customers = pgTable("customers", {
   shopIdIdx: index("customers_shop_id_idx").on(table.shopId),
   orgIdIdx: index("customers_org_id_idx").on(table.organizationId),
   phoneIdx: index("customers_phone_idx").on(table.phone),
+  orgPhoneIdx: index("customers_org_phone_idx").on(table.organizationId, table.phone),
+  shopCreatedIdx: index("customers_shop_created_idx").on(table.shopId, table.createdAt),
+  orgCreatedIdx: index("customers_org_created_idx").on(table.organizationId, table.createdAt),
+  fullNameIdx: index("customers_full_name_idx").on(table.fullName),
   gstinIdx: index("customers_gstin_idx").on(table.gstin),
   storeCreditIdx: index("customers_store_credit_idx").on(table.storeCredit),
 }));

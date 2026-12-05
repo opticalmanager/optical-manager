@@ -76,5 +76,7 @@ export const prescriptions = pgTable("prescriptions", {
   orgIdIdx: index("prescriptions_org_id_idx").on(table.organizationId),
   customerIdIdx: index("prescriptions_customer_id_idx").on(table.customerId),
   rxNumberIdx: index("prescriptions_rx_number_idx").on(table.rxNumber),
+  shopCreatedIdx: index("prescriptions_shop_created_idx").on(table.shopId, table.createdAt),
+  orgCreatedIdx: index("prescriptions_org_created_idx").on(table.organizationId, table.createdAt),
 }));
 

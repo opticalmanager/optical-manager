@@ -171,6 +171,7 @@ export async function bulkImportInvoicesAction(
     const { generateBatchRegistrationIds } = await import("@/services/customer.service");
     const { generateBatchInvoiceNumbers } = await import("@/services/invoice.service");
     const { generateReceiptNumber, generateOrderNumber } = await import("@/services/receipt.service");
+    const { normalizePhone10, normalizeFullName, isPlaceholderPhone } = await import("@/lib/customer-identity");
 
     const errors: string[] = [];
 
@@ -220,38 +221,51 @@ export async function bulkImportInvoicesAction(
     }
 
     const result = await db.transaction(async (tx) => {
-      // 1. Resolve Customers (Existing vs New)
-      const uniquePhones = Array.from(new Set(cleanedRows.map((r) => r.cleanPhone)));
+      // 1. Resolve Customers Org-Wide by exact (normalizedPhone + normalizedFullName)
+      const uniquePhones = Array.from(new Set(cleanedRows.map((r) => normalizePhone10(r.cleanPhone)).filter(Boolean)));
 
-      const existingCusts = await tx
-        .select({
-          id: customers.id,
-          phone: customers.phone,
-          fullName: customers.fullName,
-        })
-        .from(customers)
-        .where(
-          and(
-            eq(customers.shopId, targetShopId),
-            inArray(customers.phone, uniquePhones)
-          )
-        );
+      const existingCusts = uniquePhones.length > 0
+        ? await tx
+            .select({
+              id: customers.id,
+              phone: customers.phone,
+              fullName: customers.fullName,
+            })
+            .from(customers)
+            .where(
+              and(
+                eq(customers.organizationId, organizationId),
+                inArray(customers.phone, uniquePhones)
+              )
+            )
+        : [];
+
+      const identityKey = (phone: string, fullName: string) =>
+        `${normalizePhone10(phone)}::${normalizeFullName(fullName)}`;
 
       const customerMap = new Map<string, { id: string; fullName: string }>();
       existingCusts.forEach((c) => {
-        if (c.phone) {
-          customerMap.set(c.phone, { id: c.id, fullName: c.fullName });
+        if (c.phone && c.fullName && !isPlaceholderPhone(c.phone)) {
+          customerMap.set(identityKey(c.phone, c.fullName), { id: c.id, fullName: c.fullName });
         }
       });
 
-      const missingPhones = uniquePhones.filter((phone) => !customerMap.has(phone));
+      const missingKeys: string[] = [];
+      const missingRowByKey = new Map<string, (typeof cleanedRows)[number]>();
+      for (const row of cleanedRows) {
+        const key = identityKey(row.cleanPhone, row.customerName);
+        if (!customerMap.has(key) && !missingRowByKey.has(key)) {
+          missingKeys.push(key);
+          missingRowByKey.set(key, row);
+        }
+      }
+
       let newCustomersCreated = 0;
 
-      if (missingPhones.length > 0 && payload.autoCreateCustomers !== false) {
-        const batchRegIds = await generateBatchRegistrationIds(targetShopId, missingPhones.length, tx);
-        const customersToInsert = missingPhones.map((phone, i) => {
-          // Find first record matching this phone to get profile info
-          const rowMatch = cleanedRows.find((r) => r.cleanPhone === phone)!;
+      if (missingKeys.length > 0 && payload.autoCreateCustomers !== false) {
+        const batchRegIds = await generateBatchRegistrationIds(targetShopId, missingKeys.length, tx);
+        const customersToInsert = missingKeys.map((key, i) => {
+          const rowMatch = missingRowByKey.get(key)!;
           let cleanGender: "MALE" | "FEMALE" | "OTHER" | null = null;
           if (rowMatch.customerGender) {
             const g = rowMatch.customerGender.toUpperCase();
@@ -265,7 +279,7 @@ export async function bulkImportInvoicesAction(
             organizationId,
             registrationId: batchRegIds[i],
             fullName: rowMatch.customerName.trim(),
-            phone,
+            phone: normalizePhone10(rowMatch.cleanPhone) || rowMatch.cleanPhone,
             email: rowMatch.customerEmail?.trim() || null,
             gender: cleanGender,
             city: rowMatch.customerCity?.trim() || null,
@@ -280,20 +294,21 @@ export async function bulkImportInvoicesAction(
           .returning({ id: customers.id, phone: customers.phone, fullName: customers.fullName });
 
         insertedCustomers.forEach((c) => {
-          if (c.phone) {
-            customerMap.set(c.phone, { id: c.id, fullName: c.fullName });
+          if (c.phone && c.fullName) {
+            customerMap.set(identityKey(c.phone, c.fullName), { id: c.id, fullName: c.fullName });
           }
         });
         newCustomersCreated = insertedCustomers.length;
       }
 
       // 2. Group items into Invoices
-      // Group key: if row.invoiceNumber provided -> use that; else synthesize key by phone + date
+      // Group key: if row.invoiceNumber provided -> use that; else synthesize key by phone + name + date
       interface InvoiceGroup {
         invoiceNumber?: string;
         invoiceDateStr: string;
         phone: string;
         customerName: string;
+        identityKey: string;
         soldBy: string | null;
         paymentMethod: "CASH" | "CARD" | "UPI" | "BANK_TRANSFER";
         fulfillmentStatus: "DELIVERED" | "READY" | "PROCESSING" | "ON_HOLD";
@@ -310,9 +325,10 @@ export async function bulkImportInvoicesAction(
           : (payload.defaultDate || new Date().toISOString().split("T")[0]);
 
         const rawInvNum = (row.invoiceNumber || "").trim();
+        const idKey = identityKey(row.cleanPhone, row.customerName);
         const groupKey = rawInvNum
           ? `NUM:${rawInvNum.toLowerCase()}`
-          : `AUTO:${row.cleanPhone}:${rowDateStr}`;
+          : `AUTO:${idKey}:${rowDateStr}`;
 
         if (!groups.has(groupKey)) {
           groups.set(groupKey, {
@@ -320,6 +336,7 @@ export async function bulkImportInvoicesAction(
             invoiceDateStr: rowDateStr,
             phone: row.cleanPhone,
             customerName: row.customerName.trim(),
+            identityKey: idKey,
             soldBy: row.soldBy?.trim() || null,
             paymentMethod: row.paymentMethod || payload.defaultPaymentMethod || "CASH",
             fulfillmentStatus: row.fulfillmentStatus || payload.defaultFulfillmentStatus || "DELIVERED",
@@ -350,7 +367,7 @@ export async function bulkImportInvoicesAction(
       let lastInvoiceNumber = "";
 
       for (const grp of Array.from(groups.values())) {
-        const cust = customerMap.get(grp.phone);
+        const cust = customerMap.get(grp.identityKey);
         if (!cust) continue;
 
         const invNum = grp.invoiceNumber!;

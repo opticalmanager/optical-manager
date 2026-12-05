@@ -219,6 +219,392 @@ export async function searchCustomers(
 }
 
 /**
+ * Paginated, fast SQL-backed Customer Records query for high-volume multi-branch directories.
+ * Includes customers registered at `shopId` OR who have at least one non-deleted invoice at `shopId`.
+ */
+export interface CustomerPaginatedFilters {
+  shopId: string;
+  organizationId: string;
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  statusFilter?: string;
+  referredFilter?: string;
+  doctorFilter?: string;
+  duesFilter?: boolean;
+}
+
+export interface CustomerDashboardKPIs {
+  totalCustomers: number;
+  processingCount: number;
+  readyCount: number;
+  dueCustomersCount: number;
+}
+
+function buildBranchCustomerCondition(shopId: string, organizationId: string) {
+  return and(
+    eq(customers.organizationId, organizationId),
+    or(
+      eq(customers.shopId, shopId),
+      sql`EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ${customers.id} AND i.shop_id = ${shopId} AND i.deleted_at IS NULL)`
+    )
+  );
+}
+
+function buildCustomerWhereParts(filters: CustomerPaginatedFilters) {
+  const branchCond = buildBranchCustomerCondition(filters.shopId, filters.organizationId);
+  const searchQ = (filters.search || "").trim();
+  const statusFilter = (filters.statusFilter || "ALL").toUpperCase();
+  const referredFilter = (filters.referredFilter || "ALL").trim();
+  const doctorFilter = (filters.doctorFilter || "ALL").trim();
+  const duesFilter = Boolean(filters.duesFilter);
+
+  const whereParts: any[] = [branchCond];
+  if (searchQ) {
+    const pattern = `%${searchQ}%`;
+    const digitsOnly = searchQ.replace(/\D/g, "");
+    const searchOrs: any[] = [
+      ilike(customers.fullName, pattern),
+      ilike(customers.phone, pattern),
+      ilike(customers.registrationId, pattern),
+      ilike(customers.email, pattern),
+      ilike(customers.referredBy, pattern),
+    ];
+    if (digitsOnly.length >= 4) {
+      searchOrs.push(
+        sql`regexp_replace(COALESCE(${customers.phone}, ''), '[^0-9]', '', 'g') LIKE ${`%${digitsOnly}%`}`
+      );
+    }
+    whereParts.push(or(...searchOrs));
+  }
+  if (referredFilter && referredFilter !== "ALL") {
+    whereParts.push(eq(customers.referredBy, referredFilter));
+  }
+  if (doctorFilter && doctorFilter !== "ALL") {
+    whereParts.push(
+      sql`EXISTS (
+        SELECT 1 FROM prescriptions p
+        WHERE p.customer_id = ${customers.id}
+          AND p.organization_id = ${filters.organizationId}
+          AND p.doctor_name = ${doctorFilter}
+      )`
+    );
+  }
+  if (duesFilter) {
+    whereParts.push(
+      sql`EXISTS (
+        SELECT 1 FROM invoices i
+        WHERE i.customer_id = ${customers.id}
+          AND i.shop_id = ${filters.shopId}
+          AND i.deleted_at IS NULL
+          AND i.status != 'CANCELLED'
+        GROUP BY i.customer_id
+        HAVING COALESCE(SUM(i.balance_due), 0) > 0
+      )`
+    );
+  }
+  if (statusFilter && statusFilter !== "ALL") {
+    if (statusFilter === "PROCESSING") {
+      whereParts.push(
+        sql`(
+          SELECT CASE
+            WHEN bool_or(i.fulfillment_status = 'PROCESSING') THEN 'PROCESSING'
+            WHEN COALESCE(sum(i.balance_due), 0) > 0 THEN 'PROCESSING'
+            ELSE COALESCE((array_agg(i.fulfillment_status ORDER BY i.created_at DESC))[1], 'DELIVERED')
+          END
+          FROM invoices i
+          WHERE i.customer_id = ${customers.id}
+            AND i.shop_id = ${filters.shopId}
+            AND i.deleted_at IS NULL
+            AND i.status != 'CANCELLED'
+        ) = 'PROCESSING'`
+      );
+    } else if (statusFilter === "DELIVERED") {
+      whereParts.push(
+        sql`(
+          SELECT CASE
+            WHEN count(*) = 0 THEN 'DELIVERED'
+            WHEN bool_or(i.fulfillment_status = 'PROCESSING') THEN 'PROCESSING'
+            WHEN COALESCE(sum(i.balance_due), 0) > 0 THEN 'PROCESSING'
+            ELSE COALESCE((array_agg(i.fulfillment_status ORDER BY i.created_at DESC))[1], 'DELIVERED')
+          END
+          FROM invoices i
+          WHERE i.customer_id = ${customers.id}
+            AND i.shop_id = ${filters.shopId}
+            AND i.deleted_at IS NULL
+            AND i.status != 'CANCELLED'
+        ) = 'DELIVERED'`
+      );
+    } else {
+      whereParts.push(
+        sql`(
+          SELECT CASE
+            WHEN bool_or(i.fulfillment_status = 'PROCESSING') THEN 'PROCESSING'
+            WHEN COALESCE(sum(i.balance_due), 0) > 0 THEN 'PROCESSING'
+            ELSE (array_agg(i.fulfillment_status ORDER BY i.created_at DESC))[1]
+          END
+          FROM invoices i
+          WHERE i.customer_id = ${customers.id}
+            AND i.shop_id = ${filters.shopId}
+            AND i.deleted_at IS NULL
+            AND i.status != 'CANCELLED'
+        ) = ${statusFilter}`
+      );
+    }
+  }
+
+  return and(...whereParts);
+}
+
+export async function getCustomersPaginated(
+  filters: CustomerPaginatedFilters
+): Promise<{
+  items: any[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  kpis: CustomerDashboardKPIs;
+  uniqueReferredBy: string[];
+  uniqueDoctors: string[];
+}> {
+  const page = Math.max(1, Number(filters.page) || 1);
+  const pageSize = Math.min(100, Math.max(5, Number(filters.pageSize) || 25));
+  const offset = (page - 1) * pageSize;
+
+  const combinedWhere = buildCustomerWhereParts(filters);
+
+  const [countRes, pageRows, kpiRes, suggestionsRes] = await Promise.all([
+    db
+      .select({ value: sql<number>`count(*)::int` })
+      .from(customers)
+      .where(combinedWhere),
+
+    db
+      .select({
+        id: customers.id,
+        shopId: customers.shopId,
+        shopName: shops.name,
+        organizationId: customers.organizationId,
+        registrationId: customers.registrationId,
+        fullName: customers.fullName,
+        email: customers.email,
+        phone: customers.phone,
+        referredBy: customers.referredBy,
+        createdAt: customers.createdAt,
+      })
+      .from(customers)
+      .leftJoin(shops, eq(customers.shopId, shops.id))
+      .where(combinedWhere)
+      .orderBy(desc(customers.createdAt), customers.id)
+      .limit(pageSize)
+      .offset(offset),
+
+    db.execute(sql`
+      WITH cust_eff AS (
+        SELECT
+          i.customer_id,
+          CASE
+            WHEN bool_or(i.fulfillment_status = 'PROCESSING') THEN 'PROCESSING'
+            WHEN COALESCE(sum(i.balance_due), 0) > 0 THEN 'PROCESSING'
+            ELSE (array_agg(i.fulfillment_status ORDER BY i.created_at DESC))[1]
+          END AS eff_status,
+          COALESCE(sum(i.balance_due), 0) AS total_due
+        FROM invoices i
+        WHERE i.shop_id = ${filters.shopId}
+          AND i.deleted_at IS NULL
+          AND i.status != 'CANCELLED'
+        GROUP BY i.customer_id
+      )
+      SELECT
+        (SELECT count(*)::int FROM customers c WHERE c.organization_id = ${filters.organizationId} AND (c.shop_id = ${filters.shopId} OR EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = c.id AND i.shop_id = ${filters.shopId} AND i.deleted_at IS NULL))) AS total_customers,
+        (SELECT count(*)::int FROM cust_eff WHERE eff_status = 'PROCESSING') AS processing_count,
+        (SELECT count(*)::int FROM cust_eff WHERE eff_status = 'READY') AS ready_count,
+        (SELECT count(*)::int FROM cust_eff WHERE total_due > 0) AS due_customers_count
+    `),
+
+    getClinicalSuggestions(filters.organizationId).catch(() => ({
+      referredByList: [],
+      doctorNameList: [],
+    })),
+  ]);
+
+  const totalCount = Number(countRes[0]?.value || 0);
+  const customerIds = pageRows.map((r) => r.id);
+
+  const invAggMap = new Map<string, { maxInvoiceDate: any; latestFulfillmentStatus: any; pendingDues: any }>();
+  const rxAggMap = new Map<string, { maxPrescriptionDate: any; latestDoctorName: any }>();
+
+  if (customerIds.length > 0) {
+    const [invRows, rxRows] = await Promise.all([
+      db
+        .select({
+          customerId: invoices.customerId,
+          maxInvoiceDate: sql`max(${invoices.createdAt}) filter (where ${invoices.createdAt} <= NOW())`.as("max_invoice_date"),
+          latestFulfillmentStatus: sql`CASE 
+            WHEN bool_or(${invoices.fulfillmentStatus} = 'PROCESSING') THEN 'PROCESSING'
+            WHEN sum(${invoices.balanceDue}) > 0 THEN 'PROCESSING'
+            ELSE (array_agg(${invoices.fulfillmentStatus} order by ${invoices.createdAt} desc))[1]
+          END`.as("latest_fulfillment_status"),
+          pendingDues: sql`sum(${invoices.balanceDue})`.as("pending_dues"),
+        })
+        .from(invoices)
+        .where(
+          and(
+            inArray(invoices.customerId, customerIds),
+            eq(invoices.shopId, filters.shopId),
+            isNull(invoices.deletedAt),
+            ne(invoices.status, "CANCELLED")
+          )
+        )
+        .groupBy(invoices.customerId),
+
+      db
+        .select({
+          customerId: prescriptions.customerId,
+          maxPrescriptionDate: sql`max(COALESCE(${prescriptions.prescribedAt}::timestamp, ${prescriptions.createdAt})) filter (where COALESCE(${prescriptions.prescribedAt}::timestamp, ${prescriptions.createdAt}) <= NOW())`.as("max_prescription_date"),
+          latestDoctorName: sql`(array_agg(${prescriptions.doctorName} order by ${prescriptions.createdAt} desc))[1]`.as("latest_doctor_name"),
+        })
+        .from(prescriptions)
+        .where(
+          and(
+            inArray(prescriptions.customerId, customerIds),
+            eq(prescriptions.organizationId, filters.organizationId)
+          )
+        )
+        .groupBy(prescriptions.customerId),
+    ]);
+
+    for (const r of invRows) invAggMap.set(r.customerId, r);
+    for (const r of rxRows) rxAggMap.set(r.customerId, r);
+  }
+
+  const nowTime = Date.now();
+  const items = pageRows.map((row) => {
+    const inv = invAggMap.get(row.id);
+    const rx = rxAggMap.get(row.id);
+    const dates = [
+      new Date(row.createdAt),
+      inv?.maxInvoiceDate ? new Date(inv.maxInvoiceDate as string) : null,
+      rx?.maxPrescriptionDate ? new Date(rx.maxPrescriptionDate as string) : null,
+    ].filter((d): d is Date => d !== null && !isNaN(d.getTime()) && d.getTime() <= nowTime);
+
+    const lastVisitDate = dates.length > 0
+      ? new Date(Math.max(...dates.map((d) => d.getTime())))
+      : new Date(row.createdAt);
+
+    return {
+      id: row.id,
+      shopId: row.shopId,
+      shopName: row.shopName || null,
+      organizationId: row.organizationId,
+      registrationId: row.registrationId,
+      fullName: row.fullName,
+      email: row.email,
+      phone: row.phone,
+      referredBy: row.referredBy || null,
+      doctorName: (rx?.latestDoctorName as string) || null,
+      lastVisitDate,
+      orderStatus: (inv?.latestFulfillmentStatus as string) || "DELIVERED",
+      pendingDues: Number(inv?.pendingDues || 0),
+    };
+  });
+
+  const kpiRow: any = (kpiRes as any)?.[0] || (kpiRes as any)?.rows?.[0] || {};
+  const kpis: CustomerDashboardKPIs = {
+    totalCustomers: Number(kpiRow.total_customers || 0),
+    processingCount: Number(kpiRow.processing_count || 0),
+    readyCount: Number(kpiRow.ready_count || 0),
+    dueCustomersCount: Number(kpiRow.due_customers_count || 0),
+  };
+
+  return {
+    items,
+    totalCount,
+    page,
+    pageSize,
+    kpis,
+    uniqueReferredBy: suggestionsRes.referredByList,
+    uniqueDoctors: suggestionsRes.doctorNameList,
+  };
+}
+
+export async function exportCustomersCSVData(
+  filters: CustomerPaginatedFilters
+): Promise<string> {
+  const combinedWhere = buildCustomerWhereParts(filters);
+
+  const rows = await db
+    .select({
+      registrationId: customers.registrationId,
+      fullName: customers.fullName,
+      phone: customers.phone,
+      email: customers.email,
+      referredBy: customers.referredBy,
+      registeredBranch: shops.name,
+      createdAt: customers.createdAt,
+      pendingDues: sql<string>`COALESCE((SELECT SUM(i.balance_due)::text FROM invoices i WHERE i.customer_id = ${customers.id} AND i.shop_id = ${filters.shopId} AND i.deleted_at IS NULL AND i.status != 'CANCELLED'), '0.00')`,
+      orderStatus: sql<string>`COALESCE((
+        SELECT CASE
+          WHEN bool_or(i.fulfillment_status = 'PROCESSING') THEN 'PROCESSING'
+          WHEN COALESCE(sum(i.balance_due), 0) > 0 THEN 'PROCESSING'
+          ELSE (array_agg(i.fulfillment_status ORDER BY i.created_at DESC))[1]
+        END
+        FROM invoices i
+        WHERE i.customer_id = ${customers.id}
+          AND i.shop_id = ${filters.shopId}
+          AND i.deleted_at IS NULL
+          AND i.status != 'CANCELLED'
+      ), 'DELIVERED')`,
+    })
+    .from(customers)
+    .leftJoin(shops, eq(customers.shopId, shops.id))
+    .where(combinedWhere)
+    .orderBy(desc(customers.createdAt));
+
+  const escapeCSV = (val: unknown) => {
+    const raw = String(val ?? "");
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    if (safe.includes(",") || safe.includes('"') || safe.includes("\n") || safe.includes("\r")) {
+      return `"${safe.replace(/"/g, '""')}"`;
+    }
+    return safe;
+  };
+
+  const headers = [
+    "Registration ID",
+    "Full Name",
+    "Phone",
+    "Email",
+    "Registered Branch",
+    "Referred By",
+    "Latest Order Status",
+    "Pending Dues (INR)",
+    "Created Date",
+  ];
+
+  const lines = [headers.map(escapeCSV).join(",")];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.registrationId || "",
+        r.fullName,
+        r.phone,
+        r.email || "",
+        r.registeredBranch || "",
+        r.referredBy || "",
+        r.orderStatus || "DELIVERED",
+        Number(r.pendingDues || 0).toFixed(2),
+        r.createdAt ? new Date(r.createdAt).toISOString().split("T")[0] : "",
+      ]
+        .map(escapeCSV)
+        .join(",")
+    );
+  }
+
+  return "\uFEFF" + lines.join("\r\n");
+}
+
+/**
  * Get unified dashboard data for all customers in a shop.
  */
 export async function getCustomersDashboard(shopId: string): Promise<any[]> {
@@ -377,10 +763,13 @@ export async function getCustomerOrders(
       customerEmail: customers.email,
       receiptId: orders.receiptId,
       notes: invoices.notes,
+      shopId: invoices.shopId,
+      shopName: shops.name,
     })
     .from(invoices)
     .innerJoin(customers, eq(invoices.customerId, customers.id))
     .leftJoin(orders, eq(orders.invoiceId, invoices.id))
+    .leftJoin(shops, eq(invoices.shopId, shops.id))
     .where(
       and(
         eq(invoices.customerId, customerId),
@@ -494,6 +883,8 @@ export async function getCustomerOrders(
       categoryText,
       receiptId: ord.receiptId,
       receipts: ordReceipts,
+      shopId: ord.shopId,
+      shopName: ord.shopName || null,
     };
   });
 }
@@ -505,8 +896,8 @@ export async function getCustomerProfileData(
   customerId: string,
   organizationId: string
 ): Promise<any | null> {
-  // Fetch customer, prescriptions, invoices, orders, and credit ledger in parallel to minimize database latency
-  const [customerResult, customerPrescriptions, customerInvoices, customerOrders, creditLedgerResult] = await Promise.all([
+  // Fetch customer, prescriptions, invoices, orders, credit ledger, and org shops in parallel to minimize database latency
+  const [customerResult, customerPrescriptions, customerInvoices, customerOrders, creditLedgerResult, orgShopsList] = await Promise.all([
     db
       .select()
       .from(customers)
@@ -552,10 +943,28 @@ export async function getCustomerProfileData(
         )
       )
       .orderBy(desc(customerCreditLedger.createdAt)),
+    db
+      .select({ id: shops.id, name: shops.name })
+      .from(shops)
+      .where(eq(shops.organizationId, organizationId)),
   ]);
 
-  const customer = customerResult[0] || null;
-  if (!customer) return null;
+  const customerRaw = customerResult[0] || null;
+  if (!customerRaw) return null;
+
+  const shopNameMap = new Map(orgShopsList.map((s) => [s.id, s.name]));
+  const customer = {
+    ...customerRaw,
+    shopName: shopNameMap.get(customerRaw.shopId) || null,
+  };
+  const enrichedPrescriptions = customerPrescriptions.map((p) => ({
+    ...p,
+    shopName: shopNameMap.get(p.shopId) || null,
+  }));
+  const enrichedInvoices = customerInvoices.map((inv) => ({
+    ...inv,
+    shopName: shopNameMap.get(inv.shopId) || null,
+  }));
 
   // Retrieve cached taxpayer metadata if customer has a registered GSTIN
   let gstinDetails: any = null;
@@ -605,7 +1014,7 @@ export async function getCustomerProfileData(
   }
 
   // 4. Calculate aggregates (strictly excluding deleted or cancelled invoices)
-  const activeInvoices = customerInvoices.filter(
+  const activeInvoices = enrichedInvoices.filter(
     (inv) => !inv.deletedAt && inv.status !== "CANCELLED"
   );
   const activeOrders = customerOrders.filter(
@@ -649,7 +1058,7 @@ export async function getCustomerProfileData(
 
   return {
     customer,
-    prescriptions: customerPrescriptions,
+    prescriptions: enrichedPrescriptions,
     invoices: activeInvoices,
     orders: customerOrders,
     creditLedger: creditLedgerResult,
@@ -673,10 +1082,11 @@ export async function generateBatchRegistrationIds(
 ): Promise<string[]> {
   if (count <= 0) return [];
 
-  // Fetch current shop organizationId
+  // Fetch current shop organizationId and custom series settings
   const [shop] = await dbInstance
     .select({
       organizationId: shops.organizationId,
+      settings: shops.settings,
     })
     .from(shops)
     .where(eq(shops.id, shopId))
@@ -696,45 +1106,54 @@ export async function generateBatchRegistrationIds(
   const shopIndex = orgShops.findIndex((s: any) => s.id === shopId);
   const shopNum = shopIndex !== -1 ? shopIndex + 1 : 1;
 
-  const currentYear = new Date().getFullYear().toString();
-  const pattern = `OP-${shopNum}-${currentYear}-%`;
+  const customConfig = (shop.settings as any)?.documentSeries?.customer;
+  const config = customConfig
+    ? { ...DEFAULT_DOCUMENT_SERIES.customer, ...customConfig }
+    : DEFAULT_DOCUMENT_SERIES.customer;
 
-  const [lastCustomer] = await dbInstance
+  const now = new Date();
+  const seriesPrefix = buildSeriesPrefix(config, shopNum, now);
+
+  const candidateCustomers = await dbInstance
     .select({
       registrationId: customers.registrationId,
     })
     .from(customers)
     .where(
       and(
-        eq(customers.shopId, shopId),
-        ilike(customers.registrationId, pattern)
+        eq(customers.organizationId, shop.organizationId),
+        ilike(customers.registrationId, `${seriesPrefix}%`)
       )
     )
-    .orderBy(sql`registration_id DESC`)
-    .limit(1);
+    .orderBy(
+      sql`length(${customers.registrationId}) DESC`,
+      desc(customers.registrationId)
+    )
+    .limit(50);
 
-  let nextSerial = 1;
-  if (lastCustomer?.registrationId) {
-    const parts = lastCustomer.registrationId.split("-");
-    if (parts.length === 4) {
-      const lastSerialStr = parts[3];
-      const lastSerial = parseInt(lastSerialStr, 10);
-      if (!isNaN(lastSerial)) {
-        nextSerial = lastSerial + 1;
-      }
-    } else {
-      const lastSerialStr = parts[2];
-      const lastSerial = parseInt(lastSerialStr, 10);
-      if (!isNaN(lastSerial)) {
-        nextSerial = lastSerial + 1;
+  let maxDbSerial: number | null = null;
+  for (const cust of candidateCustomers) {
+    if (cust?.registrationId) {
+      const parsed = extractTrailingSerial(cust.registrationId, seriesPrefix);
+      if (parsed !== null && (maxDbSerial === null || parsed > maxDbSerial)) {
+        maxDbSerial = parsed;
       }
     }
   }
 
+  const configuredNext =
+    typeof config.nextNumber === "number" && config.nextNumber > 0
+      ? config.nextNumber
+      : 1;
+
+  const nextSerial =
+    maxDbSerial !== null
+      ? Math.max(configuredNext, maxDbSerial + 1)
+      : configuredNext;
+
   const generatedIds: string[] = [];
   for (let i = 0; i < count; i++) {
-    const paddedSerial = (nextSerial + i).toString().padStart(4, "0");
-    generatedIds.push(`OP-${shopNum}-${currentYear}-${paddedSerial}`);
+    generatedIds.push(formatDocumentNumber(config, nextSerial + i, shopNum, now));
   }
 
   return generatedIds;

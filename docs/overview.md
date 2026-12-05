@@ -379,3 +379,11 @@ Designed for System Owners and C-level optical executives managing multi-branch 
   - **Live Delivery Verification & Test Ping**: Built-in interactive ping tool allowing owners to dispatch a test WhatsApp notification to any mobile number to verify end-to-end receipt.
   - **Pre-Save Token Validation (`verifyWabaTokenAction`)**: Validates credentials live against Meta Graph API or Zernio endpoints prior to database persistence.
   - **Seamless Navigation**: Accessible directly via the `Connect WhatsApp` action on `/owner/promotions`, `WhatsApp Settings` on `/owner/settings`, or dedicated route `/owner/promotions/waba`, eliminating intrusive modal popups and redundant sub-tab clutter.
+
+---
+
+## 13. Multi-Branch Customer Continuity, Historical Tag Archiving & Paginated Ledgers
+- **Org-Wide Patient Continuity**: Exact `(10-digit phone + full name)` profiles unify seamlessly across branches while keeping family members distinct, surfacing branch-tagged clinical Rx and order history on `/shop/customers/[id]`, with read-only protection on sister-branch orders for `SHOP_MANAGER`.
+- **Historical Sold-Tag Toggle (`/shop/inventory`)**: Active stock KPIs, POS searches, and low-stock monitors strictly track `isActive = true` items; historical/sold unique frame tags (`isActive = false`) remain linked to historical `invoice_items` for SKU/brand analytics and are viewable on demand via `"Show Historical/Sold Tags"`.
+- **Live Clinical Prescription Ledger (`/shop/prescriptions`)**: Connected directly to paginated PostgreSQL prescription records (`SPECTACLES` & `CONTACT_LENS`) with live SQL KPIs, patient links, and instant search.
+- **Portioned "All Time" Executive Dashboards (`/owner`, `/owner/analytics`, `/shop/dashboard`, `/shop/analytics`)**: Uses PostgreSQL SQL push-down aggregation and progressive year-by-year portion streaming (`PortionedTimeframeBar` + `/api/dashboard/portion`) with bounded LRU caching so multi-year accounts (40,000+ invoices) load instantaneously and let owners inspect either individual historical year slices or cumulative rolled-up totals.

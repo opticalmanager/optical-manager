@@ -625,3 +625,14 @@ Stores organization-level Official WhatsApp Business API (WABA) credentials and 
 | `createdAt` | `timestamp with time zone` | NOT NULL, defaultNow() | Record creation timestamp |
 | `updatedAt` | `timestamp with time zone` | NOT NULL, defaultNow() | Last credential update timestamp |
 
+---
+
+### Performance B-Tree Indexes (`db/migrations/0018_add_performance_indexes.sql`)
+Added high-volume multi-branch composite indexes for sub-millisecond pagination and cross-store profile queries:
+- `invoices`: `invoices_customer_id_idx` `(customer_id)`, `invoices_shop_created_idx` `(shop_id, created_at)`, `invoices_org_created_idx` `(organization_id, created_at)`, `invoices_shop_status_idx` `(shop_id, status)`
+- `customers`: `customers_org_phone_idx` `(organization_id, phone)`, `customers_shop_created_idx` `(shop_id, created_at)`, `customers_org_created_idx` `(organization_id, created_at)`, `customers_full_name_idx` `(full_name)`
+- `prescriptions`: `prescriptions_shop_created_idx` `(shop_id, created_at)`, `prescriptions_org_created_idx` `(organization_id, created_at)`
+- `receipts`: `receipts_shop_created_idx` `(shop_id, created_at)`
+- `inventory`: `inventory_org_active_idx` `(organization_id, is_active)`
+- `orders`: `orders_shop_created_idx` `(shop_id, created_at)`, `orders_org_created_idx` `(organization_id, created_at)`
+

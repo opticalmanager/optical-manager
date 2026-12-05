@@ -1,35 +1,28 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { db } from "@/lib/drizzle";
-import { profiles } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { getCurrentUser } from "@/services/auth.service";
+import { resolveAuthorizedShop } from "@/lib/tenant-guard";
 import { exportOrdersToCSVData, TimeframeType } from "@/services/order.service";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getCurrentUser();
     if (!user) {
       return new Response("Unauthorized", { status: 401 });
     }
 
-    // Get shopId from profile
-    const [profile] = await db
-      .select({ shopId: profiles.shopId })
-      .from(profiles)
-      .where(eq(profiles.id, user.id))
-      .limit(1);
+    const { searchParams } = new URL(request.url);
+    const requestedShopId = searchParams.get("shopId");
 
-    if (!profile || !profile.shopId) {
-      return new Response("No shop associated with user", { status: 400 });
+    let shopId: string;
+    try {
+      shopId = await resolveAuthorizedShop(user, requestedShopId);
+    } catch (authErr: any) {
+      return new Response(authErr?.message || "Forbidden", {
+        status: authErr?.message?.includes("Forbidden") ? 403 : 400,
+      });
     }
 
-    const { searchParams } = new URL(request.url);
     const tab = searchParams.get("tab") || "ALL";
     const search = searchParams.get("search") || "";
     const timeframe = (searchParams.get("timeframe") || "30d") as TimeframeType;
@@ -37,9 +30,8 @@ export async function GET(request: Request) {
     const paymentMethod = searchParams.get("paymentMethod") || "ALL";
     const hasDues = searchParams.get("hasDues") === "true" || searchParams.get("hasDues") === "1";
 
-    // Generate CSV
     const csvContent = await exportOrdersToCSVData({
-      shopId: profile.shopId,
+      shopId,
       tab,
       search,
       timeframe,

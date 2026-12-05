@@ -1,46 +1,37 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/services/auth.service";
+import { resolveAuthorizedShop } from "@/lib/tenant-guard";
 import { searchInventoryItems } from "@/services/inventory.service";
-import { db } from "@/lib/drizzle";
-import { profiles } from "@/db/schema";
-import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Get shopId from profile
-    const [profile] = await db
-      .select({ shopId: profiles.shopId })
-      .from(profiles)
-      .where(eq(profiles.id, user.id))
-      .limit(1);
+    const { searchParams } = new URL(request.url);
+    const requestedShopId = searchParams.get("shopId");
 
-    if (!profile || !profile.shopId) {
+    let shopId: string;
+    try {
+      shopId = await resolveAuthorizedShop(user, requestedShopId);
+    } catch (authErr: any) {
       return NextResponse.json(
-        { error: "No shop associated with user" },
-        { status: 400 }
+        { error: authErr?.message || "Forbidden" },
+        { status: authErr?.message?.includes("Forbidden") ? 403 : 400 }
       );
     }
 
-    const { searchParams } = new URL(request.url);
     const query = searchParams.get("q") ?? "";
     const vendorName =
       searchParams.get("vendor")?.trim() ||
       searchParams.get("vendorName")?.trim() ||
       undefined;
 
-    // Search inventory items
-    const items = await searchInventoryItems(profile.shopId, query, vendorName);
+    const items = await searchInventoryItems(shopId, query, vendorName);
 
     return NextResponse.json(items);
   } catch (error: any) {

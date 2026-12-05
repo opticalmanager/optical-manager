@@ -1128,3 +1128,16 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Interactive KPI cards instantly filter the view with zero re-rendering lag.
    - **Patient Drawer**: Clicking "View Patients" opens a slide-over drawer displaying patient names, phone numbers, last visit dates, and lifetime spend.
    - **AI Copy Studio**: Clicking "AI Copy Studio" opens the Gemini-powered prompt modal to generate or adapt clinical WhatsApp templates, calculate estimated ROI and message costs, and dispatch or schedule the cohort campaign.
+
+
+---
+
+## 16. Cross-Branch Patient Continuity & Historical Ledger Workflows
+1. **Cross-Store Patient Search & Billing**:
+   - Store staff searching by phone or name in POS (`/shop/invoices/new`) or global search see org-wide matching patients with branch tags; family members sharing one mobile number remain distinct selectable profiles.
+2. **Branch Customer Directory & Cross-Store Profile (`/shop/customers`, `/shop/customers/[id]`)**:
+   - `/shop/customers` paginates customers registered at OR having invoices at the active branch with instant SQL search and interactive KPI filtering.
+   - `/shop/customers/[id]` shows unified clinical prescriptions and orders across all stores with branch badges; `SHOP_MANAGER` can view sister-store invoices, receipts, and prescriptions read-only while edits remain locked to the owning branch.
+3. **Inventory Historical Tag View & Prescription Ledger (`/shop/inventory`, `/shop/prescriptions`)**:
+   - Store managers browse active stock in 25-row paginated pages and can check `"Show Historical/Sold Tags"` to inspect archived sold tags (`isActive = false`).
+   - `/shop/prescriptions` provides a live paginated ledger across Spectacle and Contact Lens prescriptions with patient navigation links.

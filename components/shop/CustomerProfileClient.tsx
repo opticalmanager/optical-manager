@@ -66,6 +66,8 @@ interface CustomerData {
 
 interface PrescriptionData {
   id: string;
+  shopId?: string;
+  shopName?: string | null;
   prescriptionType: "DISTANCE" | "NEAR";
   rxNumber?: string | null;
   rxCategory?: string | null;
@@ -149,9 +151,18 @@ interface CustomerProfileClientProps {
   profile?: ProfileData | null;
   customerId?: string;
   canEditOrders?: boolean;
+  activeShopId?: string | null;
+  userRole?: string;
 }
 
-export function CustomerProfileClient({ initialProfile, profile: legacyProfile, customerId, canEditOrders = false }: CustomerProfileClientProps) {
+export function CustomerProfileClient({
+  initialProfile,
+  profile: legacyProfile,
+  customerId,
+  canEditOrders = false,
+  activeShopId = null,
+  userRole,
+}: CustomerProfileClientProps) {
   const router = useRouter();
   const [profile, setProfile] = useState<ProfileData | null>(initialProfile || legacyProfile || null);
   const [isLoadingOffline, setIsLoadingOffline] = useState(!initialProfile && !legacyProfile);
@@ -436,7 +447,7 @@ export function CustomerProfileClient({ initialProfile, profile: legacyProfile, 
   const groupedPrescriptions = useMemo(() => {
     if (!prescriptions || prescriptions.length === 0) return [];
     
-    const map = new Map<string, { date: string; doctor: string; distRx: PrescriptionData | null; nearRx: PrescriptionData | null }>();
+    const map = new Map<string, { date: string; doctor: string; shopId?: string; shopName?: string | null; distRx: PrescriptionData | null; nearRx: PrescriptionData | null }>();
 
     for (const p of prescriptions) {
       const dateKey = p.prescribedAt ? String(p.prescribedAt) : new Date(p.createdAt).toISOString().split("T")[0];
@@ -447,11 +458,14 @@ export function CustomerProfileClient({ initialProfile, profile: legacyProfile, 
         map.set(key, {
           date: dateKey,
           doctor: doc,
+          shopId: p.shopId,
+          shopName: p.shopName || null,
           distRx: p.prescriptionType === "DISTANCE" ? p : null,
           nearRx: p.prescriptionType === "NEAR" ? p : null,
         });
       } else {
         const existing = map.get(key)!;
+        if (!existing.shopName && p.shopName) existing.shopName = p.shopName;
         if (p.prescriptionType === "DISTANCE") existing.distRx = p;
         if (p.prescriptionType === "NEAR") existing.nearRx = p;
       }
@@ -934,7 +948,7 @@ export function CustomerProfileClient({ initialProfile, profile: legacyProfile, 
                             const isLatest = idx === 0;
                             return (
                               <option key={idx} value={idx}>
-                                {isLatest ? "★ Latest: " : `#${idx + 1}: `}{formatDateStr(g.date)} — {g.doctor}{rxNum ? ` (${rxNum})` : ""}{powerSummary}
+                                {isLatest ? "★ Latest: " : `#${idx + 1}: `}{formatDateStr(g.date)} — {g.doctor}{g.shopName ? ` [${g.shopName}]` : ""}{rxNum ? ` (${rxNum})` : ""}{powerSummary}
                               </option>
                             );
                           })}
@@ -957,6 +971,15 @@ export function CustomerProfileClient({ initialProfile, profile: legacyProfile, 
                       <span className="font-bold text-slate-800">
                         {formatDateStr(groupedPrescriptions[0].date)} — {groupedPrescriptions[0].doctor}
                       </span>
+                      {groupedPrescriptions[0].shopName && (
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${
+                          activeShopId && groupedPrescriptions[0].shopId && groupedPrescriptions[0].shopId !== activeShopId
+                            ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                            : "bg-slate-100 text-slate-600 border-slate-200"
+                        }`}>
+                          {groupedPrescriptions[0].shopName}
+                        </span>
+                      )}
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-150">
                         Latest / Active
                       </span>
@@ -1021,6 +1044,8 @@ export function CustomerProfileClient({ initialProfile, profile: legacyProfile, 
             phone: customer.phone,
           }}
           canEditOrders={canEditOrders}
+          activeShopId={activeShopId}
+          userRole={userRole}
           onOrderUpdated={() => {
             router.refresh();
           }}

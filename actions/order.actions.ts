@@ -812,6 +812,10 @@ export async function updateFullOrderAction(
       return { success: false, message: "Order or associated invoice not found or access denied." };
     }
 
+    if (user.role === "SHOP_MANAGER" && user.shopId && existingInvoice.shopId !== user.shopId) {
+      return { success: false, message: "Forbidden: Sister-branch orders are read-only." };
+    }
+
     const [existingCustomer] = await db
       .select()
       .from(customers)
@@ -1233,6 +1237,10 @@ export async function deleteOrderAction(
       return { success: false, message: "Order record not found." };
     }
 
+    if (user.role === "SHOP_MANAGER" && user.shopId && row.shopId !== user.shopId) {
+      return { success: false, message: "Forbidden: Sister-branch orders are read-only." };
+    }
+
     if (row.deletedAt) {
       return { success: false, message: "This order record is already deleted." };
     }
@@ -1406,6 +1414,10 @@ export async function restoreOrderAction(
 
     if (!row) {
       return { success: false, message: "Order record not found." };
+    }
+
+    if (user.role === "SHOP_MANAGER" && user.shopId && row.shopId !== user.shopId) {
+      return { success: false, message: "Forbidden: Sister-branch orders are read-only." };
     }
 
     if (!row.deletedAt) {

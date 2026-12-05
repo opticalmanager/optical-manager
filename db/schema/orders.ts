@@ -38,6 +38,8 @@ export const orders = pgTable("orders", {
   invoiceIdIdx: index("orders_invoice_id_idx").on(table.invoiceId),
   orderNumberIdx: index("orders_order_number_idx").on(table.orderNumber),
   deletedAtIdx: index("orders_deleted_at_idx").on(table.deletedAt),
+  shopCreatedIdx: index("orders_shop_created_idx").on(table.shopId, table.createdAt),
+  orgCreatedIdx: index("orders_org_created_idx").on(table.organizationId, table.createdAt),
 }));
 
 export const orderEditHistory = pgTable("order_edit_history", {

@@ -22,6 +22,7 @@ import {
   sanitizePrescriptionRow,
 } from "@/lib/numeric-sanitize";
 import { safeToISODate } from "@/lib/invoice-helpers";
+import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
 
 function isUuid(val: string | null | undefined): boolean {
   if (!val || typeof val !== "string") return false;
@@ -116,7 +117,7 @@ export async function POST(request: Request) {
         const syncResult = await db.transaction(async (tx) => {
           let customerId = data.customer.id && isUuid(data.customer.id) ? data.customer.id : undefined;
 
-          // Resolve customer
+          // Resolve customer org-wide so cross-branch selections are never discarded into duplicates
           if (customerId) {
             const [existingCust] = await tx
               .select({ id: customers.id })
@@ -124,34 +125,27 @@ export async function POST(request: Request) {
               .where(
                 and(
                   eq(customers.id, customerId),
-                  eq(customers.shopId, effectiveShopId)
+                  eq(customers.organizationId, organizationId)
                 )
               )
               .limit(1);
 
             if (!existingCust) {
-              customerId = undefined; // reset if ID not found in shop
+              customerId = undefined; // reset if ID not found in organization
             }
           }
 
           if (!customerId) {
-            // Check by phone number in shop
-            const [phoneCust] = await tx
-              .select({ id: customers.id, fullName: customers.fullName })
-              .from(customers)
-              .where(
-                and(
-                  eq(customers.shopId, effectiveShopId),
-                  eq(customers.phone, data.customer.phone)
-                )
-              )
-              .limit(1);
+            // Check org-wide by normalized (phone + fullName) while keeping family members separate
+            const matchedCust = await findOrgCustomerByPhoneAndName(
+              tx,
+              organizationId,
+              data.customer.phone,
+              data.customer.fullName
+            );
 
-            if (
-              phoneCust &&
-              phoneCust.fullName.trim().toLowerCase() === data.customer.fullName.trim().toLowerCase()
-            ) {
-              customerId = phoneCust.id;
+            if (matchedCust) {
+              customerId = matchedCust.id;
             } else {
               // Create customer
               const registrationId = await generateRegistrationId(effectiveShopId, tx);
