@@ -55,3 +55,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
     - Never use positional DOM selectors (e.g. `> div:first-child`, `> div:nth-child(n)`, `> * > *`) in CSS or `<style>` blocks to target or hide external layout elements like sidebars, headers, or navbars.
     - All shell layout components (`Sidebar`, `Topbar`, `ShopLayoutClient`, modals) must declare their own print visibility explicitly using `print:hidden` or semantic data attributes (`[data-sidebar]`, `[data-topbar]`).
     - Inner document components (`InvoiceDocument`, `ReceiptDocument`, `SharedInvoiceViewer`) must strictly format their own bounding box and never attempt to manipulate parent flex or grid containers through un-scoped global rules.
+
+16. **Strict Ephemeral Script Cleanup & Commit Hygiene**:
+    - One-off data migration, backfill, incremental sync, diagnostic, audit, or single-task runner scripts must be stored outside the repo (in the session scratch directory) or **deleted immediately** once execution and database verification succeed.
+    - Never leave completed task-only scripts under `scripts/` or anywhere else in the repository; ensure only permanent, runtime/build/test-essential codebase files and synchronized docs remain in the working tree for commit.
