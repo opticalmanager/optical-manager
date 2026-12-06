@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ensureTrailingBlankRow,
-  formatCompactCurrencyAmount,
   formatInvoiceProductDescription,
   isPairPricedOpticalCategory,
   rankProductSuggestions,
@@ -37,52 +36,45 @@ test("1. isPairPricedOpticalCategory matches Lens & Contact Lens variants while 
   assert.equal(isPairPricedOpticalCategory("", null, undefined), false);
 });
 
-test("2. resolveOpticalSelectionPricing defaults Lenses & Contact Lenses to Qty 2 at pair price and halves cleanly on Qty 1", () => {
-  // Even rupee pair price: ₹1,000 -> Qty 2 @ ₹500/lens = ₹1,000; Qty 1 = ₹500 (exact half)
-  const lens = resolveOpticalSelectionPricing(1000, "Lenses", "LENS");
-  assert.equal(lens.isPairPriced, true);
+test("2. resolveOpticalSelectionPricing defaults Lenses & Contact Lenses to Qty 2 with real catalog unitPrice (no halving)", () => {
+  // Catalog unit price = ₹200 -> Qty 2 = ₹400, Qty 1 = ₹200, Qty 3 = ₹600, Qty 4 = ₹800
+  const lens = resolveOpticalSelectionPricing(200, "Lenses", "LENS");
+  assert.equal(lens.isPairDefaultQty, true);
   assert.equal(lens.defaultQuantity, 2);
-  assert.equal(lens.unitPrice, 500);
-  assert.equal(lens.pairCatalogPrice, 1000);
-  assert.equal(lens.defaultQuantity * lens.unitPrice, 1000);
-  assert.equal(1 * lens.unitPrice, 500);
+  assert.equal(lens.unitPrice, 200);
+  assert.equal(1 * lens.unitPrice, 200);
+  assert.equal(lens.defaultQuantity * lens.unitPrice, 400);
+  assert.equal(3 * lens.unitPrice, 600);
+  assert.equal(4 * lens.unitPrice, 800);
 
-  // Odd rupee pair price: ₹999 -> Qty 2 @ ₹499.50/lens = ₹999; Qty 1 = ₹499.50 (exact half)
-  const contactLens = resolveOpticalSelectionPricing(999, "Contact Lenses", "CONTACT_LENS");
-  assert.equal(contactLens.isPairPriced, true);
+  const contactLens = resolveOpticalSelectionPricing(499.5, "Contact Lenses", "CONTACT_LENS");
+  assert.equal(contactLens.isPairDefaultQty, true);
   assert.equal(contactLens.defaultQuantity, 2);
   assert.equal(contactLens.unitPrice, 499.5);
-  assert.equal(contactLens.pairCatalogPrice, 999);
-  assert.equal(Number((contactLens.defaultQuantity * contactLens.unitPrice).toFixed(2)), 999);
   assert.equal(1 * contactLens.unitPrice, 499.5);
+  assert.equal(contactLens.defaultQuantity * contactLens.unitPrice, 999);
+  assert.equal(3 * contactLens.unitPrice, 1498.5);
+  assert.equal(4 * contactLens.unitPrice, 1998);
 
   // Non-pair categories retain Qty 1 and full catalog unitPrice
   const frame = resolveOpticalSelectionPricing(2500, "Frames", "FRAME");
-  assert.equal(frame.isPairPriced, false);
+  assert.equal(frame.isPairDefaultQty, false);
   assert.equal(frame.defaultQuantity, 1);
   assert.equal(frame.unitPrice, 2500);
-  assert.equal(frame.pairCatalogPrice, undefined);
 
   const solution = resolveOpticalSelectionPricing(350, "Contact Lens Solution", "SOLUTION");
-  assert.equal(solution.isPairPriced, false);
+  assert.equal(solution.isPairDefaultQty, false);
   assert.equal(solution.defaultQuantity, 1);
   assert.equal(solution.unitPrice, 350);
 
   // Zero / invalid price guard
   const zeroLens = resolveOpticalSelectionPricing(0, "Lenses");
-  assert.equal(zeroLens.isPairPriced, true);
+  assert.equal(zeroLens.isPairDefaultQty, true);
   assert.equal(zeroLens.defaultQuantity, 2);
   assert.equal(zeroLens.unitPrice, 0);
-  assert.equal(zeroLens.pairCatalogPrice, undefined);
 });
 
-test("3. formatCompactCurrencyAmount formats integer and fractional Indian currency values cleanly", () => {
-  assert.equal(formatCompactCurrencyAmount(1000), "1,000");
-  assert.equal(formatCompactCurrencyAmount(499.5), "499.50");
-  assert.equal(formatCompactCurrencyAmount(NaN), "0");
-});
-
-test("4. ranking, description formatting, and trailing blank row invariants stay intact", () => {
+test("3. ranking, description formatting, and trailing blank row invariants stay intact", () => {
   const ranked = rankProductSuggestions(
     [
       { id: "1", name: "Lens Case", sku: "CASE-10" },
