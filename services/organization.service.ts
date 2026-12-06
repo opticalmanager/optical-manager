@@ -2,26 +2,19 @@
 
 import { db } from "@/lib/drizzle";
 import { organizations } from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Organization, NewOrganization } from "@/types";
 import type { OrganizationSettings, OrganizationAISettings } from "@/types/bill-scan";
 import { sanitizeGeminiApiKey, resolveGeminiModel, parseOrgSettings } from "@/utils/ai.utils";
 
-let isSettingsColumnEnsured = false;
-
 /**
- * Ensures the settings column exists on the organizations table.
+ * Schema migration 0017_add_organization_settings.sql owns the `organizations.settings` column.
+ * Runtime DDL (`ALTER TABLE`) must never run on hot request paths because it requests an
+ * ACCESS EXCLUSIVE lock on `organizations` across serverless cold starts.
+ * Retained as a no-op for backwards-compatible callers.
  */
 export async function ensureOrganizationSettingsColumn(): Promise<void> {
-  if (isSettingsColumnEnsured) return;
-  try {
-    await db.execute(
-      sql`ALTER TABLE "organizations" ADD COLUMN IF NOT EXISTS "settings" jsonb DEFAULT '{}'::jsonb;`
-    );
-    isSettingsColumnEnsured = true;
-  } catch (error) {
-    isSettingsColumnEnsured = true;
-  }
+  return;
 }
 
 /**
@@ -30,7 +23,6 @@ export async function ensureOrganizationSettingsColumn(): Promise<void> {
 export async function getOrganizationById(
   id: string
 ): Promise<Organization | null> {
-  await ensureOrganizationSettingsColumn();
   const [org] = await db
     .select()
     .from(organizations)
@@ -47,7 +39,6 @@ export async function updateOrganization(
   id: string,
   data: Partial<NewOrganization>
 ): Promise<Organization> {
-  await ensureOrganizationSettingsColumn();
   const [org] = await db
     .update(organizations)
     .set({ ...data, updatedAt: new Date() })
@@ -95,7 +86,6 @@ export async function updateOrganizationAiSettings(
   organizationId: string,
   aiSettingsUpdate: Partial<OrganizationAISettings>
 ): Promise<Organization> {
-  await ensureOrganizationSettingsColumn();
   const currentOrg = await getOrganizationById(organizationId);
   const currentSettings = parseOrgSettings(currentOrg?.settings);
 

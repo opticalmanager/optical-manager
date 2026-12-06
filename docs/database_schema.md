@@ -636,3 +636,23 @@ Added high-volume multi-branch composite indexes for sub-millisecond pagination 
 - `inventory`: `inventory_org_active_idx` `(organization_id, is_active)`
 - `orders`: `orders_shop_created_idx` `(shop_id, created_at)`, `orders_org_created_idx` `(organization_id, created_at)`
 
+### Trigram GIN, Partial & Keyset Cursor Indexes (`db/migrations/0019_search_and_perf_indexes.sql`)
+Eliminates full-table sequential scans and Cloudflare 524 timeouts under 40k+ invoice / 60k+ SKU loads:
+- **GIN Trigram (`pg_trgm`) Search Indexes**:
+  - `invoices_invoice_number_trgm_idx` on `invoices(invoice_number gin_trgm_ops)`
+  - `orders_order_number_trgm_idx` on `orders(order_number gin_trgm_ops)`
+  - `customers_full_name_trgm_idx` on `customers(full_name gin_trgm_ops)`
+  - `customers_phone_trgm_idx` on `customers(phone gin_trgm_ops)`
+  - `invoice_items_description_trgm_idx` on `invoice_items(description gin_trgm_ops)`
+- **Partial Operational Indexes**:
+  - `prescriptions_org_doctor_idx` on `prescriptions(organization_id, doctor_name) WHERE doctor_name IS NOT NULL AND doctor_name <> ''`
+  - `customers_org_referred_idx` on `customers(organization_id, referred_by) WHERE referred_by IS NOT NULL AND referred_by <> ''`
+  - `inventory_org_low_stock_idx` on `inventory(organization_id) WHERE is_active = true AND quantity <= min_quantity`
+  - `invoices_shop_deleted_idx` on `invoices(shop_id) WHERE deleted_at IS NOT NULL`
+  - `orders_shop_deleted_idx` on `orders(shop_id) WHERE deleted_at IS NOT NULL`
+- **Keyset Cursor & Scoped Line-Item Indexes**:
+  - `customers_org_id_cursor_idx` `(organization_id, id)`
+  - `inventory_org_active_cursor_idx` `(organization_id, is_active, id)`
+  - `inventory_shop_active_cursor_idx` `(shop_id, is_active, id)`
+  - `invoice_items_shop_invoice_idx` `(shop_id, invoice_id)`
+

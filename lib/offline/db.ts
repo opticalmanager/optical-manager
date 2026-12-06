@@ -465,6 +465,25 @@ export class OpticalManagerOfflineDB extends Dexie {
   }
 
   /**
+   * Persist large arrays to IndexedDB in small micro-chunks with event-loop yields
+   * so high-volume directories (25k+ patients) never freeze the main UI thread.
+   */
+  private async chunkedBulkPut<T>(
+    table: Table<T, any>,
+    rows: T[],
+    chunkSize = 500
+  ): Promise<void> {
+    if (!rows || rows.length === 0) return;
+    for (let i = 0; i < rows.length; i += chunkSize) {
+      const slice = rows.slice(i, i + chunkSize);
+      await table.bulkPut(slice);
+      if (i + chunkSize < rows.length) {
+        await new Promise((r) => setTimeout(r, 16));
+      }
+    }
+  }
+
+  /**
    * Atomically bulk saves all user-related, shop, customer, inventory, appointment, and order records.
    */
   async bulkSaveAllShopData(params: {
@@ -478,6 +497,8 @@ export class OpticalManagerOfflineDB extends Dexie {
     invoices?: CachedInvoice[];
     returns?: CachedReturn[];
     isIncremental?: boolean;
+    skipCustomerDelete?: boolean;
+    skipInventoryDelete?: boolean;
   }): Promise<void> {
     const {
       shopId,
@@ -490,6 +511,8 @@ export class OpticalManagerOfflineDB extends Dexie {
       invoices,
       returns,
       isIncremental = false,
+      skipCustomerDelete = false,
+      skipInventoryDelete = false,
     } = params;
     if (!shopId) return;
 
@@ -527,27 +550,27 @@ export class OpticalManagerOfflineDB extends Dexie {
     const orgId = organization?.id || userSession?.organizationId;
 
     if (customers && customers.length > 0) {
-      if (!isIncremental) {
+      if (!isIncremental && !skipCustomerDelete) {
         if (isOwner && orgId) {
           await this.cached_customers.where("organizationId").equals(orgId).delete().catch(() => {});
         } else {
           await this.cached_customers.where("shopId").equals(shopId).delete();
         }
       }
-      await this.cached_customers.bulkPut(customers);
-      await new Promise((r) => setTimeout(r, 0));
+      await this.chunkedBulkPut(this.cached_customers, customers);
+      await new Promise((r) => setTimeout(r, 16));
     }
 
     if (inventory && inventory.length > 0) {
-      if (!isIncremental) {
+      if (!isIncremental && !skipInventoryDelete) {
         if (isOwner && orgId) {
           await this.cached_inventory.where("organizationId").equals(orgId).delete().catch(() => {});
         } else {
           await this.cached_inventory.where("shopId").equals(shopId).delete();
         }
       }
-      await this.cached_inventory.bulkPut(inventory);
-      await new Promise((r) => setTimeout(r, 0));
+      await this.chunkedBulkPut(this.cached_inventory, inventory);
+      await new Promise((r) => setTimeout(r, 16));
     }
 
     if (appointments && appointments.length > 0) {
@@ -558,8 +581,8 @@ export class OpticalManagerOfflineDB extends Dexie {
           await this.cached_appointments.where("shopId").equals(shopId).delete();
         }
       }
-      await this.cached_appointments.bulkPut(appointments);
-      await new Promise((r) => setTimeout(r, 0));
+      await this.chunkedBulkPut(this.cached_appointments, appointments);
+      await new Promise((r) => setTimeout(r, 16));
     }
 
     if (orders && orders.length > 0) {
@@ -570,8 +593,8 @@ export class OpticalManagerOfflineDB extends Dexie {
           await this.cached_orders.where("shopId").equals(shopId).delete();
         }
       }
-      await this.cached_orders.bulkPut(orders);
-      await new Promise((r) => setTimeout(r, 0));
+      await this.chunkedBulkPut(this.cached_orders, orders);
+      await new Promise((r) => setTimeout(r, 16));
     }
 
     if (invoices && invoices.length > 0) {
@@ -582,8 +605,8 @@ export class OpticalManagerOfflineDB extends Dexie {
           await this.cached_invoices.where("shopId").equals(shopId).delete();
         }
       }
-      await this.cached_invoices.bulkPut(invoices);
-      await new Promise((r) => setTimeout(r, 0));
+      await this.chunkedBulkPut(this.cached_invoices, invoices);
+      await new Promise((r) => setTimeout(r, 16));
     }
 
     if (returns && returns.length > 0) {
@@ -594,8 +617,8 @@ export class OpticalManagerOfflineDB extends Dexie {
           await this.cached_returns.where("shopId").equals(shopId).delete();
         }
       }
-      await this.cached_returns.bulkPut(returns);
-      await new Promise((r) => setTimeout(r, 0));
+      await this.chunkedBulkPut(this.cached_returns, returns);
+      await new Promise((r) => setTimeout(r, 16));
     }
 
     await this.sync_metadata.put({

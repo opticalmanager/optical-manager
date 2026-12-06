@@ -251,28 +251,48 @@ export async function buildOrderFilters(params: {
   if (isSearchActive) {
     const searchPattern = `%${cleanSearch}%`;
     const digitsOnly = cleanSearch.replace(/\D/g, "");
+    const includeNormalizedPhone = digitsOnly.length >= 4 && !/[a-zA-Z]/.test(cleanSearch);
 
-    const searchConditions = [
-      ilike(orders.orderNumber, searchPattern),
-      ilike(invoices.invoiceNumber, searchPattern),
-      ilike(customers.fullName, searchPattern),
-      ilike(customers.phone, searchPattern),
+    const customerPhoneFilter = includeNormalizedPhone
+      ? sql`(c.full_name ILIKE ${searchPattern} OR c.phone ILIKE ${searchPattern} OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE ${"%" + digitsOnly + "%"})`
+      : sql`(c.full_name ILIKE ${searchPattern} OR c.phone ILIKE ${searchPattern})`;
+
+    // 5-branch UNION ensures each branch is strictly scoped to shopId and leverages pg_trgm GIN indexes
+    // instead of scanning all 77k+ global invoice_items x 67k+ inventory rows.
+    filters.push(
       sql`${invoices.id} IN (
-        SELECT ${invoiceItems.invoiceId}
-        FROM ${invoiceItems}
-        LEFT JOIN ${inventory} ON ${invoiceItems.inventoryId} = ${inventory.id}
-        WHERE ${invoiceItems.description} ILIKE ${searchPattern}
-           OR ${inventory.sku} ILIKE ${searchPattern}
-      )`,
-    ];
-
-    if (digitsOnly.length >= 3) {
-      searchConditions.push(
-        sql`regexp_replace(${customers.phone}, '[^0-9]', '', 'g') LIKE ${'%' + digitsOnly + '%'}`
-      );
-    }
-
-    filters.push(or(...searchConditions)!);
+        SELECT i.id
+        FROM ${invoices} i
+        WHERE i.shop_id = ${shopId}
+          AND i.deleted_at IS NULL
+          AND i.invoice_number ILIKE ${searchPattern}
+        UNION
+        SELECT o.invoice_id
+        FROM ${orders} o
+        WHERE o.shop_id = ${shopId}
+          AND o.deleted_at IS NULL
+          AND o.order_number ILIKE ${searchPattern}
+        UNION
+        SELECT i.id
+        FROM ${invoices} i
+        INNER JOIN ${customers} c ON i.customer_id = c.id
+        WHERE i.shop_id = ${shopId}
+          AND i.deleted_at IS NULL
+          AND ${customerPhoneFilter}
+        UNION
+        SELECT ii.invoice_id
+        FROM ${invoiceItems} ii
+        WHERE ii.shop_id = ${shopId}
+          AND ii.description ILIKE ${searchPattern}
+        UNION
+        SELECT ii.invoice_id
+        FROM ${invoiceItems} ii
+        INNER JOIN ${inventory} inv ON ii.inventory_id = inv.id
+        WHERE ii.shop_id = ${shopId}
+          AND inv.shop_id = ${shopId}
+          AND inv.sku ILIKE ${searchPattern}
+      )`
+    );
   }
 
   return {
@@ -710,22 +730,34 @@ export async function exportOrdersToCSVData(params: {
     .where(and(...filters))
     .orderBy(desc(invoices.createdAt));
 
-  // 3. Fetch linked items to serialize SKUs/purchased goods in a single query
-  let itemsRaw: { invoiceId: string; description: string; quantity: number; category: string | null; sku: string | null }[] = [];
+  // 3. Fetch linked items in bounded chunks to avoid oversized IN (...) parameter lists
+  const itemsByInvoiceId = new Map<string, { invoiceId: string; description: string; quantity: number; category: string | null; sku: string | null }[]>();
   if (ordersListRaw.length > 0) {
     const invoiceIds = ordersListRaw.map((o) => o.invoiceId);
-    
-    itemsRaw = await db
-      .select({
-        invoiceId: invoiceItems.invoiceId,
-        description: invoiceItems.description,
-        quantity: invoiceItems.quantity,
-        category: inventory.category,
-        sku: inventory.sku,
-      })
-      .from(invoiceItems)
-      .leftJoin(inventory, eq(invoiceItems.inventoryId, inventory.id))
-      .where(inArray(invoiceItems.invoiceId, invoiceIds));
+    const CHUNK_SIZE = 1000;
+    for (let i = 0; i < invoiceIds.length; i += CHUNK_SIZE) {
+      const batchIds = invoiceIds.slice(i, i + CHUNK_SIZE);
+      const batchItems = await db
+        .select({
+          invoiceId: invoiceItems.invoiceId,
+          description: invoiceItems.description,
+          quantity: invoiceItems.quantity,
+          category: inventory.category,
+          sku: inventory.sku,
+        })
+        .from(invoiceItems)
+        .leftJoin(inventory, eq(invoiceItems.inventoryId, inventory.id))
+        .where(inArray(invoiceItems.invoiceId, batchIds));
+
+      for (const item of batchItems) {
+        const list = itemsByInvoiceId.get(item.invoiceId);
+        if (list) {
+          list.push(item);
+        } else {
+          itemsByInvoiceId.set(item.invoiceId, [item]);
+        }
+      }
+    }
   }
 
   // 4. Construct CSV rows with double-quote escaping & formula injection neutralization (RFC 4180 + OWASP)
@@ -757,8 +789,8 @@ export async function exportOrdersToCSVData(params: {
   const csvRows = [headers.join(",")];
 
   for (const row of ordersListRaw) {
-    // Collect related items
-    const relatedItems = itemsRaw.filter((item) => item.invoiceId === row.invoiceId);
+    // O(1) indexed lookup of related items
+    const relatedItems = itemsByInvoiceId.get(row.invoiceId) || [];
     const itemStrings = relatedItems.map(
       (item) => `${item.quantity}x ${item.description}${item.sku ? ` (${item.sku})` : ""}`
     );
@@ -1076,6 +1108,27 @@ export interface DeletedOrderItem {
 }
 
 /**
+ * Fast partial-indexed count of soft-deleted orders/invoices for the Orders page header badge.
+ * Uses partial indexes (`deleted_at IS NOT NULL`) instead of hydrating full deleted records on every navigation.
+ */
+export async function getDeletedOrdersCount(
+  shopId: string,
+  organizationId: string
+): Promise<number> {
+  const res = await db.execute(sql`
+    SELECT COUNT(*)::int AS count FROM (
+      SELECT id FROM ${invoices}
+      WHERE shop_id = ${shopId} AND organization_id = ${organizationId} AND deleted_at IS NOT NULL
+      UNION
+      SELECT invoice_id AS id FROM ${orders}
+      WHERE shop_id = ${shopId} AND organization_id = ${organizationId} AND deleted_at IS NOT NULL
+    ) d
+  `);
+  const rows = Array.isArray(res) ? res : (res as any)?.rows ?? [];
+  return Number(rows[0]?.count || 0);
+}
+
+/**
  * Fetch all soft-deleted orders for the Deleted Records modal.
  */
 export async function getDeletedOrders(
@@ -1109,13 +1162,17 @@ export async function getDeletedOrders(
       and(
         eq(invoices.shopId, shopId),
         eq(invoices.organizationId, organizationId),
-        or(
-          sql`${invoices.deletedAt} IS NOT NULL`,
-          sql`${orders.deletedAt} IS NOT NULL`
-        )
+        sql`${invoices.id} IN (
+          SELECT id FROM ${invoices}
+          WHERE shop_id = ${shopId} AND organization_id = ${organizationId} AND deleted_at IS NOT NULL
+          UNION
+          SELECT invoice_id FROM ${orders}
+          WHERE shop_id = ${shopId} AND organization_id = ${organizationId} AND deleted_at IS NOT NULL
+        )`
       )
     )
-    .orderBy(desc(sql`COALESCE(${orders.deletedAt}, ${invoices.deletedAt})`));
+    .orderBy(desc(sql`COALESCE(${orders.deletedAt}, ${invoices.deletedAt})`))
+    .limit(200);
 
   if (deletedRows.length === 0) return [];
 

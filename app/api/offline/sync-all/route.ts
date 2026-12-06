@@ -13,10 +13,34 @@ import {
   appointmentConfigs,
   subscriptions,
 } from "@/db/schema";
-import { eq, and, desc, gt } from "drizzle-orm";
+import { eq, and, desc, gt, asc } from "drizzle-orm";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function formatCustomerForSync(c: any) {
+  return {
+    ...c,
+    dateOfBirth: c.dateOfBirth ? String(c.dateOfBirth) : null,
+    storeCredit: c.storeCredit ? String(c.storeCredit) : "0.00",
+    updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : new Date().toISOString(),
+  };
+}
+
+function formatInventoryForSync(i: any) {
+  return {
+    ...i,
+    price: i.price ? String(i.price) : "0.00",
+    quantity: typeof i.quantity === "number" ? i.quantity : 0,
+    isActive: Boolean(i.isActive),
+    cgstPercent: i.cgstPercent ? String(i.cgstPercent) : "0.00",
+    sgstPercent: i.sgstPercent ? String(i.sgstPercent) : "0.00",
+    igstPercent: i.igstPercent ? String(i.igstPercent) : "0.00",
+    updatedAt: i.updatedAt ? new Date(i.updatedAt).toISOString() : new Date().toISOString(),
+  };
+}
 
 export async function GET(request: Request) {
   try {
@@ -26,9 +50,17 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Parse optional incremental sync ?since= ISO timestamp
+    // Parse optional incremental sync ?since= ISO timestamp and keyset batch mode
     const { searchParams } = new URL(request.url);
     const sinceParam = searchParams.get("since");
+    const mode = searchParams.get("mode"); // "meta" | "customers" | "inventory" | null
+    const afterIdParam = searchParams.get("afterId");
+    const afterId = afterIdParam && UUID_REGEX.test(afterIdParam) ? afterIdParam : null;
+    const rawLimit = Number(searchParams.get("limit"));
+    const batchLimit = Number.isFinite(rawLimit)
+      ? Math.min(5000, Math.max(100, Math.floor(rawLimit)))
+      : 2500;
+
     let sinceDate: Date | null = null;
     if (sinceParam) {
       const parsed = new Date(sinceParam);
@@ -121,6 +153,100 @@ export async function GET(request: Request) {
     if (sinceDate) {
       returnWhere.push(gt(salesReturns.updatedAt, sinceDate));
     }
+
+    // Keyset-paginated batch endpoints for large organizations (zero 60s+ single-payload stalls)
+    if (mode === "customers") {
+      const batchWhere = [...customerWhere];
+      if (afterId) {
+        batchWhere.push(gt(customers.id, afterId));
+      }
+      const rows = await db
+        .select({
+          id: customers.id,
+          shopId: customers.shopId,
+          organizationId: customers.organizationId,
+          registrationId: customers.registrationId,
+          fullName: customers.fullName,
+          email: customers.email,
+          phone: customers.phone,
+          dateOfBirth: customers.dateOfBirth,
+          gender: customers.gender,
+          bloodGroup: customers.bloodGroup,
+          referredBy: customers.referredBy,
+          gstin: customers.gstin,
+          address: customers.address,
+          city: customers.city,
+          state: customers.state,
+          pincode: customers.pincode,
+          storeCredit: customers.storeCredit,
+          chiefComplaint: customers.chiefComplaint,
+          familyHistory: customers.familyHistory,
+          systemicIllness: customers.systemicIllness,
+          allergies: customers.allergies,
+          updatedAt: customers.updatedAt,
+        })
+        .from(customers)
+        .where(and(...batchWhere))
+        .orderBy(asc(customers.id))
+        .limit(batchLimit + 1);
+
+      const hasMore = rows.length > batchLimit;
+      const pageRows = hasMore ? rows.slice(0, batchLimit) : rows;
+      const nextCursor = hasMore && pageRows.length > 0 ? pageRows[pageRows.length - 1].id : null;
+
+      return NextResponse.json({
+        success: true,
+        mode: "customers",
+        customers: pageRows.map(formatCustomerForSync),
+        nextCursor,
+        hasMore,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    if (mode === "inventory") {
+      const batchWhere = [...inventoryWhere];
+      if (afterId) {
+        batchWhere.push(gt(inventory.id, afterId));
+      }
+      const rows = await db
+        .select({
+          id: inventory.id,
+          shopId: inventory.shopId,
+          organizationId: inventory.organizationId,
+          name: inventory.name,
+          category: inventory.category,
+          brand: inventory.brand,
+          model: inventory.model,
+          sku: inventory.sku,
+          price: inventory.price,
+          quantity: inventory.quantity,
+          isActive: inventory.isActive,
+          cgstPercent: inventory.cgstPercent,
+          sgstPercent: inventory.sgstPercent,
+          igstPercent: inventory.igstPercent,
+          updatedAt: inventory.updatedAt,
+        })
+        .from(inventory)
+        .where(and(...batchWhere))
+        .orderBy(asc(inventory.id))
+        .limit(batchLimit + 1);
+
+      const hasMore = rows.length > batchLimit;
+      const pageRows = hasMore ? rows.slice(0, batchLimit) : rows;
+      const nextCursor = hasMore && pageRows.length > 0 ? pageRows[pageRows.length - 1].id : null;
+
+      return NextResponse.json({
+        success: true,
+        mode: "inventory",
+        inventory: pageRows.map(formatInventoryForSync),
+        nextCursor,
+        hasMore,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    const skipFullDirectoryInMeta = mode === "meta";
 
     // Execute queries in parallel for zero-latency execution
     const [
@@ -227,56 +353,60 @@ export async function GET(request: Request) {
         .then((res) => res[0] || null)
         .catch(() => null),
 
-      db
-        .select({
-          id: customers.id,
-          shopId: customers.shopId,
-          organizationId: customers.organizationId,
-          registrationId: customers.registrationId,
-          fullName: customers.fullName,
-          email: customers.email,
-          phone: customers.phone,
-          dateOfBirth: customers.dateOfBirth,
-          gender: customers.gender,
-          bloodGroup: customers.bloodGroup,
-          referredBy: customers.referredBy,
-          gstin: customers.gstin,
-          address: customers.address,
-          city: customers.city,
-          state: customers.state,
-          pincode: customers.pincode,
-          storeCredit: customers.storeCredit,
-          chiefComplaint: customers.chiefComplaint,
-          familyHistory: customers.familyHistory,
-          systemicIllness: customers.systemicIllness,
-          allergies: customers.allergies,
-          updatedAt: customers.updatedAt,
-        })
-        .from(customers)
-        .where(and(...customerWhere))
-        .orderBy(customers.fullName),
+      skipFullDirectoryInMeta
+        ? Promise.resolve([])
+        : db
+            .select({
+              id: customers.id,
+              shopId: customers.shopId,
+              organizationId: customers.organizationId,
+              registrationId: customers.registrationId,
+              fullName: customers.fullName,
+              email: customers.email,
+              phone: customers.phone,
+              dateOfBirth: customers.dateOfBirth,
+              gender: customers.gender,
+              bloodGroup: customers.bloodGroup,
+              referredBy: customers.referredBy,
+              gstin: customers.gstin,
+              address: customers.address,
+              city: customers.city,
+              state: customers.state,
+              pincode: customers.pincode,
+              storeCredit: customers.storeCredit,
+              chiefComplaint: customers.chiefComplaint,
+              familyHistory: customers.familyHistory,
+              systemicIllness: customers.systemicIllness,
+              allergies: customers.allergies,
+              updatedAt: customers.updatedAt,
+            })
+            .from(customers)
+            .where(and(...customerWhere))
+            .orderBy(customers.fullName),
 
-      db
-        .select({
-          id: inventory.id,
-          shopId: inventory.shopId,
-          organizationId: inventory.organizationId,
-          name: inventory.name,
-          category: inventory.category,
-          brand: inventory.brand,
-          model: inventory.model,
-          sku: inventory.sku,
-          price: inventory.price,
-          quantity: inventory.quantity,
-          isActive: inventory.isActive,
-          cgstPercent: inventory.cgstPercent,
-          sgstPercent: inventory.sgstPercent,
-          igstPercent: inventory.igstPercent,
-          updatedAt: inventory.updatedAt,
-        })
-        .from(inventory)
-        .where(and(...inventoryWhere))
-        .orderBy(inventory.name),
+      skipFullDirectoryInMeta
+        ? Promise.resolve([])
+        : db
+            .select({
+              id: inventory.id,
+              shopId: inventory.shopId,
+              organizationId: inventory.organizationId,
+              name: inventory.name,
+              category: inventory.category,
+              brand: inventory.brand,
+              model: inventory.model,
+              sku: inventory.sku,
+              price: inventory.price,
+              quantity: inventory.quantity,
+              isActive: inventory.isActive,
+              cgstPercent: inventory.cgstPercent,
+              sgstPercent: inventory.sgstPercent,
+              igstPercent: inventory.igstPercent,
+              updatedAt: inventory.updatedAt,
+            })
+            .from(inventory)
+            .where(and(...inventoryWhere))
+            .orderBy(inventory.name),
 
       db
         .select({
@@ -514,22 +644,9 @@ export async function GET(request: Request) {
             updatedAt: orgRecord.updatedAt ? new Date(orgRecord.updatedAt).toISOString() : new Date().toISOString(),
           }
         : null,
-      customers: customerList.map((c) => ({
-        ...c,
-        dateOfBirth: c.dateOfBirth ? String(c.dateOfBirth) : null,
-        storeCredit: c.storeCredit ? String(c.storeCredit) : "0.00",
-        updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : new Date().toISOString(),
-      })),
-      inventory: inventoryList.map((i) => ({
-        ...i,
-        price: i.price ? String(i.price) : "0.00",
-        quantity: typeof i.quantity === "number" ? i.quantity : 0,
-        isActive: Boolean(i.isActive),
-        cgstPercent: i.cgstPercent ? String(i.cgstPercent) : "0.00",
-        sgstPercent: i.sgstPercent ? String(i.sgstPercent) : "0.00",
-        igstPercent: i.igstPercent ? String(i.igstPercent) : "0.00",
-        updatedAt: i.updatedAt ? new Date(i.updatedAt).toISOString() : new Date().toISOString(),
-      })),
+      customers: customerList.map(formatCustomerForSync),
+      inventory: inventoryList.map(formatInventoryForSync),
+      chunkedTransferRequired: skipFullDirectoryInMeta,
       appointments: formattedAppointments,
       orders: formattedOrders,
       invoices: formattedInvoices,

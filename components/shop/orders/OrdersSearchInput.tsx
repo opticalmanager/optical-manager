@@ -24,14 +24,16 @@ export function OrdersSearchInput({
     setSearchTerm(defaultValue);
   }, [defaultValue]);
 
-  // Debounced search effect
+  // Debounced search effect (skip 1-char prefixes to avoid noisy partial wildcard scans; Enter still submits)
   useEffect(() => {
     const timer = setTimeout(() => {
+      const trimmed = searchTerm.trim();
       const currentParam = searchParams.get("search") || "";
-      if (searchTerm.trim() !== currentParam.trim()) {
+      if (trimmed.length === 1) return;
+      if (trimmed !== currentParam.trim()) {
         const params = new URLSearchParams(searchParams.toString());
-        if (searchTerm.trim()) {
-          params.set("search", searchTerm.trim());
+        if (trimmed) {
+          params.set("search", trimmed);
           params.set("page", "1"); // Reset to page 1 on new search
         } else {
           params.delete("search");
@@ -41,7 +43,7 @@ export function OrdersSearchInput({
           router.push(`${pathname}?${params.toString()}`);
         });
       }
-    }, 300);
+    }, 400);
 
     return () => clearTimeout(timer);
   }, [searchTerm, searchParams, pathname, router]);
