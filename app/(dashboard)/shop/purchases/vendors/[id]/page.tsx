@@ -37,7 +37,12 @@ export default async function VendorDetailPage({ params }: VendorDetailPageProps
 
   const { id } = await params;
   const [data, [shop]] = await Promise.all([
-    getVendorDetailWithAnalytics(id, user.organizationId),
+    getVendorDetailWithAnalytics(id, user.organizationId, {
+      shopId: user.shopId,
+      scope: "SHOP",
+      limit: 25,
+      offset: 0,
+    }),
     db.select({ name: shops.name }).from(shops).where(eq(shops.id, user.shopId)).limit(1),
   ]);
 
@@ -50,6 +55,9 @@ export default async function VendorDetailPage({ params }: VendorDetailPageProps
       vendor={data.vendor}
       analytics={data.analytics}
       initialOrders={data.orders}
+      initialTotalOrdersCount={data.totalOrdersCount}
+      initialLedgerEntries={data.ledgerEntries}
+      initialReturns={data.returns}
       shopId={user.shopId}
       shopName={shop?.name || "Our Optical Store"}
     />

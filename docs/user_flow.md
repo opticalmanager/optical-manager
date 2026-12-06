@@ -825,8 +825,8 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
 1. **Browsing the Purchase Ledger (`/shop/purchases`)**:
    - Accessed directly via **Purchases -> Purchase Ledger** in the left navigation sidebar.
    - **Interactive KPI Deck**: Displays real-time aggregate metrics for Total Purchases count, Net Inward Valuation (â¹), Current Month Inward count, and Top Supplier name. Clicking KPI cards activates an active selection border (`border-2 border-[#2563eb]`) and instantaneously filters the transactions table.
-   - **Multi-Filter Bar**: Enables zero-latency filtering by Vendor, GST Pricing Rule (Inclusive/Exclusive), Status (Draft/Completed/Cancelled), Date Range (From/To), and full-text search across invoice numbers and vendor names.
-   - **High-Density Table**: 8-column layout (Date, Bill #, Vendor with GSTIN, Amount, GST Type pill badge, Item Quantity, Payment Status, and Status Badge) rendering 20 records per page with zero mock data.
+  - **Multi-Filter Bar**: Enables zero-latency filtering by Vendor, Document Type (`Tax Invoices` vs `Delivery Challans`), GST Pricing Rule (`Inclusive`/`Exclusive`), Date Range (From/To), and full-text search across bill numbers and vendor names.
+  - **High-Density Table**: Clean multi-column layout showing Date, Bill/Challan # (with `Challan` badge when applicable), Vendor with GSTIN, Items Quantity, GST rule pill, Net Amount, Status Badge, Quick Barcode Print button, and Detail view link at 20 records per page.
    - **Post-Purchase Auto-Navigation**: Completing an inward purchase form or saving a draft on `/shop/purchases/new` automatically navigates staff to `/shop/purchases` with immediate visibility of the newly recorded transaction.
 
 2. **Full-Page Transaction Detail View (`/shop/purchases/[id]`)**:

@@ -17,12 +17,11 @@ import {
   type VendorKPIs,
 } from "@/services/vendor.service";
 import { vendorCategories } from "@/db/schema";
+import { VENDOR_PHONE_REGEX, normalizeVendorPhone } from "@/lib/vendor-purchase-helpers";
 import type { Vendor } from "@/types";
 
 // Strict Indian GSTIN Regex: 2 digit state code + 10 char PAN + 1 entity num + 'Z' + 1 checksum char
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i;
-// Strict Indian 10-digit mobile number
-const PHONE_REGEX = /^[6-9]\d{9}$/;
 // Indian 6-digit Pincode
 const PINCODE_REGEX = /^\d{6}$/;
 
@@ -34,8 +33,12 @@ const vendorInputSchema = z.object({
     .string()
     .trim()
     .refine(
-      (val) => !val || PHONE_REGEX.test(val.replace(/\D/g, "")),
-      "Phone must be a valid 10-digit Indian mobile number"
+      (val) => {
+        if (!val) return true;
+        const normalized = normalizeVendorPhone(val);
+        return normalized.isValid || VENDOR_PHONE_REGEX.test(val.replace(/\s+/g, ""));
+      },
+      "Phone must be a valid 10-digit mobile or Indian STD landline number"
     )
     .optional()
     .nullable(),
@@ -71,6 +74,8 @@ const vendorInputSchema = z.object({
     .max(365)
     .optional()
     .nullable(),
+  taxPreference: z.enum(["CGST_SGST", "IGST"]).default("CGST_SGST"),
+  openingBalance: z.coerce.number().optional().nullable(),
   notes: z.string().trim().optional().nullable(),
   isActive: z.boolean().default(true),
 });
@@ -91,11 +96,16 @@ export async function getVendorsAction(options?: GetVendorsOptions) {
       return { success: false, message: "Unauthorized access to vendors directory.", vendors: [], totalCount: 0 };
     }
 
-    const result = await getVendorsWithStats(user.shopId, user.organizationId, options);
+    const scope = options?.scope ?? "SHOP";
+    const [result, kpis] = await Promise.all([
+      getVendorsWithStats(user.shopId, user.organizationId, options),
+      getVendorKPIs(user.organizationId, user.shopId, scope),
+    ]);
     return {
       success: true,
       vendors: result.vendors,
       totalCount: result.totalCount,
+      kpis,
     };
   } catch (error: any) {
     console.error("Error fetching vendors:", error);
@@ -134,8 +144,11 @@ export async function createVendorAction(data: VendorFormValues) {
       derivedPan = validated.data.gstin.substring(2, 12).toUpperCase();
     }
 
-    // Format clean 10-digit phone
-    const cleanPhone = validated.data.phone ? validated.data.phone.replace(/\D/g, "") : null;
+    // Format clean phone (10-digit mobile or normalized STD landline)
+    const cleanPhone = validated.data.phone
+      ? normalizeVendorPhone(validated.data.phone).primary || validated.data.phone.replace(/\D/g, "")
+      : null;
+    const obVal = Number(validated.data.openingBalance || 0);
 
     const vendor = await createVendor({
       shopId: user.shopId,
@@ -155,6 +168,9 @@ export async function createVendorAction(data: VendorFormValues) {
         validated.data.creditPeriodDays && validated.data.creditPeriodDays > 0
           ? validated.data.creditPeriodDays
           : null,
+      taxPreference: validated.data.taxPreference || "CGST_SGST",
+      openingBalance: String(obVal.toFixed(2)),
+      currentBalance: String(obVal.toFixed(2)),
       notes: validated.data.notes?.trim() || null,
       isActive: validated.data.isActive ?? true,
     });
@@ -203,7 +219,9 @@ export async function updateVendorAction(id: string, data: Partial<VendorFormVal
       derivedPan = data.gstin.substring(2, 12).toUpperCase();
     }
 
-    const cleanPhone = data.phone ? data.phone.replace(/\D/g, "") : data.phone;
+    const cleanPhone = data.phone
+      ? normalizeVendorPhone(data.phone).primary || data.phone.replace(/\D/g, "")
+      : data.phone;
 
     const vendor = await updateVendor(id, user.organizationId, {
       ...data,
@@ -217,6 +235,11 @@ export async function updateVendorAction(id: string, data: Partial<VendorFormVal
       city: data.city !== undefined ? (data.city?.trim() || null) : undefined,
       state: data.state !== undefined ? (data.state?.trim() || null) : undefined,
       pincode: data.pincode !== undefined ? (data.pincode?.trim() || null) : undefined,
+      taxPreference: data.taxPreference || undefined,
+      openingBalance:
+        data.openingBalance !== undefined && data.openingBalance !== null
+          ? String(Number(data.openingBalance).toFixed(2))
+          : undefined,
       creditPeriodDays:
         data.creditPeriodDays !== undefined
           ? data.creditPeriodDays && data.creditPeriodDays > 0
@@ -326,7 +349,10 @@ export async function deleteVendorAction(vendorId: string) {
 /**
  * Server action to fetch comprehensive vendor details, analytics, and full purchase history.
  */
-export async function getVendorDetailAction(vendorId: string) {
+export async function getVendorDetailAction(
+  vendorId: string,
+  options?: { scope?: "SHOP" | "ORG"; limit?: number; offset?: number }
+) {
   try {
     const user = await getCurrentUser();
     if (!user || !user.shopId || !user.organizationId) {
@@ -337,7 +363,12 @@ export async function getVendorDetailAction(vendorId: string) {
       return { success: false, message: "Unauthorized to view vendor details." };
     }
 
-    const data = await getVendorDetailWithAnalytics(vendorId, user.organizationId);
+    const data = await getVendorDetailWithAnalytics(vendorId, user.organizationId, {
+      shopId: user.shopId,
+      scope: options?.scope ?? "SHOP",
+      limit: options?.limit ?? 25,
+      offset: options?.offset ?? 0,
+    });
     if (!data) {
       return { success: false, message: "Vendor not found." };
     }

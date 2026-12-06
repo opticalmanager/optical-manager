@@ -5,6 +5,7 @@ import {
   integer,
   decimal,
   text,
+  boolean,
   timestamp,
   index,
 } from "drizzle-orm/pg-core";
@@ -34,6 +35,7 @@ export const purchaseOrderItems = pgTable(
     // Product Identifiers (SS2 fields)
     productName: varchar("product_name", { length: 255 }).notNull(),
     productCode: varchar("product_code", { length: 100 }),
+    brand: varchar("brand", { length: 255 }),
     category: varchar("category", { length: 50 }),
     details: text("details"),
 
@@ -44,6 +46,13 @@ export const purchaseOrderItems = pgTable(
     basePrice: decimal("base_price", { precision: 10, scale: 2 })
       .notNull()
       .default("0.00"),
+    discountPercent: decimal("discount_percent", { precision: 5, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    discountAmount: decimal("discount_amount", { precision: 10, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    isReturned: boolean("is_returned").notNull().default(false),
     hsnCode: varchar("hsn_code", { length: 20 }),
     gstPercent: decimal("gst_percent", { precision: 5, scale: 2 })
       .notNull()

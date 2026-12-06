@@ -101,7 +101,9 @@ export function VendorDirectoryClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "INACTIVE" | "ALL">("ACTIVE");
+  const [branchScope, setBranchScope] = useState<"SHOP" | "ORG">("SHOP");
   const [activeKpiFilter, setActiveKpiFilter] = useState<"ALL" | "FRAMES" | "LENSES">("ALL");
+  const [liveKpis, setLiveKpis] = useState<VendorKPIs>(kpis);
 
   // Modals state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -139,12 +141,14 @@ export function VendorDirectoryClient({
     search?: string;
     category?: string;
     status?: "ACTIVE" | "INACTIVE" | "ALL";
+    scope?: "SHOP" | "ORG";
     kpiFilter?: "ALL" | "FRAMES" | "LENSES";
   }) => {
     const targetPage = overrides?.page ?? 1;
     const search = overrides?.search !== undefined ? overrides.search : searchQuery;
     let category = overrides?.category !== undefined ? overrides.category : categoryFilter;
     const status = overrides?.status !== undefined ? overrides.status : statusFilter;
+    const scope = overrides?.scope !== undefined ? overrides.scope : branchScope;
     const kpi = overrides?.kpiFilter !== undefined ? overrides.kpiFilter : activeKpiFilter;
 
     if (kpi === "FRAMES") {
@@ -160,11 +164,13 @@ export function VendorDirectoryClient({
         search: search.trim() || undefined,
         category: category !== "ALL" ? category : undefined,
         status: status,
+        scope,
       });
 
       if (res.success) {
         setVendorsList(res.vendors);
         setTotalCount(res.totalCount);
+        if (res.kpis) setLiveKpis(res.kpis);
         setCurrentPage(targetPage);
       } else {
         toast.error(res.message);
@@ -188,8 +194,9 @@ export function VendorDirectoryClient({
     setSearchQuery("");
     setCategoryFilter("ALL");
     setStatusFilter("ACTIVE");
+    setBranchScope("SHOP");
     setActiveKpiFilter("ALL");
-    applyFilters({ search: "", category: "ALL", status: "ACTIVE", kpiFilter: "ALL", page: 1 });
+    applyFilters({ search: "", category: "ALL", status: "ACTIVE", scope: "SHOP", kpiFilter: "ALL", page: 1 });
   };
 
   const handleCopyGstin = (e: React.MouseEvent, gstin: string, id: string) => {
@@ -360,10 +367,10 @@ export function VendorDirectoryClient({
             </div>
           </div>
           <div className="text-xl font-bold text-slate-900 mt-0.5 tracking-tight">
-            {kpis.totalVendors.toLocaleString("en-IN")}
+            {liveKpis.totalVendors.toLocaleString("en-IN")}
           </div>
           <p className="text-[10px] font-medium text-slate-400 mt-0.5 truncate">
-            Registered supplier partners
+            {branchScope === "ORG" ? "All org supplier partners" : "Active in current store"}
           </p>
         </div>
 
@@ -378,10 +385,10 @@ export function VendorDirectoryClient({
             </div>
           </div>
           <div className="text-xl font-bold text-slate-900 mt-0.5 tracking-tight font-mono">
-            {formatINR(kpis.totalValuation)}
+            {formatINR(liveKpis.totalValuation)}
           </div>
           <p className="text-[10px] font-semibold text-emerald-600 mt-0.5 truncate">
-            Total inward supply value
+            {branchScope === "ORG" ? "Combined 4-store valuation" : "Current store inward value"}
           </p>
         </div>
 
@@ -402,7 +409,7 @@ export function VendorDirectoryClient({
             </div>
           </div>
           <div className="text-xl font-bold text-slate-900 mt-0.5 tracking-tight">
-            {kpis.framesCount.toLocaleString("en-IN")}
+            {liveKpis.framesCount.toLocaleString("en-IN")}
           </div>
           <p className="text-[10px] font-semibold text-indigo-600 mt-0.5 truncate">
             Eyewear brands &amp; manufacturers
@@ -426,7 +433,7 @@ export function VendorDirectoryClient({
             </div>
           </div>
           <div className="text-xl font-bold text-slate-900 mt-0.5 tracking-tight">
-            {kpis.lensesCount.toLocaleString("en-IN")}
+            {liveKpis.lensesCount.toLocaleString("en-IN")}
           </div>
           <p className="text-[10px] font-semibold text-purple-600 mt-0.5 truncate">
             Rx lens &amp; contact labs
@@ -452,8 +459,41 @@ export function VendorDirectoryClient({
             />
           </div>
 
-          {/* Category Dropdown */}
-          <div className="flex items-center gap-2">
+          {/* Category & Branch Scope */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setBranchScope("SHOP");
+                  applyFilters({ scope: "SHOP", page: 1 });
+                }}
+                className={cn(
+                  "h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer",
+                  branchScope === "SHOP"
+                    ? "bg-white text-[#2563eb] shadow-2xs border border-slate-200/80"
+                    : "text-slate-500 hover:text-slate-700"
+                )}
+              >
+                This Store
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBranchScope("ORG");
+                  applyFilters({ scope: "ORG", page: 1 });
+                }}
+                className={cn(
+                  "h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer",
+                  branchScope === "ORG"
+                    ? "bg-white text-[#2563eb] shadow-2xs border border-slate-200/80"
+                    : "text-slate-500 hover:text-slate-700"
+                )}
+              >
+                All Stores
+              </button>
+            </div>
+
             <select
               value={categoryFilter}
               onChange={(e) => {
@@ -676,7 +716,9 @@ export function VendorDirectoryClient({
                             {formatINR(vendor.totalPurchaseAmount)}
                           </span>
                           <span className="text-[10px] font-semibold text-slate-400 block">
-                            {vendor.totalPurchaseCount} Invoices
+                            {vendor.totalPurchaseCount} Bills
+                            {vendor.challanCount > 0 ? ` (${vendor.challanCount} Ch.)` : ""}
+                            {vendor.totalReturnAmount > 0 ? ` · Ret ${formatINR(vendor.totalReturnAmount)}` : ""}
                           </span>
                         </div>
                       </td>

@@ -9,6 +9,7 @@ import {
   date,
   pgEnum,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { organizations } from "./organizations";
 import { shops } from "./shops";
@@ -37,6 +38,9 @@ export const purchaseOrders = pgTable(
     vendorName: varchar("vendor_name", { length: 255 }),
     purchaseNumber: varchar("purchase_number", { length: 100 }).notNull(),
     purchaseDate: date("purchase_date").notNull(),
+    dueDate: date("due_date"),
+    documentType: varchar("document_type", { length: 30 }).notNull().default("TAX_INVOICE"),
+    financialYear: varchar("financial_year", { length: 20 }),
     status: purchaseStatusEnum("status").notNull().default("DRAFT"),
     taxRule: varchar("tax_rule", { length: 20 }).notNull().default("EXCLUDE"),
     taxType: varchar("tax_type", { length: 50 }).notNull().default("SGST_CGST"),
@@ -46,6 +50,12 @@ export const purchaseOrders = pgTable(
       .notNull()
       .default("0.00"),
     totalBasePrice: decimal("total_base_price", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    discountPercent: decimal("discount_percent", { precision: 5, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    discountAmount: decimal("discount_amount", { precision: 12, scale: 2 })
       .notNull()
       .default("0.00"),
     totalGstAmount: decimal("total_gst_amount", { precision: 12, scale: 2 })
@@ -60,6 +70,16 @@ export const purchaseOrders = pgTable(
     totalNetPurchase: decimal("total_net_purchase", { precision: 12, scale: 2 })
       .notNull()
       .default("0.00"),
+    paidAmount: decimal("paid_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    balanceDue: decimal("balance_due", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    paymentStatus: varchar("payment_status", { length: 20 })
+      .notNull()
+      .default("UNPAID"),
+    legacyExternalKey: varchar("legacy_external_key", { length: 140 }),
 
     notes: text("notes"),
     createdBy: uuid("created_by").references(() => profiles.id, {
@@ -79,5 +99,7 @@ export const purchaseOrders = pgTable(
     statusIdx: index("purchase_orders_status_idx").on(table.shopId, table.status),
     dateIdx: index("purchase_orders_date_idx").on(table.shopId, table.purchaseDate),
     numberOrgIdx: index("purchase_orders_number_idx").on(table.organizationId, table.purchaseNumber),
+    docTypeIdx: index("purchase_orders_doc_type_idx").on(table.shopId, table.documentType),
+    legacyKeyShopIdx: uniqueIndex("purchase_orders_shop_legacy_key_idx").on(table.shopId, table.legacyExternalKey),
   })
 );

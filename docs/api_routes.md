@@ -259,12 +259,12 @@ Optical Manager exposes RESTful API endpoints for data exporting, inventory quic
 - **Return Type**: `{ success: boolean, message: string, vendor?: Vendor }`.
 
 #### Vendor Management Server Actions (`actions/vendor.actions.ts`)
-- **`getVendorsAction(options?: GetVendorsOptions)`**: Paginated and filtered retrieval of vendors with joined purchase order aggregates (`totalPurchaseCount`, `totalPurchaseAmount`, `lastPurchaseDate`).
-- **`createVendorAction(data: VendorFormValues)`**: Validates and registers a new optical supplier with category specialization (`FRAMES`, `LENSES`, `CONTACT_LENSES`, `ACCESSORIES`, `LAB_MACHINERY`, `GENERAL`), optional credit period days (null/0 when cash/immediate), and strict 10-digit Indian phone restriction.
+- **`getVendorsAction(options?: GetVendorsOptions)`**: Branch-scoped (`scope: "SHOP" | "ORG"`) paginated and filtered retrieval of vendors with joined purchase order, challan, return, and closing balance aggregates plus synchronized KPIs.
+- **`createVendorAction(data: VendorFormValues)`**: Validates and registers a new optical supplier with category specialization (`FRAMES`, `LENSES`, `CONTACT_LENSES`, `ACCESSORIES`, `LAB_MACHINERY`, `GENERAL`), tax preference (`CGST_SGST` vs `IGST`), optional credit period days / opening balance, and Indian 10-digit mobile or STD landline normalization.
 - **`updateVendorAction(id: string, data: Partial<VendorFormValues>)`**: Updates supplier profile, tax details, location, and credit terms. Revalidates both `/shop/purchases/vendors` and `/shop/purchases/vendors/[id]`.
 - **`toggleVendorStatusAction(id: string, isActive: boolean)`**: Activates or archives a vendor without breaking historical purchase order relationships.
 - **`deleteVendorAction(vendorId: string)`**: Safe deletion safeguard. If the vendor has associated purchase bills, deletion is blocked to prevent breaking stock ledger records, prompting the user to Archive instead. If 0 orders, deletes the vendor permanently.
-- **`getVendorDetailAction(vendorId: string)`**: Returns complete supplier profile, real analytics (`totalSpend`, `orderCount`, `avgOrderValue`, `lastOrderDate`, `draftCount`, `completedCount`), and complete purchase order history for the dedicated profile page (`/shop/purchases/vendors/[id]`).
+- **`getVendorDetailAction(vendorId: string, options?: { scope?: "SHOP" | "ORG"; limit?: number; offset?: number })`**: Returns complete supplier profile, branch-scoped or org-wide analytics, paginated purchase bills/challans (`25/page`), supplier payment ledger entries (`vendor_payments`), and purchase returns (`purchase_returns`).
 
 #### `createPurchaseProductAction(data)` (`actions/purchase.actions.ts`)
 - **Description**: Ingests a new catalog product directly from the purchase inline modal (SS3 design) with category tabs, pre-calculated GST splits, and attributes. Creates an inventory record with initial stock 0 (stock is credited upon purchase completion).

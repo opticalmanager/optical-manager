@@ -56,6 +56,8 @@ export { customerCreditLedger } from "./customer-credit-ledger";
 export { vendors, vendorCategories, type VendorCategory } from "./vendors";
 export { purchaseOrders, purchaseStatusEnum } from "./purchase-orders";
 export { purchaseOrderItems } from "./purchase-order-items";
+export { vendorPayments } from "./vendor-payments";
+export { purchaseReturns, purchaseReturnItems } from "./purchase-returns";
 export { whatsappDispatchQueue } from "./whatsapp-dispatch-queue";
 export {
   organizationAddons,

@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { shops } from "./shops";
 import { organizations } from "./organizations";
+import { vendors } from "./vendors";
 
 export const inventoryCategoryEnum = pgEnum("inventory_category", [
   "FRAME",
@@ -52,6 +53,7 @@ export const inventory = pgTable("inventory", {
   cgstPercent: decimal("cgst_percent", { precision: 5, scale: 2 }).notNull().default("0.00"),
   sgstPercent: decimal("sgst_percent", { precision: 5, scale: 2 }).notNull().default("0.00"),
   igstPercent: decimal("igst_percent", { precision: 5, scale: 2 }).notNull().default("0.00"),
+  vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
   vendorName: varchar("vendor_name", { length: 255 }),
   rackLocation: varchar("rack_location", { length: 100 }),
   requiresExpiryTracking: boolean("requires_expiry_tracking").notNull().default(false),
@@ -78,4 +80,5 @@ export const inventory = pgTable("inventory", {
   productCodeIdx: index("inventory_product_code_idx").on(table.productCode),
   shopActiveIdx: index("inventory_shop_active_idx").on(table.shopId, table.isActive),
   orgActiveIdx: index("inventory_org_active_idx").on(table.organizationId, table.isActive),
+  vendorIdIdx: index("inventory_vendor_id_idx").on(table.vendorId),
 }));

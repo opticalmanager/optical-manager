@@ -457,20 +457,20 @@ Stores default optical product categories and custom merchant-defined categories
 
 ---
 
-### 10. Purchases, Inward Supply & Vendors (`db/schema/vendors.ts`, `db/schema/purchase-orders.ts`, `db/schema/purchase-order-items.ts`)
+### 10. Purchases, Inward Supply, Ledger, Returns & Vendors (`db/schema/vendors.ts`, `db/schema/purchase-orders.ts`, `db/schema/purchase-order-items.ts`, `db/schema/vendor-payments.ts`, `db/schema/purchase-returns.ts`)
 
 #### `vendors`
-Stores supplier and vendor business profiles, contact persons, tax identification (GSTIN, PAN), and physical location addresses.
+Stores canonical supplier and vendor business profiles, aliases, branch external IDs, tax preferences, ledger balances, contact persons, GSTIN/PAN, and location addresses.
 
 | Column Name | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `uuid` | PK, defaultRandom() | Vendor unique identifier |
-| `shopId` | `uuid` | FK -> `shops.id` (CASCADE), INDEXED | Shop location reference |
+| `shopId` | `uuid` | FK -> `shops.id` (CASCADE), INDEXED | Primary branch location reference |
 | `organizationId` | `uuid` | FK -> `organizations.id` (CASCADE), INDEXED | Multi-tenant organization reference |
 | `name` | `varchar(255)` | NOT NULL | Vendor company / supplier name |
 | `category` | `varchar(50)` | NOT NULL, DEFAULT 'GENERAL', INDEXED | Optical specialization (`FRAMES`, `LENSES`, `CONTACT_LENSES`, `ACCESSORIES`, `LAB_MACHINERY`, `GENERAL`) |
 | `contactPerson` | `varchar(255)` | NULLABLE | Primary representative or account manager |
-| `phone` | `varchar(20)` | NULLABLE | 10-digit primary phone contact |
+| `phone` | `varchar(20)` | NULLABLE | Primary 10-digit mobile or Indian STD landline contact |
 | `email` | `varchar(255)` | NULLABLE | Official supplier email address |
 | `gstin` | `varchar(20)` | NULLABLE, INDEXED | 15-character GST Identification Number |
 | `panNumber` | `varchar(20)` | NULLABLE | Permanent Account Number (PAN) |
@@ -478,19 +478,19 @@ Stores supplier and vendor business profiles, contact persons, tax identificatio
 | `city` | `varchar(100)` | NULLABLE | City / Municipality |
 | `state` | `varchar(100)` | NULLABLE | State / Province |
 | `pincode` | `varchar(10)` | NULLABLE | 6-digit postal PIN code |
-| `creditPeriodDays` | `integer` | NULLABLE | Supplier payment credit period in days (e.g. 15, 30, 45, 60 days). NULL or 0 indicates Cash / Immediate payment |
+| `creditPeriodDays` | `integer` | NULLABLE | Supplier payment credit period in days (NULL or 0 = Cash/Immediate) |
+| `taxPreference` | `varchar(20)` | NOT NULL, DEFAULT 'CGST_SGST' | Default supplier tax regime (`CGST_SGST` or `IGST`) |
+| `openingBalance` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Opening supplier ledger payable balance |
+| `currentBalance` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Live closing ledger payable balance across branches |
+| `aliases` | `jsonb` | NOT NULL, DEFAULT `[]` | Normalized alternate supplier names mapped during ingestion/search |
+| `legacyExternalIds` | `jsonb` | NOT NULL, DEFAULT `{}` | Per-branch Drishti `V_ID` map (`{"gaur city": "21", "sector 104": "4"}`) |
 | `isActive` | `boolean` | NOT NULL, DEFAULT true | Active status indicator |
 | `notes` | `text` | NULLABLE | Internal merchant notes |
 | `createdAt` | `timestamp` | NOT NULL, defaultNow() | Creation timestamp |
 | `updatedAt` | `timestamp` | NOT NULL, defaultNow() | Last update timestamp |
 
-**Indexes & Constraints**:
-- `uniqueIndex("vendors_org_name_idx").on(table.organizationId, table.name)`: Prevents duplicate vendor names per organization.
-- `index("vendors_org_gstin_idx").on(table.organizationId, table.gstin)`: Fast lookups by GSTIN.
-- `index("vendors_org_category_idx").on(table.organizationId, table.category)`: Fast supplier filtering by category.
-
 #### `purchase_orders`
-Stores purchase order bills, supplier inward invoices, and calculated financial summaries.
+Stores supplier tax invoices and delivery challans with payment state, financial year, discounts, and idempotent legacy keys.
 
 | Column Name | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
@@ -499,54 +499,36 @@ Stores purchase order bills, supplier inward invoices, and calculated financial 
 | `organizationId` | `uuid` | FK -> `organizations.id` (CASCADE), INDEXED | Multi-tenant organization ID |
 | `vendorId` | `uuid` | FK -> `vendors.id` (SET NULL), INDEXED | Linked supplier directory record |
 | `vendorName` | `varchar(255)` | NULLABLE | Denormalized supplier name snapshot |
-| `purchaseNumber` | `varchar(100)` | NOT NULL, INDEXED | Supplier bill / invoice number |
+| `purchaseNumber` | `varchar(100)` | NOT NULL, INDEXED | Supplier bill or challan number |
 | `purchaseDate` | `date` | NOT NULL, INDEXED | Inward bill transaction date |
+| `dueDate` | `date` | NULLABLE | Credit payment due date |
+| `documentType` | `varchar(30)` | NOT NULL, DEFAULT 'TAX_INVOICE', INDEXED | `TAX_INVOICE`, `DELIVERY_CHALLAN`, or `PAYMENT_VOUCHER` |
+| `financialYear` | `varchar(20)` | NULLABLE | Indian financial year string (e.g. `2025-2026`) |
 | `status` | `purchase_status` | NOT NULL, DEFAULT 'DRAFT' | `DRAFT`, `COMPLETED`, `CANCELLED` |
 | `taxRule` | `varchar(20)` | NOT NULL, DEFAULT 'EXCLUDE' | `EXCLUDE` or `INCLUDE` |
 | `taxType` | `varchar(50)` | NOT NULL, DEFAULT 'SGST_CGST' | `SGST_CGST` (Intra-state) or `IGST` (Inter-state) |
 | `totalQuantity` | `integer` | NOT NULL, DEFAULT 0 | Sum of all inward item quantities |
-| `totalUnitAmount`| `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Sum of item unit purchase prices |
-| `totalBasePrice` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Sum of line base amounts (`qty * unitPrice`) |
-| `totalGstAmount` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Sum of all CGST + SGST or IGST taxes |
+| `totalUnitAmount`| `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Sum of `quantity * unitPrice` |
+| `totalBasePrice` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Sum of line base amounts (`quantity * basePrice`) |
+| `discountPercent` | `decimal(5,2)` | NOT NULL, DEFAULT 0.00 | Overall bill discount percentage |
+| `discountAmount` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Overall bill discount amount |
+| `totalGstAmount` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Sum of active regime GST (`IGST` or `CGST+SGST`) |
 | `totalPurchase` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Grand purchase amount before round off |
-| `roundOff` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | User-entered rounding adjustment (+/-) |
+| `roundOff` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | Rounding adjustment (+/-) |
 | `totalNetPurchase`| `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Final net invoice payable amount |
-| `notes` | `text` | NULLABLE | Supplier / inward order remarks |
-| `createdBy` | `uuid` | FK -> `profiles.id` (SET NULL) | Staff member who entered the bill |
-| `createdAt` | `timestamp` | NOT NULL, defaultNow() | Record creation timestamp |
-| `updatedAt` | `timestamp` | NOT NULL, defaultNow() | Last update timestamp |
+| `paidAmount` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Amount paid toward this bill |
+| `balanceDue` | `decimal(12,2)` | NOT NULL, DEFAULT 0.00 | Unpaid bill balance |
+| `paymentStatus` | `varchar(20)` | NOT NULL, DEFAULT 'UNPAID' | `PAID`, `PARTIAL`, `UNPAID` |
+| `legacyExternalKey` | `varchar(140)` | NULLABLE, UNIQUE(`shop_id`, `legacy_external_key`) | Idempotent import deduplication key |
 
 #### `purchase_order_items`
-Stores the individual line items received in a purchase invoice matching the SS2 table specification.
+Line items per purchase order/challan including `brand`, `discountPercent`, `discountAmount`, `isReturned`, `hsnCode`, and GST splits, plus nullable `inventoryId` cross-reference.
 
-| Column Name | Type | Constraints | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `uuid` | PK, defaultRandom() | Line item unique identifier |
-| `purchaseOrderId`| `uuid` | FK -> `purchase_orders.id` (CASCADE), INDEXED | Header bill reference |
-| `inventoryId` | `uuid` | FK -> `inventory.id` (SET NULL), INDEXED | Linked inventory product |
-| `shopId` | `uuid` | FK -> `shops.id` (CASCADE), INDEXED | Outlet store location |
-| `organizationId` | `uuid` | FK -> `organizations.id` (CASCADE) | Multi-tenant organization reference |
-| `serialNumber` | `integer` | NOT NULL | Sequential row number (1, 2, 3...) |
-| `productName` | `varchar(255)` | NOT NULL | Item name (Products column) |
-| `productCode` | `varchar(100)` | NULLABLE | Barcode / SKU code |
-| `category` | `varchar(50)` | NULLABLE | Product category code |
-| `details` | `text` | NULLABLE | Specifications / attributes summary |
-| `unitPrice` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | Unit acquisition cost before tax |
-| `basePrice` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | `quantity * unitPrice` |
-| `hsnCode` | `varchar(20)` | NULLABLE | Harmonized System Code |
-| `gstPercent` | `decimal(5,2)` | NOT NULL, DEFAULT 0.00 | Overall GST percentage |
-| `cgstPercent` | `decimal(5,2)` | NOT NULL, DEFAULT 0.00 | Central GST rate (half of GST) |
-| `cgstAmount` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | Computed CGST value in INR |
-| `sgstPercent` | `decimal(5,2)` | NOT NULL, DEFAULT 0.00 | State GST rate (half of GST) |
-| `sgstAmount` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | Computed SGST value in INR |
-| `igstPercent` | `decimal(5,2)` | NOT NULL, DEFAULT 0.00 | Integrated GST rate |
-| `igstAmount` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | Computed IGST value in INR |
-| `purchasePrice` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | Unit price with GST included |
-| `quantity` | `integer` | NOT NULL, DEFAULT 0 | Inward unit count |
-| `totalPurchasePrice`| `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | `purchasePrice * quantity` |
-| `retailPrice` | `decimal(10,2)` | NOT NULL, DEFAULT 0.00 | Customer selling price (MRP) |
-| `createdAt` | `timestamp` | NOT NULL, defaultNow() | Creation timestamp |
-| `updatedAt` | `timestamp` | NOT NULL, defaultNow() | Update timestamp |
+#### `vendor_payments` (`db/schema/vendor-payments.ts`)
+Stores branch-scoped supplier payment and ledger debit/credit history (`voucherNumber`, `paymentDate`, `paymentMode`, `transactionType`, `openingBalance`, `debitAmount`, `creditAmount`, `closingBalance`, `legacyExternalKey`).
+
+#### `purchase_returns` & `purchase_return_items` (`db/schema/purchase-returns.ts`)
+Stores supplier debit notes / purchase returns (`returnNumber`, `returnDate`, `financialYear`, `grossAmount`, `discountAmount`, `gstAmount`, `netAmount`, `legacyExternalKey`) and itemized return line items linked to `inventoryId` when matched.
 
 
 

@@ -6,6 +6,8 @@ import {
   timestamp,
   boolean,
   integer,
+  decimal,
+  jsonb,
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -45,6 +47,11 @@ export const vendors = pgTable(
     state: varchar("state", { length: 100 }),
     pincode: varchar("pincode", { length: 10 }),
     creditPeriodDays: integer("credit_period_days"),
+    taxPreference: varchar("tax_preference", { length: 20 }).notNull().default("CGST_SGST"),
+    openingBalance: decimal("opening_balance", { precision: 12, scale: 2 }).notNull().default("0.00"),
+    currentBalance: decimal("current_balance", { precision: 12, scale: 2 }).notNull().default("0.00"),
+    aliases: jsonb("aliases").$type<string[]>().notNull().default([]),
+    legacyExternalIds: jsonb("legacy_external_ids").$type<Record<string, string>>().notNull().default({}),
     isActive: boolean("is_active").notNull().default(true),
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true })

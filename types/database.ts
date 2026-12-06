@@ -28,6 +28,9 @@ import type {
   VendorCategory,
   purchaseOrders,
   purchaseOrderItems,
+  vendorPayments,
+  purchaseReturns,
+  purchaseReturnItems,
   SocialReviewLinksSettings,
   DocumentTemplatesSettings,
 } from "@/db/schema";
@@ -54,6 +57,9 @@ export type CustomerCreditLedger = InferSelectModel<typeof customerCreditLedger>
 export type Vendor = InferSelectModel<typeof vendors>;
 export type PurchaseOrder = InferSelectModel<typeof purchaseOrders>;
 export type PurchaseOrderItem = InferSelectModel<typeof purchaseOrderItems>;
+export type VendorPayment = InferSelectModel<typeof vendorPayments>;
+export type PurchaseReturn = InferSelectModel<typeof purchaseReturns>;
+export type PurchaseReturnItem = InferSelectModel<typeof purchaseReturnItems>;
 
 // --- Insert Types (writing to DB) ---
 export type NewOrganization = InferInsertModel<typeof organizations>;
@@ -75,6 +81,9 @@ export type NewCustomerCreditLedger = InferInsertModel<typeof customerCreditLedg
 export type NewVendor = InferInsertModel<typeof vendors>;
 export type NewPurchaseOrder = InferInsertModel<typeof purchaseOrders>;
 export type NewPurchaseOrderItem = InferInsertModel<typeof purchaseOrderItems>;
+export type NewVendorPayment = InferInsertModel<typeof vendorPayments>;
+export type NewPurchaseReturn = InferInsertModel<typeof purchaseReturns>;
+export type NewPurchaseReturnItem = InferInsertModel<typeof purchaseReturnItems>;
 
 export { vendorCategories };
 export type { VendorCategory };

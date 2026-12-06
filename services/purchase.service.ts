@@ -19,16 +19,21 @@ import type {
 import { recordStockMovement } from "./inventory.service";
 import { generateSKU } from "@/lib/utils";
 import { getNextSkuSequenceBatch, ensureUniqueShopSku } from "./sku.service";
+import { calculatePurchaseOrderTotals } from "@/lib/vendor-purchase-helpers";
+import { purchaseReturns } from "@/db/schema/purchase-returns";
 
 export interface CreatePurchaseItemInput {
   inventoryId?: string | null;
   serialNumber: number;
   productName: string;
   productCode?: string | null;
+  brand?: string | null;
   category?: string | null;
   details?: string | null;
   unitPrice: number;
   basePrice: number;
+  discountPercent?: number;
+  discountAmount?: number;
   hsnCode?: string | null;
   gstPercent: number;
   cgstPercent: number;
@@ -50,9 +55,14 @@ export interface CreatePurchaseOrderInput {
   vendorName: string;
   purchaseNumber: string;
   purchaseDate: string; // YYYY-MM-DD
+  dueDate?: string | null;
+  documentType?: string; // "TAX_INVOICE" | "DELIVERY_CHALLAN" | "PAYMENT_VOUCHER"
+  financialYear?: string | null;
   status: "DRAFT" | "COMPLETED" | "CANCELLED";
   taxRule: string;
   taxType: string;
+  discountPercent?: number;
+  discountAmount?: number;
   roundOff: number;
   notes?: string | null;
   createdBy?: string | null;
@@ -74,31 +84,33 @@ export async function createPurchaseOrder(
   input: CreatePurchaseOrderInput
 ): Promise<{ order: PurchaseOrder; items: PurchaseOrderItem[] }> {
   return await db.transaction(async (tx) => {
-    // 1. Calculate summary totals with defensive sanitization
-    let totalQuantity = 0;
-    let totalUnitAmount = 0;
-    let totalBasePrice = 0;
-    let totalGstAmount = 0;
-    let totalPurchase = 0;
-
-    for (const item of input.items) {
-      const q = Math.max(1, Math.round(safeNum(item.quantity, 1)));
-      const up = Math.max(0, safeNum(item.unitPrice, 0));
-      const bp = Math.max(0, safeNum(item.basePrice, up));
-      const cg = Math.max(0, safeNum(item.cgstAmount, 0));
-      const sg = Math.max(0, safeNum(item.sgstAmount, 0));
-      const ig = Math.max(0, safeNum(item.igstAmount, 0));
-      const tp = Math.max(0, safeNum(item.totalPurchasePrice, up * q));
-
-      totalQuantity += q;
-      totalUnitAmount += up;
-      totalBasePrice += bp;
-      totalGstAmount += cg + sg + ig;
-      totalPurchase += tp;
-    }
-
+    // 1. Calculate summary totals accurately (multiplying unit amounts by qty and summing active GST regime)
+    const billDiscountAmount = Math.max(0, safeNum(input.discountAmount, 0));
     const roundOff = safeNum(input.roundOff, 0);
-    const totalNetPurchase = Number((totalPurchase + roundOff).toFixed(2));
+    const {
+      totalQuantity,
+      totalUnitAmount,
+      totalBasePrice,
+      totalGstAmount,
+      totalPurchase,
+      totalNetPurchase,
+    } = calculatePurchaseOrderTotals(
+      input.items.map((item) => ({
+        quantity: Math.max(1, Math.round(safeNum(item.quantity, 1))),
+        unitPrice: Math.max(0, safeNum(item.unitPrice, 0)),
+        basePrice: Math.max(0, safeNum(item.basePrice, safeNum(item.unitPrice, 0))),
+        cgstAmount: Math.max(0, safeNum(item.cgstAmount, 0)),
+        sgstAmount: Math.max(0, safeNum(item.sgstAmount, 0)),
+        igstAmount: Math.max(0, safeNum(item.igstAmount, 0)),
+        totalPurchasePrice: Math.max(
+          0,
+          safeNum(item.totalPurchasePrice, safeNum(item.unitPrice, 0) * Math.max(1, Math.round(safeNum(item.quantity, 1))))
+        ),
+      })),
+      input.taxType || "SGST_CGST",
+      roundOff,
+      billDiscountAmount
+    );
 
     // 2. Insert purchase_orders header
     const [order] = await tx
@@ -110,16 +122,23 @@ export async function createPurchaseOrder(
         vendorName: input.vendorName,
         purchaseNumber: input.purchaseNumber,
         purchaseDate: input.purchaseDate as any,
+        dueDate: (input.dueDate || null) as any,
+        documentType: input.documentType || "TAX_INVOICE",
+        financialYear: input.financialYear || null,
         status: input.status,
         taxRule: input.taxRule || "EXCLUDE",
         taxType: input.taxType || "SGST_CGST",
         totalQuantity,
         totalUnitAmount: String(totalUnitAmount.toFixed(2)),
         totalBasePrice: String(totalBasePrice.toFixed(2)),
+        discountPercent: String(safeNum(input.discountPercent, 0).toFixed(2)),
+        discountAmount: String(billDiscountAmount.toFixed(2)),
         totalGstAmount: String(totalGstAmount.toFixed(2)),
         totalPurchase: String(totalPurchase.toFixed(2)),
         roundOff: String(roundOff.toFixed(2)),
         totalNetPurchase: String(totalNetPurchase.toFixed(2)),
+        balanceDue: String(totalNetPurchase.toFixed(2)),
+        paymentStatus: totalNetPurchase > 0 ? "UNPAID" : "PAID",
         notes: input.notes || null,
         createdBy: input.createdBy || null,
       })
@@ -162,6 +181,7 @@ export async function createPurchaseOrder(
                   : inventory.price,
               purchaseInvoiceNo: input.purchaseNumber,
               inwardDate: input.purchaseDate as any,
+              vendorId: input.vendorId || inventory.vendorId,
               vendorName: input.vendorName || inventory.vendorName,
               updatedAt: new Date(),
             })
@@ -232,6 +252,7 @@ export async function createPurchaseOrder(
                     : existingItem.price,
                 purchaseInvoiceNo: input.purchaseNumber,
                 inwardDate: input.purchaseDate as any,
+                vendorId: input.vendorId || existingItem.vendorId,
                 vendorName: input.vendorName || existingItem.vendorName,
                 updatedAt: new Date(),
               })
@@ -284,6 +305,8 @@ export async function createPurchaseOrder(
                 cgstPercent: String(safeNum(itemInput.cgstPercent, 0).toFixed(2)),
                 sgstPercent: String(safeNum(itemInput.sgstPercent, 0).toFixed(2)),
                 igstPercent: String(safeNum(itemInput.igstPercent, 0).toFixed(2)),
+                brand: itemInput.brand || null,
+                vendorId: input.vendorId || null,
                 vendorName: input.vendorName || null,
                 purchaseInvoiceNo: input.purchaseNumber,
                 inwardDate: input.purchaseDate as any,
@@ -331,10 +354,13 @@ export async function createPurchaseOrder(
           serialNumber: itemInput.serialNumber || i + 1,
           productName: rowName,
           productCode: canonicalCode,
+          brand: itemInput.brand || null,
           category: itemInput.category || null,
           details: itemInput.details || null,
           unitPrice: String(rowUp.toFixed(2)),
           basePrice: String(rowBp.toFixed(2)),
+          discountPercent: String(safeNum(itemInput.discountPercent, 0).toFixed(2)),
+          discountAmount: String(safeNum(itemInput.discountAmount, 0).toFixed(2)),
           hsnCode: itemInput.hsnCode || null,
           gstPercent: String(safeNum(itemInput.gstPercent, 0).toFixed(2)),
           cgstPercent: String(safeNum(itemInput.cgstPercent, 0).toFixed(2)),
@@ -402,6 +428,7 @@ export async function getPurchaseOrderById(
 
 export interface GetPurchaseOrdersOptions {
   status?: "DRAFT" | "COMPLETED" | "CANCELLED";
+  documentType?: "TAX_INVOICE" | "DELIVERY_CHALLAN" | "PAYMENT_VOUCHER";
   vendorId?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -430,6 +457,10 @@ export async function getPurchaseOrders(
 
   if (options?.status) {
     conditions.push(eq(purchaseOrders.status, options.status));
+  }
+
+  if (options?.documentType) {
+    conditions.push(eq(purchaseOrders.documentType, options.documentType));
   }
 
   if (options?.vendorId && options.vendorId !== "ALL") {
@@ -497,40 +528,52 @@ export async function getPurchaseLedgerKPIs(shopId: string): Promise<{
   totalAmount: number;
   thisMonthPurchases: number;
   topVendorName: string | null;
+  challanCount: number;
+  returnsTotal: number;
 }> {
   const now = new Date();
   const firstDayOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 
-  const [stats] = await db
-    .select({
-      totalPurchases: sql<number>`count(*)::int`,
-      totalAmount: sql<number>`coalesce(sum(${purchaseOrders.totalNetPurchase}::numeric), 0)::float`,
-      thisMonthPurchases: sql<number>`count(*) filter (where ${purchaseOrders.purchaseDate} >= ${firstDayOfMonth}::date)::int`,
-    })
-    .from(purchaseOrders)
-    .where(eq(purchaseOrders.shopId, shopId));
-
-  const [topVendor] = await db
-    .select({
-      vendorName: purchaseOrders.vendorName,
-      count: sql<number>`count(*)::int`,
-    })
-    .from(purchaseOrders)
-    .where(
-      and(
-        eq(purchaseOrders.shopId, shopId),
-        sql`${purchaseOrders.vendorName} is not null and ${purchaseOrders.vendorName} != ''`
+  const [[stats], [topVendor], [retStats]] = await Promise.all([
+    db
+      .select({
+        totalPurchases: sql<number>`count(*)::int`,
+        totalAmount: sql<number>`coalesce(sum(${purchaseOrders.totalNetPurchase}::numeric), 0)::float`,
+        thisMonthPurchases: sql<number>`count(*) filter (where ${purchaseOrders.purchaseDate} >= ${firstDayOfMonth}::date)::int`,
+        challanCount: sql<number>`count(*) filter (where ${purchaseOrders.documentType} = 'DELIVERY_CHALLAN')::int`,
+      })
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.shopId, shopId)),
+    db
+      .select({
+        vendorName: purchaseOrders.vendorName,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(purchaseOrders)
+      .where(
+        and(
+          eq(purchaseOrders.shopId, shopId),
+          sql`${purchaseOrders.vendorName} is not null and ${purchaseOrders.vendorName} != ''`
+        )
       )
-    )
-    .groupBy(purchaseOrders.vendorName)
-    .orderBy(desc(sql`count(*)`))
-    .limit(1);
+      .groupBy(purchaseOrders.vendorName)
+      .orderBy(desc(sql`count(*)`))
+      .limit(1),
+    db
+      .select({
+        returnsTotal: sql<number>`coalesce(sum(${purchaseReturns.netAmount}::numeric), 0)::float`,
+      })
+      .from(purchaseReturns)
+      .where(eq(purchaseReturns.shopId, shopId)),
+  ]);
 
   return {
     totalPurchases: stats?.totalPurchases ?? 0,
     totalAmount: stats?.totalAmount ?? 0,
     thisMonthPurchases: stats?.thisMonthPurchases ?? 0,
     topVendorName: topVendor?.vendorName ?? null,
+    challanCount: stats?.challanCount ?? 0,
+    returnsTotal: retStats?.returnsTotal ?? 0,
   };
 }
 
@@ -609,23 +652,30 @@ export async function updatePurchaseOrder(
       }
     }
 
-    // 3. Recalculate summary totals
-    let totalQuantity = 0;
-    let totalUnitAmount = 0;
-    let totalBasePrice = 0;
-    let totalGstAmount = 0;
-    let totalPurchase = 0;
-
-    for (const item of input.items) {
-      totalQuantity += item.quantity;
-      totalUnitAmount += item.unitPrice;
-      totalBasePrice += item.basePrice;
-      totalGstAmount += item.cgstAmount + item.sgstAmount + item.igstAmount;
-      totalPurchase += item.totalPurchasePrice;
-    }
-
-    const roundOff = input.roundOff || 0;
-    const totalNetPurchase = Number((totalPurchase + roundOff).toFixed(2));
+    // 3. Recalculate summary totals cleanly
+    const roundOff = safeNum(input.roundOff, 0);
+    const billDiscountAmount = Math.max(0, safeNum(input.discountAmount, 0));
+    const {
+      totalQuantity,
+      totalUnitAmount,
+      totalBasePrice,
+      totalGstAmount,
+      totalPurchase,
+      totalNetPurchase,
+    } = calculatePurchaseOrderTotals(
+      input.items.map((item) => ({
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        basePrice: item.basePrice,
+        cgstAmount: item.cgstAmount,
+        sgstAmount: item.sgstAmount,
+        igstAmount: item.igstAmount,
+        totalPurchasePrice: item.totalPurchasePrice,
+      })),
+      input.taxType || "SGST_CGST",
+      roundOff,
+      billDiscountAmount
+    );
 
     // 4. Update purchaseOrders header
     const [updatedOrder] = await tx
@@ -635,12 +685,14 @@ export async function updatePurchaseOrder(
         vendorName: input.vendorName,
         purchaseNumber: input.purchaseNumber,
         purchaseDate: input.purchaseDate as any,
+        documentType: input.documentType || existingOrder.documentType || "TAX_INVOICE",
         status: input.status,
         taxRule: input.taxRule || "EXCLUDE",
         taxType: input.taxType || "SGST_CGST",
         totalQuantity,
         totalUnitAmount: String(totalUnitAmount.toFixed(2)),
         totalBasePrice: String(totalBasePrice.toFixed(2)),
+        discountAmount: String(billDiscountAmount.toFixed(2)),
         totalGstAmount: String(totalGstAmount.toFixed(2)),
         totalPurchase: String(totalPurchase.toFixed(2)),
         roundOff: String(roundOff.toFixed(2)),
@@ -675,6 +727,7 @@ export async function updatePurchaseOrder(
                   : inventory.price,
               purchaseInvoiceNo: input.purchaseNumber,
               inwardDate: input.purchaseDate as any,
+              vendorId: input.vendorId || inventory.vendorId,
               vendorName: input.vendorName || inventory.vendorName,
               updatedAt: new Date(),
             })
@@ -737,6 +790,7 @@ export async function updatePurchaseOrder(
                     : existingItem.price,
                 purchaseInvoiceNo: input.purchaseNumber,
                 inwardDate: input.purchaseDate as any,
+                vendorId: input.vendorId || existingItem.vendorId,
                 vendorName: input.vendorName || existingItem.vendorName,
                 updatedAt: new Date(),
               })
@@ -819,10 +873,13 @@ export async function updatePurchaseOrder(
           serialNumber: itemInput.serialNumber,
           productName: itemInput.productName,
           productCode: itemInput.productCode || null,
+          brand: itemInput.brand || null,
           category: itemInput.category || null,
           details: itemInput.details || null,
           unitPrice: String(itemInput.unitPrice.toFixed(2)),
           basePrice: String(itemInput.basePrice.toFixed(2)),
+          discountPercent: String(safeNum(itemInput.discountPercent, 0).toFixed(2)),
+          discountAmount: String(safeNum(itemInput.discountAmount, 0).toFixed(2)),
           hsnCode: itemInput.hsnCode || null,
           gstPercent: String(itemInput.gstPercent.toFixed(2)),
           cgstPercent: String(itemInput.cgstPercent.toFixed(2)),

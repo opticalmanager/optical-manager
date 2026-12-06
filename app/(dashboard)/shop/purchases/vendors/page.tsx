@@ -26,8 +26,8 @@ export default async function VendorsPage() {
   }
 
   const [{ vendors, totalCount }, kpis] = await Promise.all([
-    getVendorsWithStats(user.shopId, user.organizationId, { limit: 25, offset: 0 }),
-    getVendorKPIs(user.organizationId),
+    getVendorsWithStats(user.shopId, user.organizationId, { limit: 25, offset: 0, scope: "SHOP" }),
+    getVendorKPIs(user.organizationId, user.shopId, "SHOP"),
   ]);
 
   return (
