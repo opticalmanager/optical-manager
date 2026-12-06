@@ -192,6 +192,9 @@ export interface DesktopAssistantStatusResult {
   lastActiveAt?: string | null;
   pendingCount: number;
   metadata?: any;
+  printerReady?: boolean;
+  defaultPrinterName?: string | null;
+  printerEngineMode?: string | null;
 }
 
 /**
@@ -218,13 +221,14 @@ export async function checkDesktopAssistantStatusAction(shopId?: string): Promis
       .where(
         and(
           eq(whatsappDispatchQueue.shopId, shopId),
+          eq(whatsappDispatchQueue.status, "HEARTBEAT"),
           gt(whatsappDispatchQueue.updatedAt, fortyFiveSecondsAgo)
         )
       )
       .orderBy(desc(whatsappDispatchQueue.updatedAt))
       .limit(1);
 
-    // 2. Check pending queue count (excluding HEARTBEAT and COMMAND rows)
+    // 2. Check pending queue count (excluding HEARTBEAT, COMMAND, and PRINT_PENDING rows)
     const pendingRows = await db
       .select({ id: whatsappDispatchQueue.id })
       .from(whatsappDispatchQueue)
@@ -241,6 +245,9 @@ export async function checkDesktopAssistantStatusAction(shopId?: string): Promis
     const metadata: any = recentActivity[0]?.metadata || null;
     const isWaConnected = Boolean(isOnline && metadata?.isWaConnected);
     const connectedPhone = isWaConnected && metadata?.connectedPhone ? String(metadata.connectedPhone) : null;
+    const printerReady = Boolean(isOnline && metadata?.printerReady);
+    const defaultPrinterName = isOnline && metadata?.defaultPrinterName ? String(metadata.defaultPrinterName) : null;
+    const printerEngineMode = isOnline && metadata?.printerEngineMode ? String(metadata.printerEngineMode) : null;
 
     let status: "CONNECTED_READY" | "APP_ONLINE_WA_DISCONNECTED" | "OFFLINE" = "OFFLINE";
     if (isOnline) {
@@ -255,10 +262,118 @@ export async function checkDesktopAssistantStatusAction(shopId?: string): Promis
       lastActiveAt,
       pendingCount: pendingRows.length,
       metadata,
+      printerReady,
+      defaultPrinterName,
+      printerEngineMode,
     };
   } catch (error: any) {
     console.warn("checkDesktopAssistantStatusAction Warning:", error.message);
     return { isOnline: false, isWaConnected: false, status: "OFFLINE", pendingCount: 0 };
+  }
+}
+
+export interface DesktopPrintRelayPayload {
+  shopId?: string;
+  printerName?: string;
+  mode: "AUTO" | "RAW" | "RAW_TSPL" | "RAW_ZPL" | "SILENT_HTML";
+  rawData?: string;
+  tsplData?: string;
+  zplData?: string;
+  html?: string;
+  paperSize: "continuous" | "a4" | "a5";
+  pageSizeMm?: { width: number; height: number };
+  copies?: number;
+  preset?: string;
+  labelCount?: number;
+  landscape?: boolean;
+}
+
+/**
+ * Enqueues a remote barcode print job in whatsapp_dispatch_queue using isolated status PRINT_PENDING
+ * so cross-device printing can trigger on a paired store counter PC without disturbing WhatsApp dispatch.
+ */
+export async function dispatchDesktopPrintJobAction(
+  payload: DesktopPrintRelayPayload
+): Promise<{ success: boolean; jobId?: string; error?: string }> {
+  try {
+    const user = await getCurrentUser();
+    if (!user || !user.organizationId) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    let targetShopId = payload.shopId || user.shopId;
+    if (targetShopId) {
+      const [verifiedShop] = await db
+        .select({ id: shops.id })
+        .from(shops)
+        .where(and(eq(shops.id, targetShopId), eq(shops.organizationId, user.organizationId)))
+        .limit(1);
+      targetShopId = verifiedShop?.id;
+    }
+
+    if (!targetShopId) {
+      const [firstShop] = await db
+        .select({ id: shops.id })
+        .from(shops)
+        .where(eq(shops.organizationId, user.organizationId))
+        .limit(1);
+      targetShopId = firstShop?.id;
+    }
+
+    if (!targetShopId) {
+      return { success: false, error: "No authorized shop found for remote print relay." };
+    }
+
+    const assistantStatus = await checkDesktopAssistantStatusAction(targetShopId);
+    if (!assistantStatus.isOnline) {
+      return {
+        success: false,
+        error: "Desktop Assistant is offline on the counter PC. Falling back to browser print.",
+      };
+    }
+
+    const [inserted] = await db
+      .insert(whatsappDispatchQueue)
+      .values({
+        organizationId: user.organizationId,
+        shopId: targetShopId,
+        recipientPhone: "PRINTER",
+        recipientName: payload.printerName || assistantStatus.defaultPrinterName || "Barcode Printer",
+        messageText: `Barcode Print Job (${payload.preset || "Label"})`,
+        mediaType: "PRINT_JOB",
+        templateKey: "PRINT_JOB",
+        status: "PRINT_PENDING",
+        metadata: {
+          triggeredBy: user.id,
+          triggeredAt: new Date().toISOString(),
+          printJob: {
+            printerName: payload.printerName || assistantStatus.defaultPrinterName || "",
+            mode: payload.mode || "AUTO",
+            rawData: payload.rawData || "",
+            tsplData: payload.tsplData || "",
+            zplData: payload.zplData || "",
+            html: payload.html || "",
+            paperSize: payload.paperSize || "continuous",
+            pageSizeMm: payload.pageSizeMm || null,
+            copies: Math.max(1, Number(payload.copies) || 1),
+            preset: payload.preset || "Barcode Label",
+            labelCount: Math.max(1, Number(payload.labelCount) || 1),
+            landscape: Boolean(payload.landscape),
+          },
+        },
+      })
+      .returning({ id: whatsappDispatchQueue.id });
+
+    return {
+      success: true,
+      jobId: inserted?.id,
+    };
+  } catch (error: unknown) {
+    console.error("dispatchDesktopPrintJobAction Error:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to relay remote print job",
+    };
   }
 }
 

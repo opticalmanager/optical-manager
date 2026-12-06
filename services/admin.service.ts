@@ -14,7 +14,7 @@ import {
   customers,
   organizationAddons
 } from "@/db/schema";
-import { eq, count, sql, desc, and, gte, lte } from "drizzle-orm";
+import { eq, count, sql, desc, and, lte, inArray } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "./auth.service";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -35,56 +35,55 @@ export async function getPlatformStats() {
   await verifySuperAdmin();
 
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const startOfTodayIso = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  const startOfMonthIso = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   const fourteenDaysLater = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
 
-  const [orgCount] = await db.select({ value: count() }).from(organizations);
-  const [shopCount] = await db.select({ value: count() }).from(shops);
-  const [activeSubCount] = await db.select({ value: count() }).from(subscriptions).where(eq(subscriptions.status, "ACTIVE"));
-  const [pendingLeadsCount] = await db.select({ value: count() }).from(demoRequests).where(eq(demoRequests.status, "PENDING"));
-  const [approvedLeadsCount] = await db.select({ value: count() }).from(demoRequests).where(eq(demoRequests.status, "APPROVED"));
-  const [totalInvoiceSum] = await db.select({ total: sql<string>`COALESCE(SUM(total), 0)`, count: count() }).from(invoices);
-
-  // Velocity metrics
-  const [monthInvoiceStats] = await db
-    .select({ total: sql<string>`COALESCE(SUM(total), 0)`, count: count() })
-    .from(invoices)
-    .where(gte(invoices.createdAt, startOfMonth));
-
-  const [todayInvoiceStats] = await db
-    .select({ total: sql<string>`COALESCE(SUM(total), 0)`, count: count() })
-    .from(invoices)
-    .where(gte(invoices.createdAt, startOfToday));
-
-  // Operational metrics
-  const [prescriptionCount] = await db.select({ value: count() }).from(prescriptions);
-  const [whatsappCount] = await db.select({ value: count() }).from(whatsappDispatchQueue);
-  const [addonStats] = await db
-    .select({ count: count(), cost: sql<string>`COALESCE(SUM(cost_inr), 0)` })
-    .from(addonUsageLogs);
-
-  // Expiring in next 14 days
-  const [expiringSubCount] = await db
-    .select({ value: count() })
-    .from(subscriptions)
-    .where(
-      and(
-        eq(subscriptions.status, "ACTIVE"),
-        lte(subscriptions.currentPeriodEnd, fourteenDaysLater)
-      )
-    );
-
-  // All active subscriptions to calculate MRR / ARR & Plan Distribution
-  const activeSubs = await db
-    .select({
-      plan: subscriptions.plan,
-      billingCycle: subscriptions.billingCycle,
-    })
-    .from(subscriptions)
-    .where(eq(subscriptions.status, "ACTIVE"));
+  const [
+    [orgCount],
+    [shopCount],
+    [leadCounts],
+    [invoiceStats],
+    [prescriptionCount],
+    [whatsappCount],
+    [addonStats],
+    activeSubs,
+  ] = await Promise.all([
+    db.select({ value: count() }).from(organizations),
+    db.select({ value: count() }).from(shops),
+    db
+      .select({
+        pending: sql<number>`COUNT(*) FILTER (WHERE ${demoRequests.status} = 'PENDING')::int`,
+        approved: sql<number>`COUNT(*) FILTER (WHERE ${demoRequests.status} = 'APPROVED')::int`,
+      })
+      .from(demoRequests),
+    db
+      .select({
+        totalSum: sql<string>`COALESCE(SUM(${invoices.total}), 0)`,
+        totalCount: count(),
+        monthSum: sql<string>`COALESCE(SUM(${invoices.total}) FILTER (WHERE ${invoices.createdAt} >= ${startOfMonthIso}::timestamptz), 0)`,
+        monthCount: sql<number>`COUNT(*) FILTER (WHERE ${invoices.createdAt} >= ${startOfMonthIso}::timestamptz)::int`,
+        todaySum: sql<string>`COALESCE(SUM(${invoices.total}) FILTER (WHERE ${invoices.createdAt} >= ${startOfTodayIso}::timestamptz), 0)`,
+        todayCount: sql<number>`COUNT(*) FILTER (WHERE ${invoices.createdAt} >= ${startOfTodayIso}::timestamptz)::int`,
+      })
+      .from(invoices),
+    db.select({ value: count() }).from(prescriptions),
+    db.select({ value: count() }).from(whatsappDispatchQueue),
+    db
+      .select({ count: count(), cost: sql<string>`COALESCE(SUM(cost_inr), 0)` })
+      .from(addonUsageLogs),
+    db
+      .select({
+        plan: subscriptions.plan,
+        billingCycle: subscriptions.billingCycle,
+        currentPeriodEnd: subscriptions.currentPeriodEnd,
+      })
+      .from(subscriptions)
+      .where(eq(subscriptions.status, "ACTIVE")),
+  ]);
 
   let calculatedMrr = 0;
+  let expiringSubscriptionsCount = 0;
   const planDistribution = {
     enterprise: 0,
     pro: 0,
@@ -107,115 +106,181 @@ export async function getPlatformStats() {
     else planDistribution.pro++;
 
     calculatedMrr += planMonthlyRates[p] ?? 2499;
+
+    if (sub.currentPeriodEnd && new Date(sub.currentPeriodEnd) <= fourteenDaysLater) {
+      expiringSubscriptionsCount++;
+    }
   });
 
   return {
-    totalOrganizations: orgCount.value,
-    totalShops: shopCount.value,
-    activeSubscriptions: activeSubCount.value,
-    pendingLeads: pendingLeadsCount.value,
-    approvedLeads: approvedLeadsCount.value,
-    totalPlatformRevenue: parseFloat(totalInvoiceSum.total || "0"),
-    totalInvoicesCount: totalInvoiceSum.count,
-    monthGmv: parseFloat(monthInvoiceStats.total || "0"),
-    monthInvoicesCount: monthInvoiceStats.count,
-    todayGmv: parseFloat(todayInvoiceStats.total || "0"),
-    todayInvoicesCount: todayInvoiceStats.count,
-    totalPrescriptionsCount: prescriptionCount.value,
-    whatsappMessagesCount: whatsappCount.value,
-    gstinLookupsCount: addonStats.count,
-    totalAddonCost: parseFloat(addonStats.cost || "0"),
-    expiringSubscriptionsCount: expiringSubCount.value,
+    totalOrganizations: orgCount?.value ?? 0,
+    totalShops: shopCount?.value ?? 0,
+    activeSubscriptions: activeSubs.length,
+    pendingLeads: Number(leadCounts?.pending ?? 0),
+    approvedLeads: Number(leadCounts?.approved ?? 0),
+    totalPlatformRevenue: parseFloat(invoiceStats?.totalSum || "0"),
+    totalInvoicesCount: invoiceStats?.totalCount ?? 0,
+    monthGmv: parseFloat(invoiceStats?.monthSum || "0"),
+    monthInvoicesCount: Number(invoiceStats?.monthCount ?? 0),
+    todayGmv: parseFloat(invoiceStats?.todaySum || "0"),
+    todayInvoicesCount: Number(invoiceStats?.todayCount ?? 0),
+    totalPrescriptionsCount: prescriptionCount?.value ?? 0,
+    whatsappMessagesCount: whatsappCount?.value ?? 0,
+    gstinLookupsCount: addonStats?.count ?? 0,
+    totalAddonCost: parseFloat(addonStats?.cost || "0"),
+    expiringSubscriptionsCount,
     mrr: calculatedMrr,
     arr: calculatedMrr * 12,
     planDistribution,
   };
 }
 
+/**
+ * Bulk-loads primary OWNER profiles keyed by organizationId to avoid N+1 lookups.
+ */
+async function fetchOwnerProfilesMap(orgIds?: string[]) {
+  if (orgIds && orgIds.length === 0) {
+    return new Map<string, { fullName: string; email: string }>();
+  }
+
+  const whereClause = orgIds
+    ? and(eq(profiles.role, "OWNER"), inArray(profiles.organizationId, orgIds))
+    : eq(profiles.role, "OWNER");
+
+  const ownerRows = await db
+    .select({
+      organizationId: profiles.organizationId,
+      fullName: profiles.fullName,
+      email: profiles.email,
+    })
+    .from(profiles)
+    .where(whereClause);
+
+  const ownerMap = new Map<string, { fullName: string; email: string }>();
+  for (const owner of ownerRows) {
+    if (owner.organizationId && !ownerMap.has(owner.organizationId)) {
+      ownerMap.set(owner.organizationId, {
+        fullName: owner.fullName,
+        email: owner.email,
+      });
+    }
+  }
+  return ownerMap;
+}
+
 // ── 2. Tenant Organizations List ──
 export async function getAllOrganizations() {
   await verifySuperAdmin();
 
-  const orgsList = await db
-    .select({
-      id: organizations.id,
-      name: organizations.name,
-      slug: organizations.slug,
-      createdAt: organizations.createdAt,
-      plan: subscriptions.plan,
-      status: subscriptions.status,
-      currentPeriodEnd: subscriptions.currentPeriodEnd,
-      notes: subscriptions.notes,
-      maxShops: subscriptions.maxShops,
-    })
-    .from(organizations)
-    .leftJoin(subscriptions, eq(organizations.id, subscriptions.organizationId))
-    .orderBy(desc(organizations.createdAt));
+  const [orgsList, shopCountRows, ownerMap] = await Promise.all([
+    db
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        slug: organizations.slug,
+        createdAt: organizations.createdAt,
+        plan: subscriptions.plan,
+        status: subscriptions.status,
+        currentPeriodEnd: subscriptions.currentPeriodEnd,
+        notes: subscriptions.notes,
+        maxShops: subscriptions.maxShops,
+      })
+      .from(organizations)
+      .leftJoin(subscriptions, eq(organizations.id, subscriptions.organizationId))
+      .orderBy(desc(organizations.createdAt)),
+    db
+      .select({
+        organizationId: shops.organizationId,
+        value: count(),
+      })
+      .from(shops)
+      .groupBy(shops.organizationId),
+    fetchOwnerProfilesMap(),
+  ]);
 
-  // Enrich each org with shops count and owner details
-  const enriched = await Promise.all(
-    orgsList.map(async (org) => {
-      const [shopC] = await db
-        .select({ value: count() })
-        .from(shops)
-        .where(eq(shops.organizationId, org.id));
+  const shopCountMap = new Map<string, number>();
+  for (const row of shopCountRows) {
+    shopCountMap.set(row.organizationId, row.value);
+  }
 
-      const [ownerProfile] = await db
-        .select({ fullName: profiles.fullName, email: profiles.email })
-        .from(profiles)
-        .where(and(eq(profiles.organizationId, org.id), eq(profiles.role, "OWNER")))
-        .limit(1);
-
-      return {
-        ...org,
-        shopsCount: shopC.value,
-        ownerName: ownerProfile?.fullName || "Unassigned",
-        ownerEmail: ownerProfile?.email || "N/A",
-      };
-    })
-  );
-
-  return enriched;
+  return orgsList.map((org) => {
+    const ownerProfile = ownerMap.get(org.id);
+    return {
+      ...org,
+      shopsCount: shopCountMap.get(org.id) ?? 0,
+      ownerName: ownerProfile?.fullName || "Unassigned",
+      ownerEmail: ownerProfile?.email || "N/A",
+    };
+  });
 }
 
 // ── 3. Single Tenant Organization Details ──
 export async function getOrganizationDetailsById(orgId: string) {
   await verifySuperAdmin();
 
-  const [org] = await db
-    .select()
-    .from(organizations)
-    .where(eq(organizations.id, orgId))
-    .limit(1);
+  const [
+    [org],
+    [sub],
+    [ownerProfile],
+    orgShops,
+    managersList,
+    [invoiceAgg],
+    [rxAgg],
+    [custAgg],
+    recentInvoices,
+  ] = await Promise.all([
+    db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1),
+    db.select().from(subscriptions).where(eq(subscriptions.organizationId, orgId)).limit(1),
+    db
+      .select()
+      .from(profiles)
+      .where(and(eq(profiles.organizationId, orgId), eq(profiles.role, "OWNER")))
+      .limit(1),
+    db
+      .select()
+      .from(shops)
+      .where(eq(shops.organizationId, orgId))
+      .orderBy(desc(shops.createdAt)),
+    db
+      .select()
+      .from(profiles)
+      .where(and(eq(profiles.organizationId, orgId), eq(profiles.role, "SHOP_MANAGER"))),
+    db
+      .select({
+        total: sql<string>`COALESCE(SUM(total), 0)`,
+        count: count(),
+      })
+      .from(invoices)
+      .where(eq(invoices.organizationId, orgId)),
+    db.select({ value: count() }).from(prescriptions).where(eq(prescriptions.organizationId, orgId)),
+    db.select({ value: count() }).from(customers).where(eq(customers.organizationId, orgId)),
+    db
+      .select({
+        id: invoices.id,
+        invoiceNumber: invoices.invoiceNumber,
+        total: invoices.total,
+        status: invoices.status,
+        paymentMethod: invoices.paymentMethod,
+        createdAt: invoices.createdAt,
+      })
+      .from(invoices)
+      .where(eq(invoices.organizationId, orgId))
+      .orderBy(desc(invoices.createdAt))
+      .limit(5),
+  ]);
 
   if (!org) return null;
 
-  const [sub] = await db
-    .select()
-    .from(subscriptions)
-    .where(eq(subscriptions.organizationId, orgId))
-    .limit(1);
-
-  const [ownerProfile] = await db
-    .select()
-    .from(profiles)
-    .where(and(eq(profiles.organizationId, orgId), eq(profiles.role, "OWNER")))
-    .limit(1);
-
-  const orgShops = await db
-    .select()
-    .from(shops)
-    .where(eq(shops.organizationId, orgId))
-    .orderBy(desc(shops.createdAt));
-
-  const managersList = await db
-    .select()
-    .from(profiles)
-    .where(and(eq(profiles.organizationId, orgId), eq(profiles.role, "SHOP_MANAGER")));
+  const managerByShopId = new Map<string, (typeof managersList)[number]>();
+  for (const m of managersList) {
+    if (m.shopId && !managerByShopId.has(m.shopId)) {
+      managerByShopId.set(m.shopId, m);
+    }
+  }
 
   // Map managers to shops
   const shopsWithManagers = orgShops.map((shop) => {
-    const manager = managersList.find((m) => m.shopId === shop.id);
+    const manager = managerByShopId.get(shop.id);
     return {
       ...shop,
       managerName: manager?.fullName || "Unassigned",
@@ -241,31 +306,11 @@ export async function getOrganizationDetailsById(orgId: string) {
     },
     shops: shopsWithManagers,
     billingStats: {
-      totalRevenue: parseFloat(
-        (await db.select({ total: sql<string>`COALESCE(SUM(total), 0)` }).from(invoices).where(eq(invoices.organizationId, orgId)))[0]?.total || "0"
-      ),
-      totalInvoicesCount: (
-        await db.select({ value: count() }).from(invoices).where(eq(invoices.organizationId, orgId))
-      )[0]?.value ?? 0,
-      totalPrescriptions: (
-        await db.select({ value: count() }).from(prescriptions).where(eq(prescriptions.organizationId, orgId))
-      )[0]?.value ?? 0,
-      totalCustomers: (
-        await db.select({ value: count() }).from(customers).where(eq(customers.organizationId, orgId))
-      )[0]?.value ?? 0,
-      recentInvoices: await db
-        .select({
-          id: invoices.id,
-          invoiceNumber: invoices.invoiceNumber,
-          total: invoices.total,
-          status: invoices.status,
-          paymentMethod: invoices.paymentMethod,
-          createdAt: invoices.createdAt,
-        })
-        .from(invoices)
-        .where(eq(invoices.organizationId, orgId))
-        .orderBy(desc(invoices.createdAt))
-        .limit(5),
+      totalRevenue: parseFloat(invoiceAgg?.total || "0"),
+      totalInvoicesCount: invoiceAgg?.count ?? 0,
+      totalPrescriptions: rxAgg?.value ?? 0,
+      totalCustomers: custAgg?.value ?? 0,
+      recentInvoices,
     },
   };
 }
@@ -723,29 +768,25 @@ export async function getExpiringSubscriptions() {
     )
     .orderBy(subscriptions.currentPeriodEnd);
 
-  const enriched = await Promise.all(
-    subs.map(async (sub) => {
-      const [owner] = await db
-        .select({ fullName: profiles.fullName, email: profiles.email })
-        .from(profiles)
-        .where(and(eq(profiles.organizationId, sub.organizationId), eq(profiles.role, "OWNER")))
-        .limit(1);
+  if (subs.length === 0) return [];
 
-      const endDate = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : now;
-      const diffTime = endDate.getTime() - now.getTime();
-      const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  const orgIds = Array.from(new Set(subs.map((s) => s.organizationId)));
+  const ownerMap = await fetchOwnerProfilesMap(orgIds);
 
-      return {
-        ...sub,
-        ownerName: owner?.fullName || "Store Owner",
-        ownerEmail: owner?.email || "N/A",
-        ownerPhone: sub.orgPhone || "",
-        daysRemaining: Math.max(0, daysRemaining),
-      };
-    })
-  );
+  return subs.map((sub) => {
+    const owner = ownerMap.get(sub.organizationId);
+    const endDate = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : now;
+    const diffTime = endDate.getTime() - now.getTime();
+    const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-  return enriched;
+    return {
+      ...sub,
+      ownerName: owner?.fullName || "Store Owner",
+      ownerEmail: owner?.email || "N/A",
+      ownerPhone: sub.orgPhone || "",
+      daysRemaining: Math.max(0, daysRemaining),
+    };
+  });
 }
 
 // ── 10. Platform Activity Pulse (Real-Time SaaS Event Timeline) ──
@@ -762,26 +803,23 @@ export interface PlatformActivityItem {
 export async function getPlatformActivityPulse(): Promise<PlatformActivityItem[]> {
   await verifySuperAdmin();
 
-  // 1. Recent Organizations
-  const recentOrgs = await db
-    .select({ id: organizations.id, name: organizations.name, createdAt: organizations.createdAt })
-    .from(organizations)
-    .orderBy(desc(organizations.createdAt))
-    .limit(4);
-
-  // 2. Recent Demo Leads
-  const recentLeads = await db
-    .select({ id: demoRequests.id, storeName: demoRequests.storeName, city: demoRequests.city, createdAt: demoRequests.createdAt })
-    .from(demoRequests)
-    .orderBy(desc(demoRequests.createdAt))
-    .limit(4);
-
-  // 3. Recent Add-on Lookups
-  const recentAddons = await db
-    .select({ id: addonUsageLogs.id, identifier: addonUsageLogs.referenceIdentifier, createdAt: addonUsageLogs.createdAt })
-    .from(addonUsageLogs)
-    .orderBy(desc(addonUsageLogs.createdAt))
-    .limit(3);
+  const [recentOrgs, recentLeads, recentAddons] = await Promise.all([
+    db
+      .select({ id: organizations.id, name: organizations.name, createdAt: organizations.createdAt })
+      .from(organizations)
+      .orderBy(desc(organizations.createdAt))
+      .limit(4),
+    db
+      .select({ id: demoRequests.id, storeName: demoRequests.storeName, city: demoRequests.city, createdAt: demoRequests.createdAt })
+      .from(demoRequests)
+      .orderBy(desc(demoRequests.createdAt))
+      .limit(4),
+    db
+      .select({ id: addonUsageLogs.id, identifier: addonUsageLogs.referenceIdentifier, createdAt: addonUsageLogs.createdAt })
+      .from(addonUsageLogs)
+      .orderBy(desc(addonUsageLogs.createdAt))
+      .limit(3),
+  ]);
 
   const items: PlatformActivityItem[] = [];
 
@@ -868,76 +906,85 @@ export async function exportSaaSTelemetryAction() {
 export async function getPlatformAddonsOverview() {
   await verifySuperAdmin();
 
-  const [totalStats] = await db
-    .select({
-      count: count(),
-      totalCost: sql<string>`COALESCE(SUM(cost_inr), 0)`,
-    })
-    .from(addonUsageLogs);
+  const [[addonTotals], [whatsappTotal], allOrgs, gstAddons, orgUsageRows] = await Promise.all([
+    db
+      .select({
+        count: count(),
+        totalCost: sql<string>`COALESCE(SUM(${addonUsageLogs.costInr}), 0)`,
+        cachedCount: sql<number>`COUNT(*) FILTER (WHERE ${addonUsageLogs.isCached} = true)::int`,
+      })
+      .from(addonUsageLogs),
+    db
+      .select({ count: count() })
+      .from(whatsappDispatchQueue),
+    db
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        slug: organizations.slug,
+        createdAt: organizations.createdAt,
+        plan: subscriptions.plan,
+      })
+      .from(organizations)
+      .leftJoin(subscriptions, eq(organizations.id, subscriptions.organizationId))
+      .orderBy(desc(organizations.createdAt)),
+    db
+      .select({
+        organizationId: organizationAddons.organizationId,
+        isEnabled: organizationAddons.isEnabled,
+        config: organizationAddons.config,
+      })
+      .from(organizationAddons)
+      .where(eq(organizationAddons.addonKey, "GST_AUTOFETCH")),
+    db
+      .select({
+        organizationId: addonUsageLogs.organizationId,
+        count: count(),
+        cost: sql<string>`COALESCE(SUM(${addonUsageLogs.costInr}), 0)`,
+      })
+      .from(addonUsageLogs)
+      .groupBy(addonUsageLogs.organizationId),
+  ]);
 
-  const [cachedStats] = await db
-    .select({ count: count() })
-    .from(addonUsageLogs)
-    .where(eq(addonUsageLogs.isCached, true));
-
-  const [whatsappTotal] = await db
-    .select({ count: count() })
-    .from(whatsappDispatchQueue);
-
-  const totalQueries = totalStats?.count ?? 0;
-  const cachedHits = cachedStats?.count ?? 0;
+  const totalQueries = addonTotals?.count ?? 0;
+  const cachedHits = Number(addonTotals?.cachedCount ?? 0);
   const liveCalls = totalQueries - cachedHits;
   const cacheHitRatio = totalQueries > 0 ? Math.round((cachedHits / totalQueries) * 100) : 0;
 
-  const allOrgs = await db
-    .select({
-      id: organizations.id,
-      name: organizations.name,
-      slug: organizations.slug,
-      createdAt: organizations.createdAt,
-      plan: subscriptions.plan,
-    })
-    .from(organizations)
-    .leftJoin(subscriptions, eq(organizations.id, subscriptions.organizationId))
-    .orderBy(desc(organizations.createdAt));
+  const addonByOrg = new Map<string, { isEnabled: boolean; config: unknown }>();
+  for (const entry of gstAddons) {
+    addonByOrg.set(entry.organizationId, {
+      isEnabled: entry.isEnabled,
+      config: entry.config,
+    });
+  }
 
-  const tenantMatrix = await Promise.all(
-    allOrgs.map(async (org) => {
-      const [addonEntry] = await db
-        .select()
-        .from(organizationAddons)
-        .where(
-          and(
-            eq(organizationAddons.organizationId, org.id),
-            eq(organizationAddons.addonKey, "GST_AUTOFETCH")
-          )
-        )
-        .limit(1);
+  const usageByOrg = new Map<string, { count: number; cost: string }>();
+  for (const row of orgUsageRows) {
+    usageByOrg.set(row.organizationId, {
+      count: row.count,
+      cost: row.cost,
+    });
+  }
 
-      const [usage] = await db
-        .select({
-          count: count(),
-          cost: sql<string>`COALESCE(SUM(cost_inr), 0)`,
-        })
-        .from(addonUsageLogs)
-        .where(eq(addonUsageLogs.organizationId, org.id));
+  const tenantMatrix = allOrgs.map((org) => {
+    const addonEntry = addonByOrg.get(org.id);
+    const usage = usageByOrg.get(org.id);
+    const isEnabled = addonEntry?.isEnabled ?? false;
+    const costPerCall = (addonEntry?.config as any)?.costPerCall ?? "0.40";
 
-      const isEnabled = addonEntry?.isEnabled ?? false;
-      const costPerCall = (addonEntry?.config as any)?.costPerCall ?? "0.40";
-
-      return {
-        id: org.id,
-        name: org.name,
-        slug: org.slug,
-        plan: org.plan || "PRO",
-        gstAddonEnabled: isEnabled,
-        costPerCall,
-        totalCalls: usage?.count ?? 0,
-        totalCostInr: parseFloat(usage?.cost || "0"),
-        createdAt: org.createdAt ? new Date(org.createdAt).toISOString() : new Date().toISOString(),
-      };
-    })
-  );
+    return {
+      id: org.id,
+      name: org.name,
+      slug: org.slug,
+      plan: org.plan || "PRO",
+      gstAddonEnabled: isEnabled,
+      costPerCall,
+      totalCalls: usage?.count ?? 0,
+      totalCostInr: parseFloat(usage?.cost || "0"),
+      createdAt: org.createdAt ? new Date(org.createdAt).toISOString() : new Date().toISOString(),
+    };
+  });
 
   return {
     telemetry: {
@@ -945,7 +992,7 @@ export async function getPlatformAddonsOverview() {
       cachedHits,
       liveCalls,
       cacheHitRatio,
-      totalCostInr: parseFloat(totalStats?.totalCost || "0"),
+      totalCostInr: parseFloat(addonTotals?.totalCost || "0"),
       whatsappDispatches: whatsappTotal?.count ?? 0,
     },
     tenants: tenantMatrix,

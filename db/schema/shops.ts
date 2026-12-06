@@ -6,6 +6,7 @@ import {
   timestamp,
   boolean,
   jsonb,
+  index,
 } from "drizzle-orm/pg-core";
 import { organizations } from "./organizations";
 
@@ -109,4 +110,6 @@ export const shops = pgTable("shops", {
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (table) => ({
+  orgIdIdx: index("shops_org_id_idx").on(table.organizationId),
+}));

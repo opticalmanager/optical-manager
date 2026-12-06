@@ -13,6 +13,8 @@ export interface BarcodeItem {
   price: string | null;
 }
 
+export type PaperSize = "continuous" | "a4" | "a5";
+
 export type LabelSizePreset =
   | "81x12 mm (Vertical 2-Up)"
   | "81x12 mm (Vertical 1-Up)"
@@ -482,26 +484,58 @@ export const LABEL_SPECS: Record<LabelSizePreset, LabelSpec> = {
   },
   "100x15 mm (D-Gum Flap Tag)": {
     id: "100x15 mm (D-Gum Flap Tag)",
-    displayName: "81×12 mm D-Gum Flap Tag (NTK Standard)",
-    widthMm: 81,
-    heightMm: 12,
+    displayName: "100×15 mm D-Gum Flap Tag (4\" Wide)",
+    widthMm: 100,
+    heightMm: 15,
     type: "dgum-flap",
-    description: "NTK Optical Frame Flap Tag (51mm Head [25.5mm + 25.5mm] + 30mm Tail)",
-    defaultBarcodeHeight: 14,
-    maxBarcodeHeight: 18,
-    defaultBrandFontSize: 6.5,
-    defaultPriceFontSize: 7.5,
-    defaultDescFontSize: 5.5,
+    description: "100×15 mm Optical Frame Flap Tag (70mm Head [35mm + 35mm] + 30mm Tail)",
+    defaultBarcodeHeight: 18,
+    maxBarcodeHeight: 22,
+    defaultBrandFontSize: 7.5,
+    defaultPriceFontSize: 9,
+    defaultDescFontSize: 6.5,
     a4Cols: 2,
-    a4Rows: 22,
-    a4Total: 44,
+    a4Rows: 18,
+    a4Total: 36,
     a5Cols: 1,
-    a5Rows: 15,
-    a5Total: 15,
+    a5Rows: 12,
+    a5Total: 12,
     rollCols: 1,
-    rollWidthMm: 81,
-    rollHeightMm: 12,
-    dGumConfig: DEFAULT_DGUM_CONFIG,
+    rollWidthMm: 100,
+    rollHeightMm: 15,
+    dGumConfig: {
+      type: "D_GUM_FLAP",
+      totalLengthMm: 100,
+      widthMm: 15,
+      headLengthMm: 70,
+      tailLengthMm: 30,
+      tailThicknessMm: 3.5,
+      section1LengthMm: 35,
+      foldSectionLengthMm: 0,
+      section2LengthMm: 35,
+      printableSectionMinMm: 30,
+      printableSectionMaxMm: 40,
+      foldPositionMm: 35,
+      adhesiveSectionLengthMm: 30,
+      orientation: "horizontal",
+      barcode: {
+        orientation: "horizontal",
+        widthMm: 26,
+        heightMm: 7.5,
+        quietZoneMm: 3.0,
+        symbology: "code128",
+      },
+      media: {
+        mediaWidthMm: 100,
+        feedLengthMm: 15,
+        pitchGapMm: 2,
+        rollCols: 1,
+      },
+      calibration: {
+        offsetXmm: 0,
+        offsetYmm: 0,
+      },
+    },
   },
   "81x12 mm (D-Gum Flap Tag)": {
     id: "81x12 mm (D-Gum Flap Tag)",
@@ -1329,12 +1363,12 @@ export function buildOneDGumFlapTagHtml(
 
   return `
     <div class="optical-tag-page barcode-dgum-label barcode-dgum-horizontal" style="
-      width: 81mm !important;
-      max-width: 81mm !important;
-      min-width: 81mm !important;
-      height: 12mm !important;
-      max-height: 12mm !important;
-      min-height: 12mm !important;
+      width: ${totalLengthMm}mm !important;
+      max-width: ${totalLengthMm}mm !important;
+      min-width: ${totalLengthMm}mm !important;
+      height: ${tagWidthMm}mm !important;
+      max-height: ${tagWidthMm}mm !important;
+      min-height: ${tagWidthMm}mm !important;
       flex-shrink: 0 !important;
       flex-grow: 0 !important;
       box-sizing: border-box !important;
@@ -1353,14 +1387,14 @@ export function buildOneDGumFlapTagHtml(
       padding: 0 !important;
       ${calTransform}
     ">
-      <!-- Zone 1: Left Text Flap (0.0 mm – 25.0 mm / 0 – 200 dots) -->
+      <!-- Zone 1: Left Text Flap (0.0 mm – ${s1Mm} mm) -->
       <div style="
-        width: 25mm !important;
-        max-width: 25mm !important;
-        min-width: 25mm !important;
-        height: 12mm !important;
-        max-height: 12mm !important;
-        min-height: 12mm !important;
+        width: ${s1Mm}mm !important;
+        max-width: ${s1Mm}mm !important;
+        min-width: ${s1Mm}mm !important;
+        height: ${tagWidthMm}mm !important;
+        max-height: ${tagWidthMm}mm !important;
+        min-height: ${tagWidthMm}mm !important;
         box-sizing: border-box !important;
         padding: 0.6mm 1.0mm 0.8mm 1.0mm !important;
         display: flex !important;
@@ -1390,14 +1424,14 @@ export function buildOneDGumFlapTagHtml(
         </div>
       </div>
 
-      <!-- Zone 2: Middle Barcode Flap (25.0 mm – 50.0 mm / 200 – 400 dots) -->
+      <!-- Zone 2: Middle Barcode Flap (${s1Mm} mm – ${s1Mm + s2Mm} mm) -->
       <div style="
-        width: 25mm !important;
-        max-width: 25mm !important;
-        min-width: 25mm !important;
-        height: 12mm !important;
-        max-height: 12mm !important;
-        min-height: 12mm !important;
+        width: ${s2Mm}mm !important;
+        max-width: ${s2Mm}mm !important;
+        min-width: ${s2Mm}mm !important;
+        height: ${tagWidthMm}mm !important;
+        max-height: ${tagWidthMm}mm !important;
+        min-height: ${tagWidthMm}mm !important;
         box-sizing: border-box !important;
         display: flex !important;
         flex-direction: column !important;
@@ -1416,15 +1450,15 @@ export function buildOneDGumFlapTagHtml(
         </span>
       </div>
 
-      <!-- Zone 3: Right Unprinted Rat-Tail (50.0 mm – 81.0 mm / 400 – 648 dots) -->
+      <!-- Zone 3: Right Unprinted Rat-Tail (${s1Mm + s2Mm} mm – ${totalLengthMm} mm) -->
       <div style="
-        flex: 0 0 31mm !important;
-        width: 31mm !important;
-        max-width: 31mm !important;
-        min-width: 31mm !important;
-        height: 12mm !important;
-        max-height: 12mm !important;
-        min-height: 12mm !important;
+        flex: 0 0 ${tailLengthMm}mm !important;
+        width: ${tailLengthMm}mm !important;
+        max-width: ${tailLengthMm}mm !important;
+        min-width: ${tailLengthMm}mm !important;
+        height: ${tagWidthMm}mm !important;
+        max-height: ${tagWidthMm}mm !important;
+        min-height: ${tagWidthMm}mm !important;
         box-sizing: border-box !important;
         background: transparent !important;
         overflow: hidden !important;
@@ -1831,9 +1865,45 @@ export function openBarcodePrintWindow(htmlContent: string): boolean {
   return true;
 }
 
-// ─── Native Raw TSPL2 Generator for TSC TTP-244 Plus (Direct .PRN Mode) ────────
+// ─── Dynamic Print Page Resolution & Native Thermal Generators (TSPL2 / ZPL2) ────────
+
+export function resolvePrintPageDimensionsMm(
+  spec: LabelSpec,
+  paperSize: PaperSize = "continuous",
+  dGumConfig?: DGumFlapConfig
+): { width: number; height: number } {
+  if (paperSize === "a4") {
+    return { width: 210, height: 297 };
+  }
+  if (paperSize === "a5") {
+    return { width: 148, height: 210 };
+  }
+  if (spec.type === "dgum-flap" && dGumConfig) {
+    const computedWidth =
+      Number(dGumConfig.media?.mediaWidthMm) ||
+      Number(dGumConfig.totalLengthMm) ||
+      spec.rollWidthMm ||
+      spec.widthMm;
+    const computedHeight =
+      Number(dGumConfig.media?.feedLengthMm) ||
+      Number(dGumConfig.widthMm) ||
+      spec.rollHeightMm ||
+      spec.heightMm;
+    return { width: computedWidth, height: computedHeight };
+  }
+  return {
+    width: spec.rollWidthMm || spec.widthMm,
+    height: spec.rollHeightMm || spec.heightMm,
+  };
+}
+
 export interface OpticalTagTSPLOptions {
+  spec?: LabelSpec;
+  dGumConfig?: DGumFlapConfig;
+  dpi?: 203 | 300;
+  rotation?: 0 | 180;
   shopName?: string;
+  customHeader?: string;
   category?: string;
   modelName?: string;
   priceText?: string;
@@ -1841,85 +1911,255 @@ export interface OpticalTagTSPLOptions {
   copies?: number;
   isGaplessContinuous?: boolean;
   ribbonInstalled?: boolean;
+  showBrand?: boolean;
+  showItemName?: boolean;
+  showPrice?: boolean;
+  showSKU?: boolean;
+  showBarcodeText?: boolean;
+  currencySymbol?: string;
+}
+
+export interface BulkThermalCommandOptions {
+  spec?: LabelSpec;
+  dGumConfig?: DGumFlapConfig;
+  dpi?: 203 | 300;
+  rotation?: 0 | 180;
+  shopName?: string;
+  customHeader?: string;
+  isGaplessContinuous?: boolean;
+  ribbonInstalled?: boolean;
+  currencySymbol?: string;
+  showBrand?: boolean;
+  showItemName?: boolean;
+  showPrice?: boolean;
+  showSKU?: boolean;
+  showBarcodeText?: boolean;
+}
+
+interface NormalizedThermalEntry {
+  headerText: string;
+  categoryText: string;
+  titleText: string;
+  priceText: string;
+  skuCode: string;
+  copies: number;
+}
+
+function resolveRollLayoutMetrics(
+  spec: LabelSpec,
+  dGumConfig?: DGumFlapConfig,
+  dpi: 203 | 300 = 203
+) {
+  const effectiveDGum =
+    spec.type === "dgum-flap"
+      ? dGumConfig || spec.dGumConfig || DEFAULT_DGUM_CONFIG
+      : dGumConfig;
+  const dims = resolvePrintPageDimensionsMm(spec, "continuous", effectiveDGum);
+  const rollCols = Math.max(1, spec.rollCols || effectiveDGum?.media?.rollCols || 1);
+  const colWidthMm = spec.type === "vertical-tag" ? spec.widthMm : dims.width;
+  const colPitchMm =
+    rollCols > 1
+      ? Math.max(colWidthMm, (dims.width - colWidthMm) / (rollCols - 1))
+      : colWidthMm;
+  const dotsPerMm = dpi === 300 ? 11.811 : 8;
+  const gapMm = effectiveDGum?.media?.pitchGapMm ?? 2;
+  const offsetXmm = effectiveDGum?.calibration?.offsetXmm ?? 0;
+  const offsetYmm = effectiveDGum?.calibration?.offsetYmm ?? 0;
+
+  return {
+    rollWidthMm: dims.width,
+    rollHeightMm: dims.height,
+    rollCols,
+    colWidthMm,
+    colPitchMm,
+    dotsPerMm,
+    gapMm,
+    offsetXmm,
+    offsetYmm,
+    effectiveDGum: effectiveDGum || DEFAULT_DGUM_CONFIG,
+  };
+}
+
+function buildTsplSlotCommands(
+  entry: NormalizedThermalEntry,
+  spec: LabelSpec,
+  metrics: ReturnType<typeof resolveRollLayoutMetrics>,
+  colIndex: number,
+  options: BulkThermalCommandOptions
+): string[] {
+  const sanitize = (str: string) => String(str || "").replace(/"/g, '\\"').trim();
+  const dpm = metrics.dotsPerMm;
+  const toDots = (mm: number) => Math.round(mm * dpm);
+  const scaleFactor = dpm / 8;
+  const fontScale = scaleFactor >= 1.3 ? 1 : 1; // Keep TSPL bitmap fonts crisp; coordinates scale cleanly via dpm
+
+  const showBrand = options.showBrand !== false;
+  const showItemName = options.showItemName !== false;
+  const showPrice = options.showPrice !== false;
+  const showSKU = options.showSKU !== false;
+  const showBarcodeText = options.showBarcodeText !== false;
+  const rotation = options.rotation ?? 180;
+
+  const calX = toDots(metrics.offsetXmm);
+  const calY = toDots(metrics.offsetYmm);
+  const colXMm = colIndex * metrics.colPitchMm;
+  const cmds: string[] = [];
+
+  if (spec.type === "dgum-flap" || spec.type === "tag") {
+    const leftMm =
+      spec.type === "dgum-flap"
+        ? metrics.effectiveDGum.section1LengthMm
+        : Math.max(20, Math.round((metrics.rollWidthMm - 30) / 2));
+    const rightMm =
+      spec.type === "dgum-flap"
+        ? metrics.effectiveDGum.section2LengthMm
+        : Math.max(20, Math.round((metrics.rollWidthMm - 30) / 2));
+    const headWidthMm = leftMm + rightMm;
+    const heightMm = metrics.rollHeightMm;
+    const foldXMm = leftMm;
+
+    const textMarginMm = 1;
+    const barcodeHeightDots = Math.max(36, toDots(Math.max(5.5, heightMm - 5.5)));
+
+    if (rotation === 180) {
+      // Front-exit reading orientation (matching DIRECTION 0,0 front-feed)
+      const leftAnchorX = calX + toDots(headWidthMm - textMarginMm);
+      const foldX = calX + toDots(foldXMm);
+      const barcodeAnchorX = calX + toDots(Math.max(4, rightMm - 2.5));
+
+      const yTop = calY + toDots(heightMm - 1.2);
+      const yRow2 = calY + toDots(heightMm * 0.72);
+      const yRow3 = calY + toDots(heightMm * 0.48);
+      const yBottom = calY + toDots(Math.max(2.2, heightMm * 0.22));
+      const yBarcode = calY + toDots(heightMm - 1.5);
+
+      if (showBrand) {
+        cmds.push(`TEXT ${leftAnchorX},${yTop},"1",180,${fontScale},${fontScale},"${sanitize(entry.headerText)}"`);
+      }
+      cmds.push(`TEXT ${leftAnchorX},${yRow2},"2",180,${fontScale},${fontScale},"${sanitize(entry.categoryText)}"`);
+      if (showItemName) {
+        cmds.push(`TEXT ${leftAnchorX},${yRow3},"1",180,${fontScale},${fontScale},"${sanitize(entry.titleText)}"`);
+      }
+      if (showPrice && entry.priceText) {
+        cmds.push(`TEXT ${leftAnchorX},${yBottom},"2",180,${fontScale},${fontScale},"${sanitize(entry.priceText)}"`);
+      }
+
+      // Dashed fold divider at exact wing split
+      const maxBarH = toDots(heightMm);
+      for (let by = calY; by < calY + maxBarH; by += Math.max(12, Math.round(3 * dpm))) {
+        const segLen = Math.min(Math.max(8, Math.round(2 * dpm)), calY + maxBarH - by);
+        if (segLen > 0) cmds.push(`BAR ${foldX},${by},2,${segLen}`);
+      }
+
+      cmds.push(
+        `BARCODE ${barcodeAnchorX},${yBarcode},"128",${barcodeHeightDots},${showBarcodeText ? 1 : 0},180,1,2,"${sanitize(entry.skuCode)}"`
+      );
+    } else {
+      // Standard upright orientation (DIRECTION 1,0 left-to-right)
+      const leftStartX = calX + toDots(textMarginMm);
+      const foldX = calX + toDots(foldXMm);
+      const rightStartX = calX + toDots(foldXMm + 2);
+
+      if (showBrand) {
+        cmds.push(`TEXT ${leftStartX},${calY + toDots(1)},"1",0,${fontScale},${fontScale},"${sanitize(entry.headerText)}"`);
+      }
+      cmds.push(`TEXT ${leftStartX},${calY + toDots(3.2)},"2",0,${fontScale},${fontScale},"${sanitize(entry.categoryText)}"`);
+      if (showItemName) {
+        cmds.push(`TEXT ${leftStartX},${calY + toDots(6)},"1",0,${fontScale},${fontScale},"${sanitize(entry.titleText)}"`);
+      }
+      if (showPrice && entry.priceText) {
+        cmds.push(`TEXT ${leftStartX},${calY + toDots(Math.max(8, heightMm - 3.5))},"2",0,${fontScale},${fontScale},"${sanitize(entry.priceText)}"`);
+      }
+      cmds.push(`BAR ${foldX},${calY},2,${toDots(heightMm)}`);
+      cmds.push(
+        `BARCODE ${rightStartX},${calY + toDots(1.5)},"128",${barcodeHeightDots},${showBarcodeText ? 1 : 0},0,1,2,"${sanitize(entry.skuCode)}"`
+      );
+    }
+
+    return cmds;
+  }
+
+  if (spec.type === "vertical-tag") {
+    // Vertical Dumbbell Roll (1-Up, 2-Up, or 3-Up across rollWidthMm × rollHeightMm)
+    const wingLenMm = Math.min(28, Math.round(metrics.rollHeightMm * 0.34));
+    const slotBaseX = calX + toDots(colXMm + 1.5);
+    const colRightX = calX + toDots(colXMm + metrics.colWidthMm - 1.5);
+    const barcodeH = Math.max(28, toDots(Math.max(4.5, metrics.colWidthMm * 0.42)));
+
+    // Wing 1 (top head flap rotated 90 deg along tag length)
+    if (showBrand) {
+      cmds.push(`TEXT ${colRightX},${calY + toDots(2)},"1",90,1,1,"${sanitize(entry.headerText)}"`);
+    }
+    if (showItemName) {
+      cmds.push(`TEXT ${colRightX - toDots(3.2)},${calY + toDots(2)},"1",90,1,1,"${sanitize(entry.titleText)}"`);
+    }
+    if (showPrice && entry.priceText) {
+      cmds.push(`TEXT ${slotBaseX + toDots(3.5)},${calY + toDots(2)},"2",90,1,1,"${sanitize(entry.priceText)}"`);
+    }
+
+    // Center notch divider between top and middle head flaps
+    cmds.push(`BAR ${slotBaseX},${calY + toDots(wingLenMm)},${toDots(Math.max(4, metrics.colWidthMm - 3))},2`);
+
+    // Wing 2 (middle head flap vertical Code 128 barcode rotated 90 deg)
+    cmds.push(
+      `BARCODE ${colRightX - toDots(1)},${calY + toDots(wingLenMm + 2)},"128",${barcodeH},${showBarcodeText ? 1 : 0},90,1,2,"${sanitize(entry.skuCode)}"`
+    );
+    return cmds;
+  }
+
+  // Standard / Compact / Box rectangular label (e.g., 50x25, 38x25, 40x30, 50x50 mm)
+  const wMm = metrics.rollWidthMm;
+  const hMm = metrics.rollHeightMm;
+  const padX = toDots(2.2);
+  const leftX = calX + padX;
+  const narrowDots = wMm >= 48 ? 2 : 1;
+  const wideDots = wMm >= 48 ? 4 : 2;
+  const barcodeHeight = Math.max(40, Math.min(toDots(hMm * 0.44), toDots(14)));
+
+  if (showBrand) {
+    cmds.push(`TEXT ${leftX},${calY + toDots(1.5)},"2",0,1,1,"${sanitize(entry.headerText)}"`);
+  }
+  if (showItemName) {
+    cmds.push(`TEXT ${leftX},${calY + toDots(5.5)},"1",0,1,1,"${sanitize(entry.titleText)}"`);
+  }
+  cmds.push(
+    `BARCODE ${leftX},${calY + toDots(9)},"128",${barcodeHeight},${showBarcodeText ? 1 : 0},0,${narrowDots},${wideDots},"${sanitize(entry.skuCode)}"`
+  );
+  const bottomY = calY + toDots(Math.max(16, hMm - 4.2));
+  const footerLine = [showPrice ? entry.priceText : "", showSKU ? entry.skuCode : ""].filter(Boolean).join("  ");
+  if (footerLine) {
+    cmds.push(`TEXT ${leftX},${bottomY},"2",0,1,1,"${sanitize(footerLine)}"`);
+  }
+  return cmds;
 }
 
 /**
- * Generates native TSPL2 commands for an 81 x 12 mm die-cut optical barbell tag
- * on a 203.2 DPI (8 dots/mm) TSC TTP-244 Plus printer.
- *
- * Physical Roll Layout (with DIRECTION 0,0 hardware origin at top-left of printhead,
- * or DIRECTION 1,0 where origin (0,0) is the left printable flap exiting the printer):
+ * Generates native TSPL2 thermal printer commands dynamically for ANY selected LabelSpec
+ * (81x12, 100x15, 50x25, 38x25, 40x30, 50x50, Vertical 1-Up/2-Up/3-Up) at 203 or 300 DPI.
  */
-export function generateOpticalTagTSPL({
-  shopName = "PUNJAB OPTICALS",
-  category = "FRAME",
-  modelName = "TH 1111 C4 53 with case",
-  priceText = "Rs. 10,900/-",
-  barcodeSku = "TH1111C453",
-  copies = 1,
-  isGaplessContinuous = false,
-  ribbonInstalled = true,
-}: OpticalTagTSPLOptions = {}): string {
-  const sanitize = (str: string) => String(str || "").replace(/"/g, '\\"').trim();
-  const mediaSensorCmd = isGaplessContinuous ? "GAP 0 mm, 0 mm" : "GAP 2 mm, 0 mm";
-  const ribbonCmd = ribbonInstalled ? "SET RIBBON ON" : "SET RIBBON OFF";
-
-  // Using DIRECTION 0,0 with 180-degree rotated elements at X = 251..648
-  // so that when the label exits the front of the TSC TTP-244 Plus:
-  // - Left Flap (physical 0..25 mm = buffer X 648..448) has Shop Name, Category, Model, Price
-  // - Fold Line (physical 25 mm = buffer X 444) has vertical bar
-  // - Middle Flap (physical 25..50 mm = buffer X 444..248) has native Code 128 BARCODE
-  // - Right Rat-Tail (physical 50..81 mm = buffer X 248..0) is 100% blank
-  return [
-    "SIZE 81 mm, 12 mm",
-    mediaSensorCmd,
-    ribbonCmd,
-    "DIRECTION 0,0",
-    "REFERENCE 0,0",
-    "OFFSET 0 mm",
-    "SET PEEL OFF",
-    "SET CUTTER OFF",
-    "SET PARTIAL_CUTTER OFF",
-    "SET TEAR ON",
-    "CLS",
-    // Zone 1: Left Flap Text (rotated 180 deg so it reads left-to-right as tag exits printer)
-    `TEXT 640,88,"1",180,1,1,"${sanitize(shopName)}"`,
-    `TEXT 640,72,"2",180,1,1,"${sanitize(category)}"`,
-    `TEXT 640,50,"1",180,1,1,"${sanitize(modelName)}"`,
-    `TEXT 640,26,"2",180,1,1,"${sanitize(priceText)}"`,
-    // Center Fold Line at X = 444 dots (25.5 mm from physical left edge)
-    "BAR 444,0,2,16",
-    "BAR 444,24,2,16",
-    "BAR 444,48,2,16",
-    "BAR 444,72,2,24",
-    // Zone 2: Native Code 128 Barcode (narrow=1 dot, wide=2 dots, height=52 dots, human-readable=1)
-    `BARCODE 420,82,"128",52,1,180,1,2,"${sanitize(barcodeSku)}"`,
-    `PRINT 1,${Math.max(1, parseInt(String(copies), 10) || 1)}`,
-    "",
-  ].join("\r\n");
-}
-
 export function generateBulkOpticalTagsTSPL(
   items: Array<{ item: BarcodeItem; quantity: number }>,
-  options?: {
-    shopName?: string;
-    isGaplessContinuous?: boolean;
-    ribbonInstalled?: boolean;
-    currencySymbol?: string;
-  }
+  options: BulkThermalCommandOptions = {}
 ): string {
-  const mediaSensorCmd = options?.isGaplessContinuous ? "GAP 0 mm, 0 mm" : "GAP 2 mm, 0 mm";
-  const ribbonCmd = options?.ribbonInstalled === false ? "SET RIBBON OFF" : "SET RIBBON ON";
-  const shopName = options?.shopName || "OPTICAL";
-  const currencySymbol = options?.currencySymbol || "Rs. ";
-
-  const sanitize = (str: string) => String(str || "").replace(/"/g, '\\"').trim();
+  const activeSpec = options.spec || LABEL_SPECS[DEFAULT_BARCODE_PRESET];
+  const dpi = options.dpi === 300 ? 300 : 203;
+  const metrics = resolveRollLayoutMetrics(activeSpec, options.dGumConfig, dpi);
+  const mediaSensorCmd = options.isGaplessContinuous
+    ? "GAP 0 mm, 0 mm"
+    : `GAP ${metrics.gapMm} mm, 0 mm`;
+  const ribbonCmd = options.ribbonInstalled === false ? "SET RIBBON OFF" : "SET RIBBON ON";
+  const directionCmd =
+    activeSpec.type === "dgum-flap" && (options.rotation ?? 180) === 180
+      ? "DIRECTION 0,0"
+      : "DIRECTION 1,0";
+  const shopName = options.customHeader || options.shopName || getDefaultStoreHeader("OPTICAL");
+  const currencySymbol = options.currencySymbol || "Rs. ";
 
   const lines: string[] = [
-    "SIZE 81 mm, 12 mm",
+    `SIZE ${metrics.rollWidthMm} mm, ${metrics.rollHeightMm} mm`,
     mediaSensorCmd,
     ribbonCmd,
-    "DIRECTION 0,0",
+    directionCmd,
     "REFERENCE 0,0",
     "OFFSET 0 mm",
     "SET PEEL OFF",
@@ -1928,32 +2168,253 @@ export function generateBulkOpticalTagsTSPL(
     "SET TEAR ON",
   ];
 
-  for (const entry of items) {
+  // Expand items into queue slots when rollCols > 1 (e.g. Vertical 2-Up / 3-Up)
+  const normalizedEntries: NormalizedThermalEntry[] = items.map((entry) => {
     const item = entry.item;
-    const copies = Math.max(1, entry.quantity || 1);
     const cat = item.category ? item.category.trim().toUpperCase() : "FRAME";
     const displayTitle = resolveDisplayTitle(item.name, item.category, item.brand, item.model, item.productCode || item.sku);
     const numPrice = item.price ? parseFloat(item.price) : 0;
     const priceText = numPrice > 0 ? `${currencySymbol}${numPrice.toLocaleString("en-IN")}/-` : "";
-    const skuCode = item.sku || (item.category ? `${item.category.slice(0, 3).toUpperCase()}-GEN-00001` : "FRM-GEN-00001");
+    const skuCode =
+      item.sku || (item.category ? `${item.category.slice(0, 3).toUpperCase()}-GEN-00001` : "FRM-GEN-00001");
 
-    lines.push(
-      "CLS",
-      `TEXT 640,88,"1",180,1,1,"${sanitize(shopName)}"`,
-      `TEXT 640,72,"2",180,1,1,"${sanitize(cat)}"`,
-      `TEXT 640,50,"1",180,1,1,"${sanitize(displayTitle)}"`,
-      `TEXT 640,26,"2",180,1,1,"${sanitize(priceText)}"`,
-      "BAR 444,0,2,16",
-      "BAR 444,24,2,16",
-      "BAR 444,48,2,16",
-      "BAR 444,72,2,24",
-      `BARCODE 420,82,"128",52,1,180,1,2,"${sanitize(skuCode)}"`,
-      `PRINT 1,${copies}`
-    );
+    return {
+      headerText: shopName,
+      categoryText: cat,
+      titleText: displayTitle,
+      priceText,
+      skuCode,
+      copies: Math.max(1, entry.quantity || 1),
+    };
+  });
+
+  if (metrics.rollCols === 1) {
+    for (const entry of normalizedEntries) {
+      lines.push("CLS");
+      lines.push(...buildTsplSlotCommands(entry, activeSpec, metrics, 0, options));
+      lines.push(`PRINT 1,${entry.copies}`);
+    }
+  } else {
+    // Expand individual copies across multi-column roll rows (e.g. 2-Up / 3-Up)
+    const flatQueue: NormalizedThermalEntry[] = [];
+    for (const entry of normalizedEntries) {
+      for (let i = 0; i < entry.copies; i++) {
+        flatQueue.push(entry);
+      }
+    }
+    for (let i = 0; i < flatQueue.length; i += metrics.rollCols) {
+      lines.push("CLS");
+      for (let col = 0; col < metrics.rollCols; col++) {
+        const slotEntry = flatQueue[i + col];
+        if (!slotEntry) break;
+        lines.push(...buildTsplSlotCommands(slotEntry, activeSpec, metrics, col, options));
+      }
+      lines.push("PRINT 1,1");
+    }
   }
 
   lines.push("");
   return lines.join("\r\n");
+}
+
+export function generateOpticalTagTSPL({
+  spec,
+  dGumConfig,
+  dpi = 203,
+  rotation = 180,
+  shopName = "PUNJAB OPTICALS",
+  customHeader,
+  category = "FRAME",
+  modelName = "TH 1111 C4 53 with case",
+  priceText = "Rs. 10,900/-",
+  barcodeSku = "TH1111C453",
+  copies = 1,
+  isGaplessContinuous = false,
+  ribbonInstalled = true,
+  showBrand = true,
+  showItemName = true,
+  showPrice = true,
+  showSKU = true,
+  showBarcodeText = true,
+  currencySymbol = "Rs. ",
+}: OpticalTagTSPLOptions = {}): string {
+  const numericPrice = parseFloat(String(priceText || "").replace(/[^0-9.]/g, "")) || 0;
+  return generateBulkOpticalTagsTSPL(
+    [
+      {
+        quantity: Math.max(1, parseInt(String(copies), 10) || 1),
+        item: {
+          id: "single-tag",
+          name: modelName,
+          brand: null,
+          model: null,
+          sku: barcodeSku,
+          category,
+          price: numericPrice > 0 ? String(numericPrice) : "",
+        },
+      },
+    ],
+    {
+      spec: spec || LABEL_SPECS[DEFAULT_BARCODE_PRESET],
+      dGumConfig,
+      dpi,
+      rotation,
+      shopName: customHeader || shopName,
+      customHeader: customHeader || shopName,
+      isGaplessContinuous,
+      ribbonInstalled,
+      currencySymbol,
+      showBrand,
+      showItemName,
+      showPrice,
+      showSKU,
+      showBarcodeText,
+    }
+  );
+}
+
+/**
+ * Generates native ZPL2 printer commands dynamically for Zebra thermal printers
+ * across every supported LabelSpec at 203 or 300 DPI.
+ */
+export function generateBulkOpticalTagsZPL(
+  items: Array<{ item: BarcodeItem; quantity: number }>,
+  options: BulkThermalCommandOptions = {}
+): string {
+  const sanitizeZpl = (str: string) => String(str || "").replace(/[\^~]/g, " ").trim();
+  const activeSpec = options.spec || LABEL_SPECS[DEFAULT_BARCODE_PRESET];
+  const dpi = options.dpi === 300 ? 300 : 203;
+  const metrics = resolveRollLayoutMetrics(activeSpec, options.dGumConfig, dpi);
+  const dpm = metrics.dotsPerMm;
+  const toDots = (mm: number) => Math.round(mm * dpm);
+
+  const pw = toDots(metrics.rollWidthMm);
+  const ll = toDots(metrics.rollHeightMm);
+  const lhX = Math.max(0, toDots(metrics.offsetXmm));
+  const lhY = Math.max(0, toDots(metrics.offsetYmm));
+  const shopName = options.customHeader || options.shopName || getDefaultStoreHeader("OPTICAL");
+  const currencySymbol = options.currencySymbol || "Rs. ";
+
+  const showBrand = options.showBrand !== false;
+  const showItemName = options.showItemName !== false;
+  const showPrice = options.showPrice !== false;
+  const showSKU = options.showSKU !== false;
+  const showBarcodeText = options.showBarcodeText !== false;
+
+  const normalizedEntries: NormalizedThermalEntry[] = items.map((entry) => {
+    const item = entry.item;
+    const cat = item.category ? item.category.trim().toUpperCase() : "FRAME";
+    const displayTitle = resolveDisplayTitle(item.name, item.category, item.brand, item.model, item.productCode || item.sku);
+    const numPrice = item.price ? parseFloat(item.price) : 0;
+    const priceText = numPrice > 0 ? `${currencySymbol}${numPrice.toLocaleString("en-IN")}/-` : "";
+    const skuCode =
+      item.sku || (item.category ? `${item.category.slice(0, 3).toUpperCase()}-GEN-00001` : "FRM-GEN-00001");
+
+    return {
+      headerText: shopName,
+      categoryText: cat,
+      titleText: displayTitle,
+      priceText,
+      skuCode,
+      copies: Math.max(1, entry.quantity || 1),
+    };
+  });
+
+  const renderZplSlot = (entry: NormalizedThermalEntry, colIndex: number): string[] => {
+    const out: string[] = [];
+    const colBaseX = toDots(colIndex * metrics.colPitchMm);
+
+    if (activeSpec.type === "dgum-flap" || activeSpec.type === "tag") {
+      const leftMm =
+        activeSpec.type === "dgum-flap"
+          ? metrics.effectiveDGum.section1LengthMm
+          : Math.max(20, Math.round((metrics.rollWidthMm - 30) / 2));
+      const pad = toDots(1.2);
+      const foldX = toDots(leftMm);
+      const rightStart = foldX + toDots(2);
+      const bcH = Math.max(32, toDots(Math.max(5.5, metrics.rollHeightMm - 5.5)));
+
+      if (showBrand) out.push(`^FO${pad},${toDots(1)}^A0N,${toDots(2)},${toDots(2)}^FD${sanitizeZpl(entry.headerText)}^FS`);
+      out.push(`^FO${pad},${toDots(3.3)}^A0N,${toDots(2.2)},${toDots(2.2)}^FD${sanitizeZpl(entry.categoryText)}^FS`);
+      if (showItemName) out.push(`^FO${pad},${toDots(5.8)}^A0N,${toDots(2)},${toDots(2)}^FD${sanitizeZpl(entry.titleText)}^FS`);
+      if (showPrice && entry.priceText) {
+        out.push(`^FO${pad},${toDots(Math.max(8, metrics.rollHeightMm - 3.2))}^A0N,${toDots(2.3)},${toDots(2.3)}^FD${sanitizeZpl(entry.priceText)}^FS`);
+      }
+      out.push(`^FO${foldX},0^GB2,${ll},2^FS`);
+      out.push(
+        `^FO${rightStart},${toDots(1.5)}^BY1,2,${bcH}^BCN,${bcH},${showBarcodeText ? "Y" : "N"},N,N^FD${sanitizeZpl(entry.skuCode)}^FS`
+      );
+      return out;
+    }
+
+    if (activeSpec.type === "vertical-tag") {
+      const wingLenDots = toDots(Math.min(28, Math.round(metrics.rollHeightMm * 0.34)));
+      const bcH = Math.max(28, toDots(Math.max(4.5, metrics.colWidthMm * 0.42)));
+      if (showBrand) {
+        out.push(`^FO${colBaseX + toDots(metrics.colWidthMm - 3)},${toDots(2)}^A0R,${toDots(2.2)},${toDots(2.2)}^FD${sanitizeZpl(entry.headerText)}^FS`);
+      }
+      if (showItemName) {
+        out.push(`^FO${colBaseX + toDots(metrics.colWidthMm - 6)},${toDots(2)}^A0R,${toDots(2)},${toDots(2)}^FD${sanitizeZpl(entry.titleText)}^FS`);
+      }
+      if (showPrice && entry.priceText) {
+        out.push(`^FO${colBaseX + toDots(1.5)},${toDots(2)}^A0R,${toDots(2.4)},${toDots(2.4)}^FD${sanitizeZpl(entry.priceText)}^FS`);
+      }
+      out.push(`^FO${colBaseX + toDots(1)},${wingLenDots}^GB${toDots(Math.max(4, metrics.colWidthMm - 2))},2,2^FS`);
+      out.push(
+        `^FO${colBaseX + toDots(2)},${wingLenDots + toDots(2)}^BY1,2,${bcH}^BCR,${bcH},${showBarcodeText ? "Y" : "N"},N,N^FD${sanitizeZpl(entry.skuCode)}^FS`
+      );
+      return out;
+    }
+
+    const leftX = toDots(2.2);
+    const bcH = Math.max(40, Math.min(toDots(metrics.rollHeightMm * 0.44), toDots(14)));
+    if (showBrand) out.push(`^FO${leftX},${toDots(1.5)}^A0N,${toDots(2.8)},${toDots(2.8)}^FD${sanitizeZpl(entry.headerText)}^FS`);
+    if (showItemName) out.push(`^FO${leftX},${toDots(5)}^A0N,${toDots(2.2)},${toDots(2.2)}^FD${sanitizeZpl(entry.titleText)}^FS`);
+    out.push(
+      `^FO${leftX},${toDots(8.5)}^BY${metrics.rollWidthMm >= 48 ? 2 : 1},2,${bcH}^BCN,${bcH},${showBarcodeText ? "Y" : "N"},N,N^FD${sanitizeZpl(entry.skuCode)}^FS`
+    );
+    const footerLine = [showPrice ? entry.priceText : "", showSKU ? entry.skuCode : ""].filter(Boolean).join("  ");
+    if (footerLine) {
+      out.push(`^FO${leftX},${toDots(Math.max(16, metrics.rollHeightMm - 4))}^A0N,${toDots(2.6)},${toDots(2.6)}^FD${sanitizeZpl(footerLine)}^FS`);
+    }
+    return out;
+  };
+
+  const blocks: string[] = [];
+  if (metrics.rollCols === 1) {
+    for (const entry of normalizedEntries) {
+      blocks.push(
+        [
+          "^XA",
+          `^PW${pw}`,
+          `^LL${ll}`,
+          `^LH${lhX},${lhY}`,
+          "^CI28",
+          ...renderZplSlot(entry, 0),
+          `^PQ${entry.copies},0,1,Y`,
+          "^XZ",
+        ].join("\r\n")
+      );
+    }
+  } else {
+    const flatQueue: NormalizedThermalEntry[] = [];
+    for (const entry of normalizedEntries) {
+      for (let i = 0; i < entry.copies; i++) {
+        flatQueue.push(entry);
+      }
+    }
+    for (let i = 0; i < flatQueue.length; i += metrics.rollCols) {
+      const slotLines: string[] = [];
+      for (let col = 0; col < metrics.rollCols; col++) {
+        const slotEntry = flatQueue[i + col];
+        if (!slotEntry) break;
+        slotLines.push(...renderZplSlot(slotEntry, col));
+      }
+      blocks.push(["^XA", `^PW${pw}`, `^LL${ll}`, `^LH${lhX},${lhY}`, "^CI28", ...slotLines, "^PQ1,0,1,Y", "^XZ"].join("\r\n"));
+    }
+  }
+
+  return blocks.join("\r\n") + "\r\n";
 }
 
 export function downloadTSPLPrnFile(tsplContent: string, fileName = "tsc_optical_tags.prn"): void {

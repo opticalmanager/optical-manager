@@ -89,5 +89,6 @@ export const invoices = pgTable("invoices", {
   deletedAtIdx: index("invoices_deleted_at_idx").on(table.deletedAt),
   shopCreatedIdx: index("invoices_shop_created_idx").on(table.shopId, table.createdAt),
   orgCreatedIdx: index("invoices_org_created_idx").on(table.organizationId, table.createdAt),
+  createdAtIdx: index("invoices_created_at_idx").on(table.createdAt),
   shopStatusIdx: index("invoices_shop_status_idx").on(table.shopId, table.status),
 }));

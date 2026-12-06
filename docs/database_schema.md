@@ -639,3 +639,12 @@ Eliminates full-table sequential scans and Cloudflare 524 timeouts under 40k+ in
   - `inventory_shop_active_cursor_idx` `(shop_id, is_active, id)`
   - `invoice_items_shop_invoice_idx` `(shop_id, invoice_id)`
 
+### Super Admin Control Panel Performance Indexes (`db/migrations/0022_admin_perf_indexes.sql`)
+Eliminates cross-tenant full-table scans and CloudFront 504 timeouts on `admin.opticalmanager.in`:
+- `invoices`: `invoices_created_at_idx` `(created_at)`
+- `shops`: `shops_org_id_idx` `(organization_id)`
+- `profiles`: `profiles_org_role_idx` `(organization_id, role)`, `profiles_role_idx` `(role)`
+- `subscriptions`: `subscriptions_status_period_end_idx` `(status, current_period_end)`
+- `demo_requests`: `demo_requests_created_at_idx` `(created_at)`
+- `addon_usage_logs`: `addon_usage_created_at_idx` `(created_at)`
+

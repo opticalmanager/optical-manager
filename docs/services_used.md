@@ -92,3 +92,9 @@ This document provides a comprehensive inventory of all external SaaS APIs, clou
   - Meta Free Tier: 1,000 free service conversations per month (**$0.00**).
   - Marketing conversations: Billed at standard Meta country conversation rates (e.g., ~₹0.80 per marketing conversation in India).
 
+### 9. Optical Manager Desktop Assistant (WhatsApp Utility + Native Barcode Print Bridge)
+- **Primary Function**: Companion Windows Electron desktop application (`optical-manager-desktop-wa`) paired per store branch (`OM_WA_...` pairing key), providing:
+  1. **Local WhatsApp Utility Dispatch (`baileys` + `whatsapp_dispatch_queue`)**: Delivers automated order/invoice/prescription links directly from the store counter's PC.
+  2. **Native Windows Barcode Print Bridge (`127.0.0.1:47821`)**: Replaces third-party QZ Tray software with a $0 zero-licensing local HTTP loopback bridge and isolated `PRINT_PENDING` Supabase Cloud Relay. Dispatches both Win32 `winspool.drv` `RAW` TSPL2/ZPL2 commands (203/300 DPI) and pixel-exact hidden Electron `BrowserWindow` silent prints (`margins: none`, `scaleFactor: 100`, exact millimeter `pageSize`) across TSC, Zebra, TVS, and standard A4/A5 printers.
+- **Cost Analysis**: **$0.00 / month** (eliminates third-party QZ Tray `$749/year` commercial signing certificate costs).
+

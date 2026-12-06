@@ -32,7 +32,6 @@ import {
   type LabelSizePreset,
   buildBulkLabelsHtml,
   buildBarcodeSvgString,
-  printBarcodeDocument,
   resolveDisplayTitle,
   BarcodeItem,
   loadBarcodePreferences,
@@ -43,7 +42,10 @@ import {
   formatStoreHeaderForLabel,
   generateBulkOpticalTagsTSPL,
   downloadTSPLPrnFile,
+  resolvePrintPageDimensionsMm,
 } from "@/utils/barcode.utils";
+import { dispatchBarcodePrintJob } from "@/lib/desktop-print";
+import { DesktopPrinterBar, type DesktopPrinterSelection } from "@/components/shop/DesktopPrinterBar";
 import { getActiveOrganizationNameAction } from "@/actions/organization.actions";
 
 export interface BulkBarcodeProduct {
@@ -75,6 +77,13 @@ export function PurchaseBulkBarcodeModal({
   const [customHeader, setCustomHeader] = useState<string>(() => getDefaultStoreHeader("OPTICAL STORE"));
   const [rotation, setRotation] = useState<0 | 180>(0);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
+  const [desktopPrinter, setDesktopPrinter] = useState<DesktopPrinterSelection>({
+    reachable: false,
+    printerName: "",
+    engineMode: "AUTO",
+    dpi: 203,
+  });
+  const [isPrinting, setIsPrinting] = useState(false);
 
   // Hydrate preferences automatically from localStorage on client mount
   useEffect(() => {
@@ -82,12 +91,7 @@ export function PurchaseBulkBarcodeModal({
     const storeHeader = getDefaultStoreHeader();
     if (saved) {
       if (saved.preset && LABEL_SPECS[saved.preset]) {
-        if (saved.preset === "81x12 mm (Vertical 2-Up)" || saved.preset === "81x12 mm (Vertical 1-Up)") {
-          setSelectedPreset("81x12 mm (D-Gum Flap Tag)");
-          saveBarcodePreferences({ preset: "81x12 mm (D-Gum Flap Tag)" });
-        } else {
-          setSelectedPreset(saved.preset);
-        }
+        setSelectedPreset(saved.preset);
       }
       if (saved.paperSize) {
         setPaperSize(saved.paperSize);
@@ -277,8 +281,9 @@ export function PurchaseBulkBarcodeModal({
     });
   };
 
-  // Dispatch batch print with zero lag
-  const handleExecutePrint = () => {
+  // Dispatch batch print via Desktop Print Bridge (fallback to browser print)
+  const handleExecutePrint = async () => {
+    if (isPrinting) return;
     const itemsToPrint: Array<{ item: BarcodeItem; quantity: number }> = [];
 
     initialProducts.forEach((p, idx) => {
@@ -316,17 +321,38 @@ export function PurchaseBulkBarcodeModal({
       rotation,
     });
 
-    const success = printBarcodeDocument(html);
-    if (!success) {
-      toast.error("Could not trigger printer. Please check browser print permissions.");
-    } else {
-      if (paperSize === "continuous") {
-        toast.info("Thermal Print: In the print dialog, select your Thermal Printer & set Margins to 'None'.", {
-          duration: 6000,
-        });
+    setIsPrinting(true);
+    try {
+      const res = await dispatchBarcodePrintJob({
+        html,
+        spec: currentSpec,
+        paperSize,
+        dGumConfig: currentSpec.dGumConfig,
+        items: itemsToPrint,
+        shopName: customHeader || undefined,
+        customHeader: customHeader || undefined,
+        currencySymbol: "Rs. ",
+        isGaplessContinuous: false,
+        ribbonInstalled: true,
+        printerName: desktopPrinter.printerName,
+        engineMode: desktopPrinter.engineMode,
+        dpi: desktopPrinter.dpi,
+        rotation,
+      });
+
+      if (res.via === "browser") {
+        if (paperSize === "continuous") {
+          toast.info("Thermal Print: Select your Thermal Printer, Scale 100%, & Margins 'None'.", {
+            duration: 5000,
+          });
+        }
+        toast.success(`Dispatched ${totalLabels} barcode labels (${currentSpec.displayName}) to browser print.`);
+      } else {
+        toast.success(res.message || `Printed ${totalLabels} barcode labels silently!`);
       }
-      toast.success(`Dispatched ${totalLabels} barcode labels (${currentSpec.displayName}) to printer.`);
       onClose();
+    } finally {
+      setIsPrinting(false);
     }
   };
 
@@ -362,13 +388,19 @@ export function PurchaseBulkBarcodeModal({
     }
 
     const tspl = generateBulkOpticalTagsTSPL(itemsToPrint, {
+      spec: currentSpec,
+      dGumConfig: currentSpec.dGumConfig,
+      dpi: desktopPrinter.dpi,
+      rotation,
       shopName: formatStoreHeaderForLabel(customHeader, 15),
+      customHeader: formatStoreHeaderForLabel(customHeader, 15),
       currencySymbol: "Rs. ",
     });
 
+    const dims = resolvePrintPageDimensionsMm(currentSpec, "continuous", currentSpec.dGumConfig);
     const safeInv = (invoiceNumber || "batch").replace(/[^a-zA-Z0-9_-]/g, "_");
-    downloadTSPLPrnFile(tspl, `tsc_bulk_tags_${safeInv}.prn`);
-    toast.success(`Downloaded bulk TSC TSPL .PRN file for ${totalLabels} labels! Ready for TSC TTP-244 Plus.`);
+    downloadTSPLPrnFile(tspl, `tsc_bulk_${safeInv}_${dims.width}x${dims.height}mm.prn`);
+    toast.success(`Downloaded native TSPL .PRN (${dims.width}×${dims.height} mm) for ${totalLabels} labels!`);
   };
 
   // Format currency
@@ -380,6 +412,9 @@ export function PurchaseBulkBarcodeModal({
   // Groups of presets
   const tagPresets: LabelSizePreset[] = [
     "81x12 mm (D-Gum Flap Tag)",
+    "100x15 mm (D-Gum Flap Tag)",
+    "81x12 mm (Vertical 2-Up)",
+    "81x12 mm (Vertical 1-Up)",
     "100x15 mm (Vertical 3-Up)",
     "100x15 mm (Vertical 2-Up)",
     "100x15 mm (Vertical 1-Up)",
@@ -582,7 +617,11 @@ export function PurchaseBulkBarcodeModal({
                       <strong className="text-slate-800">1. Destination:</strong> Select <strong>TSC TTP-244 Plus</strong> (or your Thermal Printer).
                     </div>
                     <div className="bg-white/90 p-1.5 rounded-lg border border-blue-200">
-                      <strong className="text-slate-800">2. Paper Size:</strong> Select <strong>USER</strong> (In Windows printer preferences, set to <strong>Width: 81mm, Height: 12mm</strong>).
+                      <strong className="text-slate-800">2. Paper Size:</strong> Auto-calibrated in Desktop Bridge — or if using browser dialog, set{" "}
+                      <strong>
+                        Width: {resolvePrintPageDimensionsMm(currentSpec, "continuous", currentSpec.dGumConfig).width}mm, Height:{" "}
+                        {resolvePrintPageDimensionsMm(currentSpec, "continuous", currentSpec.dGumConfig).height}mm
+                      </strong>.
                     </div>
                     <div className="bg-white/90 p-1.5 rounded-lg border border-blue-200">
                       <strong className="text-slate-800">3. Scale:</strong> Select <strong>Scale: 100%</strong> (⚠️ <em>Do NOT use &quot;Fit to page width&quot;</em>).
@@ -1591,10 +1630,17 @@ export function PurchaseBulkBarcodeModal({
                 </div>
               </div>
 
+              {/* Desktop Print Bridge */}
+              <DesktopPrinterBar active={isOpen} onChange={setDesktopPrinter} />
+
               {/* Status Banner */}
               <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-100 text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
                 <CheckCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>Zero-lag print engine ready. Spooled directly to printer without lag.</span>
+                <span>
+                  {desktopPrinter.reachable && desktopPrinter.engineMode !== "BROWSER"
+                    ? `1-click silent Desktop Print Bridge ready (${desktopPrinter.printerName || "Windows Default"}).`
+                    : "Zero-lag print engine ready. Spooled cleanly to printer."}
+                </span>
               </div>
             </div>
 
@@ -1627,7 +1673,7 @@ export function PurchaseBulkBarcodeModal({
               disabled={totalLabels === 0}
               onClick={handleDownloadBulkTSPL}
               className="h-8.5 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title="Download direct TSPL .PRN file for TSC TTP-244 Plus"
+              title="Download direct TSPL .PRN file for thermal label printers"
             >
               <Download className="h-3.5 w-3.5 text-emerald-600" />
               <span>Direct Thermal (.PRN)</span>
@@ -1635,12 +1681,18 @@ export function PurchaseBulkBarcodeModal({
 
             <button
               type="button"
-              disabled={totalLabels === 0}
+              disabled={totalLabels === 0 || isPrinting}
               onClick={handleExecutePrint}
               className="h-8.5 px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-50"
             >
               <Printer className="h-3.5 w-3.5" />
-              <span>Print {totalLabels} Barcodes Now</span>
+              <span>
+                {isPrinting
+                  ? "Printing..."
+                  : desktopPrinter.reachable && desktopPrinter.engineMode !== "BROWSER"
+                  ? `1-Click Print ${totalLabels} Barcodes`
+                  : `Print ${totalLabels} Barcodes Now`}
+              </span>
             </button>
           </div>
         </footer>

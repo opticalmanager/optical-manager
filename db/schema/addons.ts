@@ -58,6 +58,7 @@ export const addonUsageLogs = pgTable(
   (table) => ({
     orgDateIdx: index("addon_usage_org_date_idx").on(table.organizationId, table.createdAt),
     addonKeyIdx: index("addon_usage_key_idx").on(table.addonKey),
+    createdAtIdx: index("addon_usage_created_at_idx").on(table.createdAt),
   })
 );
 
