@@ -4,6 +4,7 @@ import { db } from "@/lib/drizzle";
 import { prescriptions, customers } from "@/db/schema";
 import { eq, and, desc, or, ilike, sql } from "drizzle-orm";
 import type { Prescription, NewPrescription } from "@/types";
+import type { PrescriptionClinicalMeta } from "@/db/schema/prescriptions";
 import { sanitizePrescriptionRow } from "@/lib/numeric-sanitize";
 
 export interface PrescriptionLedgerItem {
@@ -15,15 +16,21 @@ export interface PrescriptionLedgerItem {
   rxNumber: string | null;
   rxCategory: string;
   prescriptionType: string;
+  lensType: string | null;
   doctorName: string | null;
   prescribedBy: string | null;
   prescribedAt: string | null;
   rightSphere: string | null;
   rightCylinder: string | null;
   rightAxis: string | null;
+  rightAdd: string | null;
+  rightNv: string | null;
   leftSphere: string | null;
   leftCylinder: string | null;
   leftAxis: string | null;
+  leftAdd: string | null;
+  leftNv: string | null;
+  clinicalMeta: PrescriptionClinicalMeta | null;
   createdAt: Date;
 }
 
@@ -94,15 +101,21 @@ export async function getPrescriptionsPaginatedByShop(options: {
         rxNumber: prescriptions.rxNumber,
         rxCategory: prescriptions.rxCategory,
         prescriptionType: prescriptions.prescriptionType,
+        lensType: prescriptions.lensType,
         doctorName: prescriptions.doctorName,
         prescribedBy: prescriptions.prescribedBy,
         prescribedAt: prescriptions.prescribedAt,
         rightSphere: prescriptions.rightSphere,
         rightCylinder: prescriptions.rightCylinder,
         rightAxis: prescriptions.rightAxis,
+        rightAdd: prescriptions.rightAdd,
+        rightNv: prescriptions.rightNv,
         leftSphere: prescriptions.leftSphere,
         leftCylinder: prescriptions.leftCylinder,
         leftAxis: prescriptions.leftAxis,
+        leftAdd: prescriptions.leftAdd,
+        leftNv: prescriptions.leftNv,
+        clinicalMeta: prescriptions.clinicalMeta,
         createdAt: prescriptions.createdAt,
       })
       .from(prescriptions)

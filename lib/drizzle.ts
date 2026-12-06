@@ -42,8 +42,6 @@ const client =
     connect_timeout: 10, // 10 seconds connection timeout
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalThis.__postgresClient = client;
-}
+globalThis.__postgresClient = client;
 
 export const db = drizzle(client, { schema });

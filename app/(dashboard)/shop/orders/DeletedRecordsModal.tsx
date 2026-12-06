@@ -26,14 +26,25 @@ import { restoreOrderAction } from "@/actions/order.actions";
 import type { DeletedOrderItem } from "@/services/order.service";
 
 interface DeletedRecordsModalProps {
-  deletedOrders: DeletedOrderItem[];
+  deletedOrders?: DeletedOrderItem[];
+  deletedCount?: number;
+  shopId?: string;
 }
 
-export function DeletedRecordsModal({ deletedOrders: initialDeletedOrders }: DeletedRecordsModalProps) {
+export function DeletedRecordsModal({
+  deletedOrders: initialDeletedOrders = [],
+  deletedCount: initialDeletedCount,
+  shopId,
+}: DeletedRecordsModalProps) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [deletedOrdersList, setDeletedOrdersList] = useState<DeletedOrderItem[]>(initialDeletedOrders);
+  const [badgeCount, setBadgeCount] = useState<number>(
+    initialDeletedCount ?? initialDeletedOrders.length
+  );
+  const [hasLoadedFromApi, setHasLoadedFromApi] = useState(initialDeletedOrders.length > 0);
+  const [isLoadingList, setIsLoadingList] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [orderToRetrieve, setOrderToRetrieve] = useState<DeletedOrderItem | null>(null);
@@ -44,8 +55,40 @@ export function DeletedRecordsModal({ deletedOrders: initialDeletedOrders }: Del
   }, []);
 
   useEffect(() => {
-    setDeletedOrdersList(initialDeletedOrders);
-  }, [initialDeletedOrders]);
+    if (initialDeletedOrders.length > 0) {
+      setDeletedOrdersList(initialDeletedOrders);
+      setHasLoadedFromApi(true);
+      setBadgeCount(initialDeletedCount ?? initialDeletedOrders.length);
+    } else if (typeof initialDeletedCount === "number") {
+      setBadgeCount(initialDeletedCount);
+    }
+  }, [initialDeletedOrders, initialDeletedCount]);
+
+  // Lazy-fetch full deleted order details only when the user opens the modal
+  useEffect(() => {
+    if (!isOpen || hasLoadedFromApi) return;
+    let active = true;
+    setIsLoadingList(true);
+    const qs = shopId ? `?shopId=${encodeURIComponent(shopId)}` : "";
+    fetch(`/api/orders/deleted${qs}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Failed to load"))))
+      .then((json) => {
+        if (!active) return;
+        const rows = Array.isArray(json?.deletedOrders) ? json.deletedOrders : [];
+        setDeletedOrdersList(rows);
+        setBadgeCount(rows.length);
+        setHasLoadedFromApi(true);
+      })
+      .catch(() => {
+        if (active) toast.error("Failed to fetch deleted records.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingList(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, hasLoadedFromApi, shopId]);
 
   const filteredOrders = deletedOrdersList.filter((order) => {
     if (!searchQuery.trim()) return true;
@@ -65,7 +108,11 @@ export function DeletedRecordsModal({ deletedOrders: initialDeletedOrders }: Del
         const res = await restoreOrderAction(order.orderId || order.invoiceId);
         if (res.success) {
           toast.success(res.message);
-          setDeletedOrdersList((prev) => prev.filter((o) => o.id !== order.id));
+          setDeletedOrdersList((prev) => {
+            const next = prev.filter((o) => o.id !== order.id);
+            setBadgeCount(next.length);
+            return next;
+          });
           setOrderToRetrieve(null);
           router.refresh();
         } else {
@@ -90,9 +137,9 @@ export function DeletedRecordsModal({ deletedOrders: initialDeletedOrders }: Del
       >
         <ArchiveRestore className="h-4 w-4 text-slate-500" />
         <span>Deleted Records</span>
-        {deletedOrdersList.length > 0 && (
+        {badgeCount > 0 && (
           <span className="ml-0.5 px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-700 rounded-full border border-slate-200">
-            {deletedOrdersList.length}
+            {badgeCount}
           </span>
         )}
       </Button>
@@ -126,7 +173,7 @@ export function DeletedRecordsModal({ deletedOrders: initialDeletedOrders }: Del
                       Deleted Records
                     </h3>
                     <Badge variant="outline" className="text-[10px] font-black border-slate-200 text-slate-600 bg-white px-2 py-0.5 rounded-full">
-                      {deletedOrdersList.length} Record{deletedOrdersList.length !== 1 ? "s" : ""}
+                      {badgeCount} Record{badgeCount !== 1 ? "s" : ""}
                     </Badge>
                   </div>
                   <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
@@ -165,7 +212,12 @@ export function DeletedRecordsModal({ deletedOrders: initialDeletedOrders }: Del
 
             {/* List / Table Area */}
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 bg-white space-y-3">
-              {filteredOrders.length > 0 ? (
+              {isLoadingList ? (
+                <div className="py-14 flex flex-col items-center justify-center gap-2 text-slate-400">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#0a52c3]" />
+                  <p className="text-xs font-bold text-slate-500">Loading deleted records...</p>
+                </div>
+              ) : filteredOrders.length > 0 ? (
                 <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden shadow-2xs">
                   {filteredOrders.map((order) => {
                     const deletedDateStr = new Date(order.deletedAt).toLocaleDateString("en-IN", {

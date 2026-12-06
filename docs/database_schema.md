@@ -307,28 +307,29 @@ Stores incremental payment receipts (`PPS-shopNum-YYYY-NNNN`) linking invoices a
 | `customerId` | `uuid` | FK -> `customers.id` (CASCADE), INDEXED | Patient reference |
 | `shopId` | `uuid` | FK -> `shops.id` (CASCADE), INDEXED | Outlet store location |
 | `rxNumber` | `varchar(50)` | NULLABLE, INDEXED | Clinical Rx identifier (e.g. `PR-8821`) |
-| `rxCategory` | `varchar(50)` | NOT NULL, DEFAULT 'SPECT_RX' | Refraction tab (`SPECT_RX`, `CL_RX`, `DISTANCE`, `NEAR`) |
+| `rxCategory` | `varchar(50)` | NOT NULL, DEFAULT 'SPECTACLES' | Refraction mode (`SPECTACLES`, `CONTACT_LENS`, `DISTANCE`, `NEAR`) |
 | `prescriptionType`| `prescription_type` | NOT NULL, DEFAULT 'DISTANCE' | Vision correction category (`DISTANCE`, `NEAR`) |
-| `sphOd` | `decimal(4,2)` | NULLABLE | Right Eye (OD/RE) sphere power diopter |
-| `cylOd` | `decimal(4,2)` | NULLABLE | Right Eye (OD/RE) cylinder power diopter |
-| `axisOd` | `integer` | NULLABLE | Right Eye (OD/RE) astigmatism axis (1° to 180°) |
-| `addOd` | `decimal(4,2)` | NULLABLE | Right Eye (OD/RE) presbyopia addition diopter |
-| `vaOd` | `varchar(20)` | NULLABLE | Right Eye (OD/RE) visual acuity (6/6, 20/20, N6) |
-| `pdOd` | `decimal(4,2)` | NULLABLE | Right Eye monocular pupillary distance (mm) |
-| `caddRight` | `varchar(20)` | NULLABLE | Right Eye contact lens addition / intermediate power |
-| `sphOs` | `decimal(4,2)` | NULLABLE | Left Eye (OS/LE) sphere power diopter |
-| `cylOs` | `decimal(4,2)` | NULLABLE | Left Eye (OS/LE) cylinder power diopter |
-| `axisOs` | `integer` | NULLABLE | Left Eye (OS/LE) astigmatism axis (1° to 180°) |
-| `addOs` | `decimal(4,2)` | NULLABLE | Left Eye (OS/LE) presbyopia addition diopter |
-| `vaOs` | `varchar(20)` | NULLABLE | Left Eye (OS/LE) visual acuity (6/6, 20/20, N6) |
-| `pdOs` | `decimal(4,2)` | NULLABLE | Left Eye monocular pupillary distance (mm) |
-| `caddLeft` | `varchar(20)` | NULLABLE | Left Eye contact lens addition / intermediate power |
-| `pd` | `decimal(4,2)` | NULLABLE | Total binocular pupillary distance (mm) |
-| `lensType` | `varchar(50)` | NULLABLE | Lens design (`SINGLE_VISION`, `BIFOCAL`, `PROGRESSIVE`, `BLUE_CUT`, `ANTI_REFLECTIVE`, `PHOTOCHROMIC`, `HIGH_INDEX`, `POLARIZED`) |
-| `optometristName` | `varchar(255)` | NULLABLE | Testing optometrist name |
+| `rightSphere` | `decimal(5,2)` | NULLABLE | Right Eye (OD/RE) sphere power diopter |
+| `rightCylinder` | `decimal(5,2)` | NULLABLE | Right Eye (OD/RE) cylinder power diopter |
+| `rightAxis` | `decimal(5,1)` | NULLABLE | Right Eye (OD/RE) astigmatism axis (1° to 180°) |
+| `rightAdd` | `decimal(4,2)` | NULLABLE | Right Eye (OD/RE) presbyopia addition diopter |
+| `rightNv` | `varchar(50)` | NULLABLE | Right Eye (OD/RE) visual acuity (e.g. `6/6`, `6/9`, `N/6`) |
+| `caddRight` | `varchar(50)` | NULLABLE | Right Eye contact lens / intermediate addition power |
+| `leftSphere` | `decimal(5,2)` | NULLABLE | Left Eye (OS/LE) sphere power diopter |
+| `leftCylinder` | `decimal(5,2)` | NULLABLE | Left Eye (OS/LE) cylinder power diopter |
+| `leftAxis` | `decimal(5,1)` | NULLABLE | Left Eye (OS/LE) astigmatism axis (1° to 180°) |
+| `leftAdd` | `decimal(4,2)` | NULLABLE | Left Eye (OS/LE) presbyopia addition diopter |
+| `leftNv` | `varchar(50)` | NULLABLE | Left Eye (OS/LE) visual acuity (e.g. `6/6`, `6/9`, `N/6`) |
+| `caddLeft` | `varchar(50)` | NULLABLE | Left Eye contact lens / intermediate addition power |
+| `pd` | `decimal(4,1)` | NULLABLE | Total binocular pupillary distance (mm) |
+| `pdRight` | `decimal(4,1)` | NULLABLE | Right Eye monocular pupillary distance (mm) |
+| `pdLeft` | `decimal(4,1)` | NULLABLE | Left Eye monocular pupillary distance (mm) |
+| `lensType` | `varchar(100)` | NULLABLE | Lens design (`Single Vision`, `Bifocal`, `Progressive`, `Contact Lens`, etc.) |
 | `doctorName` | `varchar(255)` | NULLABLE | Prescribing doctor / ophthalmologist |
-| `prescribedDate` | `date` | NULLABLE | Clinical examination / prescription date |
-| `notes` | `text` | NULLABLE | Clinical remarks and dispensation notes |
+| `prescribedBy` | `varchar(255)` | NULLABLE | Testing optometrist name |
+| `prescribedAt` | `date` | NULLABLE | Clinical examination / prescription date |
+| `notes` | `text` | NULLABLE | Clinical remarks, dispensation notes, or legacy CSV anomaly flags |
+| `clinicalMeta` | `jsonb` | NULLABLE | Structured clinical metadata (`cl`: `rightBc`/`leftBc`/`rightDia`/`leftDia`/`rightKrdv`/`leftKrdv`/`rightKrdh`/`leftKrdh`/`addTier`, `specs`: `rightBase`/`leftBase`/`rightPrism`/`leftPrism`, `sourceOrderNo`, `rawAnomalies`) — added via `0020_prescription_clinical_meta.sql` |
 | `createdAt` | `timestamp` | NOT NULL, defaultNow() | Record creation timestamp |
 | `updatedAt` | `timestamp` | NOT NULL, defaultNow() | Record update timestamp |
 
@@ -635,4 +636,24 @@ Added high-volume multi-branch composite indexes for sub-millisecond pagination 
 - `receipts`: `receipts_shop_created_idx` `(shop_id, created_at)`
 - `inventory`: `inventory_org_active_idx` `(organization_id, is_active)`
 - `orders`: `orders_shop_created_idx` `(shop_id, created_at)`, `orders_org_created_idx` `(organization_id, created_at)`
+
+### Trigram GIN, Partial & Keyset Cursor Indexes (`db/migrations/0019_search_and_perf_indexes.sql`)
+Eliminates full-table sequential scans and Cloudflare 524 timeouts under 40k+ invoice / 60k+ SKU loads:
+- **GIN Trigram (`pg_trgm`) Search Indexes**:
+  - `invoices_invoice_number_trgm_idx` on `invoices(invoice_number gin_trgm_ops)`
+  - `orders_order_number_trgm_idx` on `orders(order_number gin_trgm_ops)`
+  - `customers_full_name_trgm_idx` on `customers(full_name gin_trgm_ops)`
+  - `customers_phone_trgm_idx` on `customers(phone gin_trgm_ops)`
+  - `invoice_items_description_trgm_idx` on `invoice_items(description gin_trgm_ops)`
+- **Partial Operational Indexes**:
+  - `prescriptions_org_doctor_idx` on `prescriptions(organization_id, doctor_name) WHERE doctor_name IS NOT NULL AND doctor_name <> ''`
+  - `customers_org_referred_idx` on `customers(organization_id, referred_by) WHERE referred_by IS NOT NULL AND referred_by <> ''`
+  - `inventory_org_low_stock_idx` on `inventory(organization_id) WHERE is_active = true AND quantity <= min_quantity`
+  - `invoices_shop_deleted_idx` on `invoices(shop_id) WHERE deleted_at IS NOT NULL`
+  - `orders_shop_deleted_idx` on `orders(shop_id) WHERE deleted_at IS NOT NULL`
+- **Keyset Cursor & Scoped Line-Item Indexes**:
+  - `customers_org_id_cursor_idx` `(organization_id, id)`
+  - `inventory_org_active_cursor_idx` `(organization_id, is_active, id)`
+  - `inventory_shop_active_cursor_idx` `(shop_id, is_active, id)`
+  - `invoice_items_shop_invoice_idx` `(shop_id, invoice_id)`
 

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getCurrentUser } from "@/services/auth.service";
-import { getOrdersDashboardData, getDeletedOrders, TimeframeType } from "@/services/order.service";
+import { getOrdersDashboardData, getDeletedOrdersCount, TimeframeType } from "@/services/order.service";
 import { getShopsByOrganization } from "@/services/shop.service";
 import { canUserEditOrders, canUserDeleteOrders, hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
@@ -96,7 +96,7 @@ export default async function OrdersDashboardPage({
     reminders: [] as any[],
     totalCount: 0,
   };
-  let deletedOrders: any[] = [];
+  let deletedCount = 0;
 
   try {
     const timeoutPromise = new Promise<never>((_, reject) =>
@@ -117,13 +117,13 @@ export default async function OrdersDashboardPage({
           hasDues,
         }),
         canDelete && user?.organizationId
-          ? getDeletedOrders(shopId, user.organizationId)
-          : Promise.resolve([]),
+          ? getDeletedOrdersCount(shopId, user.organizationId)
+          : Promise.resolve(0),
       ]),
       timeoutPromise,
     ]);
     dashboardData = results[0];
-    deletedOrders = results[1];
+    deletedCount = results[1];
   } catch (err) {
     console.warn("[OrdersDashboardPage] Failed to fetch orders from database (offline/timeout fallback):", err);
   }
@@ -148,7 +148,7 @@ export default async function OrdersDashboardPage({
         <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
           {/* Deleted Records Action Button (Restricted to Owners and Admins) */}
           {canDelete && (
-            <DeletedRecordsModal deletedOrders={deletedOrders} />
+            <DeletedRecordsModal deletedCount={deletedCount} shopId={shopId} />
           )}
           <OrderHeaderActions />
         </div>

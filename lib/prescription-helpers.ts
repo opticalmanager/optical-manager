@@ -1,32 +1,89 @@
 import type { Prescription } from "@/types";
+import type { PrescriptionClinicalMeta } from "@/db/schema/prescriptions";
 import { safeToISODate } from "./invoice-helpers";
+import { isZeroNumericToken } from "./numeric-sanitize";
 
 /**
- * Checks whether a prescription row has any clinical optical measurement populated.
+ * Strips meaningless zero noise ("0.00", "0.0") from secondary clinical Rx strings for UI/PDF fidelity.
+ */
+export function stripRxZeroNoise(val: unknown): string {
+  if (val === null || val === undefined) return "";
+  const s = String(val).trim();
+  if (!s || isZeroNumericToken(s)) return "";
+  return s;
+}
+
+/**
+ * Checks whether a prescription row has any meaningful clinical optical measurement populated.
  */
 export function hasPopulatedRxValues(rx?: Partial<Prescription> | null): boolean {
   if (!rx) return false;
-  return Boolean(
-    rx.rightSphere ||
-      rx.rightCylinder ||
-      rx.rightAxis ||
-      rx.rightAdd ||
-      rx.rightNv ||
-      rx.leftSphere ||
-      rx.leftCylinder ||
-      rx.leftAxis ||
-      rx.leftAdd ||
-      rx.leftNv
+  const cl = (rx as any).clinicalMeta?.cl as PrescriptionClinicalMeta["cl"] | undefined;
+  const hasCl = Boolean(
+    cl &&
+      (stripRxZeroNoise(cl.rightBc) ||
+        stripRxZeroNoise(cl.leftBc) ||
+        stripRxZeroNoise(cl.rightDia) ||
+        stripRxZeroNoise(cl.leftDia) ||
+        stripRxZeroNoise(cl.rightKrdv) ||
+        stripRxZeroNoise(cl.leftKrdv) ||
+        stripRxZeroNoise(cl.rightKrdh) ||
+        stripRxZeroNoise(cl.leftKrdh) ||
+        cl.addTier)
   );
+  if (hasCl) return true;
+
+  // For Sphere, "0.00" (Plano) counts as populated only alongside CYL/AXIS/ADD/NV/CADD;
+  // all-zero placeholder rows should not count as populated clinical prescriptions.
+  const hasSecondary = Boolean(
+    stripRxZeroNoise(rx.rightCylinder) ||
+      stripRxZeroNoise(rx.rightAxis) ||
+      stripRxZeroNoise(rx.rightAdd) ||
+      stripRxZeroNoise(rx.rightNv) ||
+      stripRxZeroNoise(rx.caddRight) ||
+      stripRxZeroNoise(rx.leftCylinder) ||
+      stripRxZeroNoise(rx.leftAxis) ||
+      stripRxZeroNoise(rx.leftAdd) ||
+      stripRxZeroNoise(rx.leftNv) ||
+      stripRxZeroNoise(rx.caddLeft)
+  );
+  if (hasSecondary) return true;
+
+  return Boolean(stripRxZeroNoise(rx.rightSphere) || stripRxZeroNoise(rx.leftSphere));
 }
 
 export interface ResolvedOrderPrescriptionPair {
   distRx: Prescription | null;
   nearRx: Prescription | null;
+  specsDistRx?: Prescription | null;
+  contactLensRx?: Prescription | null;
   metaRx: Prescription | null;
   hasDistanceRx: boolean;
   hasNearRx: boolean;
+  hasContactLensRx?: boolean;
   hasPrescription: boolean;
+}
+
+export interface ExamPrescriptionGroup {
+  groupKey: string;
+  dateKey: string;
+  prescribedAt: string;
+  timestampMs: number;
+  rxNumber: string | null;
+  doctorName: string | null;
+  lensType: string | null;
+  frameName: string | null;
+  partyName: string | null;
+  notes: string | null;
+  specialInstructions: string | null;
+  estimatedDelivery: string | null;
+  specsDistance: Prescription | null;
+  specsNear: Prescription | null;
+  contactLens: Prescription | null;
+  /** Primary representative record for badge/metadata display */
+  primaryRx: Prescription;
+  /** Ordered all underlying rows belonging to this exam group */
+  records: Prescription[];
 }
 
 export type CanonicalRxTypeCode = "SPECTACLES" | "CONTACT_LENS" | "DISTANCE" | "NEAR";
@@ -39,7 +96,7 @@ export interface RxTypeBadgeMeta {
 }
 
 export interface PrescriptionDisplaySection {
-  key: "PRIMARY" | "DISTANCE" | "NEAR";
+  key: "PRIMARY" | "DISTANCE" | "NEAR" | "CONTACT_LENS";
   typeMeta: RxTypeBadgeMeta;
   rx: Prescription;
 }
@@ -187,13 +244,203 @@ interface PrescriptionVisitGroup {
   dateKey: string;
   timestampMs: number;
   distRx: Prescription | null;
+  specsDistRx: Prescription | null;
+  contactLensRx: Prescription | null;
   nearRx: Prescription | null;
+}
+
+function getEffectiveRxTimeMs(rx: Prescription): number {
+  const createdMs = new Date(rx.createdAt).getTime();
+  if (rx.prescribedAt) {
+    const pMs = new Date(`${safeToISODate(rx.prescribedAt) || rx.prescribedAt}T12:00:00Z`).getTime();
+    if (!Number.isNaN(pMs)) return pMs;
+  }
+  return Number.isNaN(createdMs) ? 0 : createdMs;
+}
+
+/**
+ * Computes effective Near vision optical values from a Distance prescription + ADD power
+ * (Near SPH = Distance SPH + ADD) when an explicit NEAR database row is not separately stored.
+ */
+export function deriveNearFromDistance(dist: {
+  rightSphere?: string | null;
+  rightCylinder?: string | null;
+  rightAxis?: string | null;
+  rightAdd?: string | null;
+  rightNv?: string | null;
+  caddRight?: string | null;
+  leftSphere?: string | null;
+  leftCylinder?: string | null;
+  leftAxis?: string | null;
+  leftAdd?: string | null;
+  leftNv?: string | null;
+  caddLeft?: string | null;
+  pd?: string | null;
+  pdRight?: string | null;
+  pdLeft?: string | null;
+} | null | undefined): {
+  rightSphere: string;
+  rightCylinder: string;
+  rightAxis: string;
+  rightAdd: string;
+  rightNv: string;
+  caddRight: string;
+  leftSphere: string;
+  leftCylinder: string;
+  leftAxis: string;
+  leftAdd: string;
+  leftNv: string;
+  caddLeft: string;
+  pd: string;
+  pdRight: string;
+  pdLeft: string;
+  isDerived: boolean;
+} {
+  const computeEyeNearSph = (sphRaw: unknown, addRaw: unknown): string => {
+    const addClean = stripRxZeroNoise(addRaw);
+    if (!addClean) return "";
+    const addNum = Number(addClean);
+    if (Number.isNaN(addNum)) return "";
+    const sphClean = String(sphRaw ?? "").trim();
+    const sphNum = sphClean && sphClean !== "-" ? Number(sphClean) : 0;
+    if (Number.isNaN(sphNum)) return "";
+    const sum = sphNum + addNum;
+    const formatted = Math.abs(sum) < 0.005 ? "0.00" : sum > 0 ? `+${sum.toFixed(2)}` : sum.toFixed(2);
+    return formatted;
+  };
+
+  if (!dist) {
+    return {
+      rightSphere: "",
+      rightCylinder: "",
+      rightAxis: "",
+      rightAdd: "",
+      rightNv: "",
+      caddRight: "",
+      leftSphere: "",
+      leftCylinder: "",
+      leftAxis: "",
+      leftAdd: "",
+      leftNv: "",
+      caddLeft: "",
+      pd: "",
+      pdRight: "",
+      pdLeft: "",
+      isDerived: false,
+    };
+  }
+
+  const rSph = computeEyeNearSph(dist.rightSphere, dist.rightAdd);
+  const lSph = computeEyeNearSph(dist.leftSphere, dist.leftAdd);
+  const isDerived = Boolean(rSph || lSph);
+
+  return {
+    rightSphere: rSph,
+    rightCylinder: rSph ? stripRxZeroNoise(dist.rightCylinder) : "",
+    rightAxis: rSph ? stripRxZeroNoise(dist.rightAxis) : "",
+    rightAdd: stripRxZeroNoise(dist.rightAdd),
+    rightNv: "",
+    caddRight: stripRxZeroNoise(dist.caddRight),
+    leftSphere: lSph,
+    leftCylinder: lSph ? stripRxZeroNoise(dist.leftCylinder) : "",
+    leftAxis: lSph ? stripRxZeroNoise(dist.leftAxis) : "",
+    leftAdd: stripRxZeroNoise(dist.leftAdd),
+    leftNv: "",
+    caddLeft: stripRxZeroNoise(dist.caddLeft),
+    pd: stripRxZeroNoise(dist.pd),
+    pdRight: stripRxZeroNoise(dist.pdRight),
+    pdLeft: stripRxZeroNoise(dist.pdLeft),
+    isDerived,
+  };
+}
+
+/**
+ * Groups flat prescription rows by visit/order (rxNumber || calendar date) while preserving
+ * Spectacles Distance, Spectacles Near, and Contact Lens modalities simultaneously without overwriting.
+ */
+export function groupPrescriptionsByExamVisit(
+  prescriptionsList: Prescription[] | null | undefined
+): ExamPrescriptionGroup[] {
+  const list = Array.isArray(prescriptionsList) ? prescriptionsList : [];
+  if (list.length === 0) return [];
+
+  const sortedDesc = [...list].sort((a, b) => {
+    const effDiff = getEffectiveRxTimeMs(b) - getEffectiveRxTimeMs(a);
+    if (effDiff !== 0) return effDiff;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+
+  const groupsMap = new Map<string, ExamPrescriptionGroup>();
+
+  for (const rx of sortedDesc) {
+    const dateKey =
+      safeToISODate(rx.prescribedAt) ||
+      safeToISODate(rx.createdAt) ||
+      new Date(rx.createdAt).toISOString().split("T")[0];
+    const rxNo = rx.rxNumber?.trim() || "";
+    const groupKey = rxNo ? `RX:${rxNo}_${dateKey}` : `DT:${dateKey}`;
+    const code = normalizeRxTypeCode(rx.rxCategory, rx.prescriptionType);
+    const createdMs = new Date(rx.createdAt).getTime();
+
+    let group = groupsMap.get(groupKey);
+    if (!group) {
+      group = {
+        groupKey,
+        dateKey,
+        prescribedAt: dateKey,
+        timestampMs: Number.isNaN(createdMs) ? 0 : createdMs,
+        rxNumber: rxNo || null,
+        doctorName: rx.doctorName || null,
+        lensType: rx.lensType || null,
+        frameName: rx.frameName || null,
+        partyName: rx.partyName || null,
+        notes: rx.notes || null,
+        specialInstructions: rx.specialInstructions || null,
+        estimatedDelivery: safeToISODate(rx.estimatedDelivery),
+        specsDistance: null,
+        specsNear: null,
+        contactLens: null,
+        primaryRx: rx,
+        records: [],
+      };
+      groupsMap.set(groupKey, group);
+    }
+
+    group.records.push(rx);
+    if (code === "CONTACT_LENS") {
+      if (!group.contactLens || (!hasPopulatedRxValues(group.contactLens) && hasPopulatedRxValues(rx))) {
+        group.contactLens = rx;
+      }
+    } else if (code === "NEAR" || rx.prescriptionType === "NEAR") {
+      if (!group.specsNear || (!hasPopulatedRxValues(group.specsNear) && hasPopulatedRxValues(rx))) {
+        group.specsNear = rx;
+      }
+    } else {
+      if (!group.specsDistance || (!hasPopulatedRxValues(group.specsDistance) && hasPopulatedRxValues(rx))) {
+        group.specsDistance = rx;
+      }
+    }
+
+    // Prefer Spectacles as primary metadata carrier if both Specs & CL exist on the same order
+    if (group.specsDistance && hasPopulatedRxValues(group.specsDistance)) {
+      group.primaryRx = group.specsDistance;
+      if (group.specsDistance.lensType) group.lensType = group.specsDistance.lensType;
+      if (group.specsDistance.doctorName && !group.doctorName) group.doctorName = group.specsDistance.doctorName;
+    } else if (!hasPopulatedRxValues(group.primaryRx) && hasPopulatedRxValues(rx)) {
+      group.primaryRx = rx;
+    }
+    if (!group.lensType && rx.lensType) group.lensType = rx.lensType;
+    if (!group.doctorName && rx.doctorName) group.doctorName = rx.doctorName;
+    if (!group.notes && rx.notes) group.notes = rx.notes;
+    if (!Number.isNaN(createdMs) && createdMs > group.timestampMs) group.timestampMs = createdMs;
+  }
+
+  return Array.from(groupsMap.values());
 }
 
 /**
  * Resolves the paired Distance + Near clinical prescriptions belonging to a specific order/visit.
- * Groups records by (rxNumber || calendar date) so old DISTANCE values are never mixed with new NEAR values,
- * and prioritizes visits created alongside the reference order timestamp.
+ * Preserves Contact Lens rows alongside Spectacles without letting either overwrite the other.
  */
 export function resolveOrderPrescriptionPair(
   prescriptions: Prescription[] | null | undefined,
@@ -204,9 +451,12 @@ export function resolveOrderPrescriptionPair(
     return {
       distRx: null,
       nearRx: null,
+      specsDistRx: null,
+      contactLensRx: null,
       metaRx: null,
       hasDistanceRx: false,
       hasNearRx: false,
+      hasContactLensRx: false,
       hasPrescription: false,
     };
   }
@@ -225,6 +475,7 @@ export function resolveOrderPrescriptionPair(
       safeToISODate(rx.createdAt) ||
       new Date(rx.createdAt).toISOString().split("T")[0];
     const groupKey = rx.rxNumber?.trim() ? `RX:${rx.rxNumber.trim()}_${dateKey}` : `DT:${dateKey}`;
+    const isCl = normalizeRxTypeCode(rx.rxCategory, rx.prescriptionType) === "CONTACT_LENS";
 
     if (!groupsMap.has(groupKey)) {
       groupsMap.set(groupKey, {
@@ -232,27 +483,39 @@ export function resolveOrderPrescriptionPair(
         dateKey,
         timestampMs: isNaN(createdMs) ? 0 : createdMs,
         distRx: rx.prescriptionType === "DISTANCE" ? rx : null,
+        specsDistRx: rx.prescriptionType === "DISTANCE" && !isCl ? rx : null,
+        contactLensRx: isCl ? rx : null,
         nearRx: rx.prescriptionType === "NEAR" ? rx : null,
       });
     } else {
       const existing = groupsMap.get(groupKey)!;
-      if (rx.prescriptionType === "DISTANCE" && !existing.distRx) existing.distRx = rx;
+      if (isCl) {
+        if (!existing.contactLensRx) existing.contactLensRx = rx;
+        if (rx.prescriptionType === "DISTANCE" && !existing.distRx) existing.distRx = rx;
+      } else if (rx.prescriptionType === "DISTANCE") {
+        if (!existing.specsDistRx) existing.specsDistRx = rx;
+        // Spectacles distance takes primary distRx slot over CL if both present
+        existing.distRx = existing.specsDistRx;
+      }
       if (rx.prescriptionType === "NEAR" && !existing.nearRx) existing.nearRx = rx;
       if (createdMs > existing.timestampMs) existing.timestampMs = createdMs;
     }
   }
 
   const groups = Array.from(groupsMap.values()).filter(
-    (g) => hasPopulatedRxValues(g.distRx) || hasPopulatedRxValues(g.nearRx)
+    (g) => hasPopulatedRxValues(g.distRx) || hasPopulatedRxValues(g.nearRx) || hasPopulatedRxValues(g.contactLensRx)
   );
 
   if (groups.length === 0) {
     return {
       distRx: null,
       nearRx: null,
+      specsDistRx: null,
+      contactLensRx: null,
       metaRx: null,
       hasDistanceRx: false,
       hasNearRx: false,
+      hasContactLensRx: false,
       hasPrescription: false,
     };
   }
@@ -294,16 +557,22 @@ export function resolveOrderPrescriptionPair(
 
   const distRx = matchedGroup.distRx;
   const nearRx = matchedGroup.nearRx;
+  const contactLensRx = matchedGroup.contactLensRx;
+  const specsDistRx = matchedGroup.specsDistRx;
   const hasDistanceRx = hasPopulatedRxValues(distRx);
   const hasNearRx = hasPopulatedRxValues(nearRx);
+  const hasContactLensRx = hasPopulatedRxValues(contactLensRx);
 
   return {
     distRx,
     nearRx,
-    metaRx: distRx || nearRx,
+    specsDistRx,
+    contactLensRx,
+    metaRx: specsDistRx || distRx || nearRx || contactLensRx,
     hasDistanceRx,
     hasNearRx,
-    hasPrescription: hasDistanceRx || hasNearRx,
+    hasContactLensRx,
+    hasPrescription: hasDistanceRx || hasNearRx || hasContactLensRx,
   };
 }
 
@@ -318,10 +587,10 @@ export function resolvePrescriptionDisplaySections(
   prescriptions: Prescription[] | null | undefined,
   referenceDate?: Date | string | null
 ): ResolvedPrescriptionDisplay {
-  const { distRx, nearRx, metaRx, hasDistanceRx, hasNearRx } =
+  const { distRx, nearRx, specsDistRx, contactLensRx, metaRx, hasDistanceRx, hasNearRx, hasContactLensRx } =
     resolveOrderPrescriptionPair(prescriptions, referenceDate);
 
-  if (!hasDistanceRx && !hasNearRx) {
+  if (!hasDistanceRx && !hasNearRx && !hasContactLensRx) {
     return {
       sections: [],
       primaryTypeMeta: getRxTypeBadgeMeta(null, null),
@@ -331,56 +600,60 @@ export function resolvePrescriptionDisplaySections(
     };
   }
 
+  const sections: PrescriptionDisplaySection[] = [];
+  let primaryTypeMeta = getRxTypeBadgeMeta(null, null);
+  let resolvedMetaRx = metaRx;
+  let isDualDistinct = false;
+
   if (hasDistanceRx && distRx && hasNearRx && nearRx) {
     if (isRedundantNearClone(distRx, nearRx)) {
-      const primaryTypeMeta = getRxTypeBadgeMeta(distRx.rxCategory, distRx.prescriptionType);
-      return {
-        sections: [{ key: "PRIMARY", typeMeta: primaryTypeMeta, rx: distRx }],
-        primaryTypeMeta,
-        metaRx: distRx,
-        hasPrescription: true,
-        isDualDistinct: false,
-      };
-    }
-
-    const distMeta = getRxTypeBadgeMeta(
-      normalizeRxTypeCode(distRx.rxCategory, "DISTANCE") === "CONTACT_LENS"
-        ? "CONTACT_LENS"
-        : "DISTANCE",
-      "DISTANCE"
-    );
-    const nearMeta = getRxTypeBadgeMeta("NEAR", "NEAR");
-    const primaryTypeMeta = getRxTypeBadgeMeta(distRx.rxCategory, distRx.prescriptionType);
-    return {
-      sections: [
+      primaryTypeMeta = getRxTypeBadgeMeta(distRx.rxCategory, distRx.prescriptionType);
+      sections.push({ key: "PRIMARY", typeMeta: primaryTypeMeta, rx: distRx });
+      resolvedMetaRx = distRx;
+    } else {
+      const distMeta = getRxTypeBadgeMeta(
+        normalizeRxTypeCode(distRx.rxCategory, "DISTANCE") === "CONTACT_LENS"
+          ? "CONTACT_LENS"
+          : "DISTANCE",
+        "DISTANCE"
+      );
+      const nearMeta = getRxTypeBadgeMeta("NEAR", "NEAR");
+      primaryTypeMeta = getRxTypeBadgeMeta(distRx.rxCategory, distRx.prescriptionType);
+      sections.push(
         { key: "DISTANCE", typeMeta: distMeta, rx: distRx },
-        { key: "NEAR", typeMeta: nearMeta, rx: nearRx },
-      ],
-      primaryTypeMeta,
-      metaRx: distRx,
-      hasPrescription: true,
-      isDualDistinct: true,
-    };
+        { key: "NEAR", typeMeta: nearMeta, rx: nearRx }
+      );
+      resolvedMetaRx = distRx;
+      isDualDistinct = true;
+    }
+  } else if (hasDistanceRx && distRx) {
+    primaryTypeMeta = getRxTypeBadgeMeta(distRx.rxCategory, distRx.prescriptionType);
+    sections.push({ key: "PRIMARY", typeMeta: primaryTypeMeta, rx: distRx });
+    resolvedMetaRx = distRx;
+  } else if (hasNearRx && nearRx) {
+    primaryTypeMeta = getRxTypeBadgeMeta(nearRx.rxCategory || "NEAR", "NEAR");
+    sections.push({ key: "PRIMARY", typeMeta: primaryTypeMeta, rx: nearRx });
+    resolvedMetaRx = nearRx || metaRx;
   }
 
-  if (hasDistanceRx && distRx) {
-    const primaryTypeMeta = getRxTypeBadgeMeta(distRx.rxCategory, distRx.prescriptionType);
-    return {
-      sections: [{ key: "PRIMARY", typeMeta: primaryTypeMeta, rx: distRx }],
-      primaryTypeMeta,
-      metaRx: distRx,
-      hasPrescription: true,
-      isDualDistinct: false,
-    };
+  if (hasContactLensRx && contactLensRx && contactLensRx.id !== distRx?.id) {
+    sections.push({
+      key: "CONTACT_LENS",
+      typeMeta: getRxTypeBadgeMeta("CONTACT_LENS", "DISTANCE"),
+      rx: contactLensRx,
+    });
+    if (sections.length > 1) isDualDistinct = true;
+    if (!resolvedMetaRx) {
+      resolvedMetaRx = contactLensRx;
+      primaryTypeMeta = getRxTypeBadgeMeta("CONTACT_LENS", "DISTANCE");
+    }
   }
 
-  // Only NEAR Rx recorded
-  const primaryTypeMeta = getRxTypeBadgeMeta(nearRx?.rxCategory || "NEAR", "NEAR");
   return {
-    sections: [{ key: "PRIMARY", typeMeta: primaryTypeMeta, rx: nearRx! }],
+    sections,
     primaryTypeMeta,
-    metaRx: nearRx || metaRx,
+    metaRx: resolvedMetaRx,
     hasPrescription: true,
-    isDualDistinct: false,
+    isDualDistinct,
   };
 }

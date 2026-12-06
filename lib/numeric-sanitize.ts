@@ -23,7 +23,75 @@ const NON_NUMERIC_PLACEHOLDERS = new Set([
   "+",
 ]);
 
-const PLANO_ALIASES = new Set(["plano", "pl"]);
+const PLANO_ALIASES = new Set([
+  "plano",
+  "pl",
+  "palno",
+  "pano",
+  "plno",
+  "plan",
+  "planno",
+  "pln",
+  "plano+",
+  "plan0.00",
+]);
+
+/**
+ * Deterministically repairs lossless legacy optical CSV typing artifacts without guessing signs
+ * or magnitudes (returns null for contradictory tokens like "+-0.25" or "-.050").
+ */
+export function normalizeOpticalNumericToken(raw: string): string | null {
+  let token = raw.trim();
+  if (!token) return null;
+
+  // Replace accidental capital/lowercase letter O with digit 0 when part of a numeric/plano token
+  token = token.replace(/O/gi, (ch, idx, full) => {
+    const prev = idx > 0 ? full[idx - 1] : "";
+    const next = idx + 1 < full.length ? full[idx + 1] : "";
+    if (/[+\-.\d]/.test(prev) || /[.\d]/.test(next)) {
+      return "0";
+    }
+    return ch;
+  });
+
+  if (PLANO_ALIASES.has(token.toLowerCase())) {
+    return "0.00";
+  }
+
+  // Strip unit suffixes & accidental trailing dot/backslash ("-0.25.", "-1.00\")
+  token = token
+    .replace(/[,₹\s]/g, "")
+    .replace(/[°º]/g, "")
+    .replace(/(?:mm|ds|d)$/i, "")
+    .replace(/[.\\/]+$/g, "");
+
+  // Collapse accidental repeated decimals ("+4..00" -> "+4.00", "-0..50" -> "-0.50")
+  token = token.replace(/\.{2,}/g, ".");
+
+  // Fix stranded zero prefix right before an explicit sign ("0+2.50" -> "+2.50", "0-.75" -> "-.75")
+  if (/^0[+-]/.test(token)) {
+    token = token.slice(1);
+  }
+
+  // Fix leading dot before sign (".-1.00" -> "-1.00")
+  if (/^\.[+-]\d/.test(token)) {
+    token = token.slice(1);
+  }
+
+  // Collapse identical repeated leading signs ("--1.75" -> "-1.75", "++2.25" -> "+2.25")
+  // Reject contradictory "+-" / "-+" signs cleanly so nothing ambiguous is guessed.
+  if (/^([+-])\1+(?=\d|\.)/.test(token)) {
+    token = token.replace(/^([+-])\1+/, "$1");
+  }
+
+  // Normalize "-075" or "-025" legacy 3-digit shorthand only if no decimal and unambiguous quarter/half?
+  // Note: Do NOT coerce "-.050" or "-075" automatically unless dot is present — ambiguous placement must stay null.
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(token)) {
+    return null;
+  }
+
+  return token;
+}
 
 export interface SanitizeDecimalOptions {
   /** Minimum allowed inclusive numeric value (e.g. 0 or -999.99). */
@@ -40,6 +108,8 @@ export interface SanitizeDecimalOptions {
   stripDecimalsIfWhole?: boolean;
   /** Clamps out-of-bounds numbers into [min, max] instead of returning fallback. */
   clampToBounds?: boolean;
+  /** Applies lossless optical CSV typo recovery ("+4..00", "-O.50", "-0.25.", "--1.75"). */
+  recoverOpticalTypos?: boolean;
 }
 
 /**
@@ -58,6 +128,7 @@ export function sanitizeDecimalInput(
     treatPlanoAsZero = false,
     stripDecimalsIfWhole = false,
     clampToBounds = false,
+    recoverOpticalTypos = false,
   } = options;
 
   if (val === null || val === undefined) {
@@ -78,8 +149,17 @@ export function sanitizeDecimalInput(
       return fallback;
     }
 
-    if (treatPlanoAsZero && PLANO_ALIASES.has(lower)) {
+    if (treatPlanoAsZero && (lower === "plano" || lower === "pl")) {
       parsedNum = 0;
+    } else if (recoverOpticalTypos) {
+      const recovered = normalizeOpticalNumericToken(trimmed);
+      if (!recovered) return fallback;
+      if (recovered === "0.00" && !treatPlanoAsZero && PLANO_ALIASES.has(lower)) {
+        return fallback;
+      }
+      const num = Number(recovered);
+      if (!Number.isFinite(num)) return fallback;
+      parsedNum = num;
     } else {
       // Strip common display/unit formatting wrappers while rejecting mixed text like "6/6"
       const cleaned = trimmed
@@ -145,6 +225,145 @@ export function sanitizePrescriptionText(val: unknown): string | null {
     return null;
   }
   return str.slice(0, 50);
+}
+
+/**
+ * Checks if a raw value represents meaningless zero filler ("0", "0.0", "0.00", ".00", "-").
+ */
+export function isZeroNumericToken(val: unknown): boolean {
+  if (val === null || val === undefined) return true;
+  const s = String(val).trim();
+  if (!s) return true;
+  if (NON_NUMERIC_PLACEHOLDERS.has(s.toLowerCase())) return true;
+  return /^[+-]?0+(?:\.0+)?$/.test(s) || /^\.0+$/.test(s);
+}
+
+/**
+ * Normalizes Visual Acuity tokens (e.g. "6\6", "6/6/", "6/6 p", "N/6") while filtering zero noise.
+ */
+export function sanitizeAcuityText(val: unknown): string | null {
+  const base = sanitizePrescriptionText(val);
+  if (!base || isZeroNumericToken(base)) return null;
+  let cleaned = base.replace(/\\/g, "/").replace(/\/+$/g, "").replace(/\s+/g, " ").trim();
+  if (!cleaned || /^base:?$/i.test(cleaned)) return null;
+  // Normalize "6/6 p" -> "6/6P", keep "N/6" / "N6" crisp
+  cleaned = cleaned.replace(/^(\d+\/\d+)\s+([a-zA-Z]+)$/, (_, num, suf) => `${num}${suf.toUpperCase()}`);
+  return cleaned.slice(0, 50);
+}
+
+export interface SanitizedClinicalMeta {
+  cl?: {
+    rightBc?: string | null;
+    leftBc?: string | null;
+    rightDia?: string | null;
+    leftDia?: string | null;
+    rightKrdv?: string | null;
+    leftKrdv?: string | null;
+    rightKrdh?: string | null;
+    leftKrdh?: string | null;
+    addTier?: string | null;
+  };
+  specs?: {
+    rightBase?: string | null;
+    leftBase?: string | null;
+    rightPrism?: string | null;
+    leftPrism?: string | null;
+  };
+  sourceOrderNo?: string | null;
+  rawPresNo?: string | null;
+  rawAnomalies?: string[] | null;
+}
+
+/**
+ * Sanitizes optional Contact Lens (BC, DIA, KRDV, KRDH) & Spectacles structured metadata
+ * into clean nullable properties, returning null if no fields hold real values.
+ */
+export function sanitizeClinicalMeta(meta: unknown): SanitizedClinicalMeta | null {
+  if (!meta || typeof meta !== "object") return null;
+  const raw = meta as Record<string, any>;
+  const out: SanitizedClinicalMeta = {};
+
+  if (raw.cl && typeof raw.cl === "object") {
+    const cleanNonZero = (v: unknown, min: number, max: number, scale = 2, stripWhole = false) => {
+      if (isZeroNumericToken(v)) return null;
+      return sanitizeDecimalInput(v, {
+        min,
+        max,
+        scale,
+        stripDecimalsIfWhole: stripWhole,
+        recoverOpticalTypos: true,
+        fallback: null,
+      });
+    };
+    const cl: NonNullable<SanitizedClinicalMeta["cl"]> = {
+      rightBc: cleanNonZero(raw.cl.rightBc, 4, 20, 2),
+      leftBc: cleanNonZero(raw.cl.leftBc, 4, 20, 2),
+      rightDia: cleanNonZero(raw.cl.rightDia, 6, 25, 2),
+      leftDia: cleanNonZero(raw.cl.leftDia, 6, 25, 2),
+      rightKrdv: cleanNonZero(raw.cl.rightKrdv, 1, 360, 2, true),
+      leftKrdv: cleanNonZero(raw.cl.leftKrdv, 1, 360, 2, true),
+      rightKrdh: cleanNonZero(raw.cl.rightKrdh, 1, 360, 2, true),
+      leftKrdh: cleanNonZero(raw.cl.leftKrdh, 1, 360, 2, true),
+      addTier: sanitizePrescriptionText(raw.cl.addTier),
+    };
+    if (Object.values(cl).some((v) => v !== null && v !== undefined && v !== "")) {
+      out.cl = cl;
+    }
+  }
+
+  if (raw.specs && typeof raw.specs === "object") {
+    const specs: NonNullable<SanitizedClinicalMeta["specs"]> = {
+      rightBase: sanitizePrescriptionText(raw.specs.rightBase),
+      leftBase: sanitizePrescriptionText(raw.specs.leftBase),
+      rightPrism: sanitizePrescriptionText(raw.specs.rightPrism),
+      leftPrism: sanitizePrescriptionText(raw.specs.leftPrism),
+    };
+    if (Object.values(specs).some((v) => v !== null && v !== undefined && v !== "")) {
+      out.specs = specs;
+    }
+  }
+
+  if (typeof raw.sourceOrderNo === "string" && raw.sourceOrderNo.trim()) {
+    out.sourceOrderNo = raw.sourceOrderNo.trim().slice(0, 80);
+  }
+  if (typeof raw.rawPresNo === "string" && raw.rawPresNo.trim()) {
+    out.rawPresNo = raw.rawPresNo.trim().slice(0, 80);
+  }
+  if (Array.isArray(raw.rawAnomalies)) {
+    const cleanArr = raw.rawAnomalies
+      .map((x) => (typeof x === "string" ? x.trim() : ""))
+      .filter(Boolean)
+      .slice(0, 12);
+    if (cleanArr.length > 0) {
+      out.rawAnomalies = cleanArr;
+    }
+  }
+
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
+ * Removes redundant zero strings ("0.00", "0.0") from secondary clinical columns (CYL, AXIS, ADD, PD, NV)
+ * where zero means "absent / not prescribed" rather than an active cylindrical or prism value.
+ */
+export function sanitizeClinicalZeroNoise<T extends Record<string, any>>(row: T): T {
+  const zeroIfEmpty = (val: unknown) => (isZeroNumericToken(val) ? null : val);
+  return {
+    ...row,
+    rightCylinder: zeroIfEmpty(row.rightCylinder),
+    leftCylinder: zeroIfEmpty(row.leftCylinder),
+    rightAxis: zeroIfEmpty(row.rightAxis),
+    leftAxis: zeroIfEmpty(row.leftAxis),
+    rightAdd: zeroIfEmpty(row.rightAdd),
+    leftAdd: zeroIfEmpty(row.leftAdd),
+    pd: zeroIfEmpty(row.pd),
+    pdRight: zeroIfEmpty(row.pdRight),
+    pdLeft: zeroIfEmpty(row.pdLeft),
+    rightNv: zeroIfEmpty(row.rightNv),
+    leftNv: zeroIfEmpty(row.leftNv),
+    caddRight: zeroIfEmpty(row.caddRight),
+    caddLeft: zeroIfEmpty(row.caddLeft),
+  };
 }
 
 export interface SanitizedPrescriptionFields {
@@ -257,6 +476,7 @@ export function sanitizePrescriptionRow<T extends Record<string, any>>(
       stripDecimalsIfWhole: true,
       fallback: null,
     }),
+    ...(row.clinicalMeta !== undefined ? { clinicalMeta: sanitizeClinicalMeta(row.clinicalMeta) } : {}),
   };
 }
 
@@ -274,6 +494,9 @@ export function sanitizeOfflinePayloadForSync<T extends Record<string, any>>(pay
   }
   if (sanitized.nearPrescription) {
     sanitized.nearPrescription = sanitizePrescriptionRow(sanitized.nearPrescription);
+  }
+  if (sanitized.contactLensPrescription) {
+    sanitized.contactLensPrescription = sanitizePrescriptionRow(sanitized.contactLensPrescription);
   }
   if (sanitized.prescription) {
     sanitized.prescription = sanitizePrescriptionRow(sanitized.prescription);

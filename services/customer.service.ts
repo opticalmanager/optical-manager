@@ -712,7 +712,8 @@ export async function getClinicalSuggestions(organizationId: string): Promise<{
           eq(customers.organizationId, organizationId),
           sql`${customers.referredBy} IS NOT NULL AND ${customers.referredBy} != ''`
         )
-      ),
+      )
+      .limit(200),
     db
       .selectDistinct({ name: prescriptions.doctorName })
       .from(prescriptions)
@@ -721,7 +722,8 @@ export async function getClinicalSuggestions(organizationId: string): Promise<{
           eq(prescriptions.organizationId, organizationId),
           sql`${prescriptions.doctorName} IS NOT NULL AND ${prescriptions.doctorName} != ''`
         )
-      ),
+      )
+      .limit(200),
   ]);
 
   const referredByList = referredRows
@@ -917,7 +919,10 @@ export async function getCustomerProfileData(
           eq(prescriptions.organizationId, organizationId)
         )
       )
-      .orderBy(desc(prescriptions.createdAt)),
+      .orderBy(
+        sql`COALESCE(${prescriptions.prescribedAt}, (${prescriptions.createdAt})::date) DESC`,
+        desc(prescriptions.createdAt)
+      ),
     db
       .select()
       .from(invoices)

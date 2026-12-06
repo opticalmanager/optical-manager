@@ -26,8 +26,20 @@ import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ClinicalAutocompleteInput } from "@/components/ui/ClinicalAutocompleteInput";
-import { ClinicalPrescriptionCard } from "./ClinicalPrescriptionCard";
-import { normalizeRxTypeCode } from "@/lib/prescription-helpers";
+import {
+  ClinicalPrescriptionCard,
+  emptyClinicalEyeValues,
+  hasModeClinicalValues,
+  examGroupToMultiModeState,
+  prescriptionRowToClinicalValues,
+  buildMultiModeRxSubmission,
+  type MultiModePrescriptionState,
+} from "./ClinicalPrescriptionCard";
+import {
+  groupPrescriptionsByExamVisit,
+  normalizeRxTypeCode,
+  type ExamPrescriptionGroup,
+} from "@/lib/prescription-helpers";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { handleEnterKeyNavigation } from "@/utils/form-navigation";
 import {
@@ -86,6 +98,8 @@ interface PastRxGroup {
   lensType: string;
   distRx: any;
   nearRx: any;
+  contactLensRx?: any;
+  examGroup?: ExamPrescriptionGroup;
   label: string;
   shortLabel?: string;
 }
@@ -350,14 +364,17 @@ export function NewInvoiceForm({
     if (val) {
       const datePart = val.split("T")[0];
       setPrescribedAt(datePart);
+      setRxModeState((prev) => ({ ...prev, prescribedAt: datePart }));
     }
   };
 
   const handleResetDateTimeToNow = () => {
     const nowStr = formatDateTimeLocal();
+    const datePart = nowStr.split("T")[0];
     setInvoiceDateTime(nowStr);
     setIsCustomDate(false);
-    setPrescribedAt(nowStr.split("T")[0]);
+    setPrescribedAt(datePart);
+    setRxModeState((prev) => ({ ...prev, prescribedAt: datePart }));
   };
 
   const isBackdated = (() => {
@@ -528,45 +545,26 @@ export function NewInvoiceForm({
   const [systemicIllness, setSystemicIllness] = useState("");
   const [allergies, setAllergies] = useState("");
 
-  // Section 03: Eye Prescription States
-  const [distanceEnabled, setDistanceEnabled] = useState(true);
-  const [nearEnabled, setNearEnabled] = useState(false);
+  // Section 03: Unified Multi-Mode Clinical Prescription State (Specs | CL | Dist | Near)
+  const [rxModeState, setRxModeState] = useState<MultiModePrescriptionState>(() => ({
+    activeTab: "SPECTACLES",
+    rxNumber: "PR-8821",
+    lensType: "Single Vision",
+    doctorName: "",
+    prescribedAt: new Date().toISOString().split("T")[0],
+    notes: "",
+    specsDistance: emptyClinicalEyeValues("31.5"),
+    specsNear: emptyClinicalEyeValues("31.5"),
+    contactLens: emptyClinicalEyeValues(),
+    nearIsOverridden: false,
+  }));
 
-  // Distance Prescription Right/Left
-  const [distODSphere, setDistODSphere] = useState("");
-  const [distODCylinder, setDistODCylinder] = useState("");
-  const [distODAxis, setDistODAxis] = useState("");
-  const [distODNv, setDistODNv] = useState("");
-  const [distODAdd, setDistODAdd] = useState("");
-
-  const [distOSSphere, setDistOSSphere] = useState("");
-  const [distOSCylinder, setDistOSCylinder] = useState("");
-  const [distOSAxis, setDistOSAxis] = useState("");
-  const [distOSNv, setDistOSNv] = useState("");
-  const [distOSAdd, setDistOSAdd] = useState("");
-
-  // Near Prescription Right/Left
-  const [nearODSphere, setNearODSphere] = useState("");
-  const [nearODCylinder, setNearODCylinder] = useState("");
-  const [nearODAxis, setNearODAxis] = useState("");
-  const [nearODNv, setNearODNv] = useState("");
-
-  const [nearOSSphere, setNearOSSphere] = useState("");
-  const [nearOSCylinder, setNearOSCylinder] = useState("");
-  const [nearOSAxis, setNearOSAxis] = useState("");
-  const [nearOSNv, setNearOSNv] = useState("");
-
-  // Clinical Options
+  // Clinical Options Metadata
   const [lensType, setLensType] = useState("Single Vision");
   const [doctorName, setDoctorName] = useState("");
   const [partyName, setPartyName] = useState("");
   const [frameName, setFrameName] = useState("");
-  const [pdRight, setPdRight] = useState("31.5");
-  const [pdLeft, setPdLeft] = useState("31.5");
-  const [caddRight, setCaddRight] = useState("");
-  const [caddLeft, setCaddLeft] = useState("");
   const [rxNumber, setRxNumber] = useState("PR-8821");
-  const [rxCategory, setRxCategory] = useState("SPECTACLES");
   const [availablePastRx, setAvailablePastRx] = useState<PastRxGroup[]>([]);
   const [selectedPastRxId, setSelectedPastRxId] = useState<string>("DEFAULT");
 
@@ -941,92 +939,67 @@ export function NewInvoiceForm({
 
   const applyPrescriptionGroup = (group: PastRxGroup | null) => {
     if (!group) {
-      // Clear prescription values for fresh test
-      setDistODSphere("");
-      setDistODCylinder("");
-      setDistODAxis("");
-      setDistODNv("");
-      setDistODAdd("");
-      setCaddRight("");
-      setDistOSSphere("");
-      setDistOSCylinder("");
-      setDistOSAxis("");
-      setDistOSNv("");
-      setDistOSAdd("");
-      setCaddLeft("");
-      setNearODSphere("");
-      setNearODCylinder("");
-      setNearODAxis("");
-      setNearODNv("");
-      setNearOSSphere("");
-      setNearOSCylinder("");
-      setNearOSAxis("");
-      setNearOSNv("");
-      setPdRight("31.5");
-      setPdLeft("31.5");
+      const freshRxNo = `PR-${Date.now().toString().slice(-4)}`;
       setPartyName("");
       setFrameName("");
-      setRxCategory("SPECTACLES");
-      setDistanceEnabled(true);
-      setNearEnabled(false);
-      setRxNumber(`PR-${Date.now().toString().slice(-4)}`);
+      setRxNumber(freshRxNo);
+      setRxModeState({
+        activeTab: "SPECTACLES",
+        rxNumber: freshRxNo,
+        lensType: "Single Vision",
+        doctorName: doctorName || "",
+        prescribedAt: new Date().toISOString().split("T")[0],
+        notes: "",
+        specsDistance: emptyClinicalEyeValues("31.5"),
+        specsNear: emptyClinicalEyeValues("31.5"),
+        contactLens: emptyClinicalEyeValues(),
+        nearIsOverridden: false,
+      });
       return;
     }
 
-    const dist = group.distRx;
-    const near = group.nearRx;
-
-    if (dist) {
-      setDistanceEnabled(true);
-      setNearEnabled(false);
-      setDistODSphere(dist.rightSphere || "");
-      setDistODCylinder(dist.rightCylinder || "");
-      setDistODAxis(dist.rightAxis || "");
-      setDistODNv(dist.rightNv || "");
-      setDistODAdd(dist.rightAdd || "");
-      setCaddRight(dist.caddRight || "");
-      setDistOSSphere(dist.leftSphere || "");
-      setDistOSCylinder(dist.leftCylinder || "");
-      setDistOSAxis(dist.leftAxis || "");
-      setDistOSNv(dist.leftNv || "");
-      setDistOSAdd(dist.leftAdd || "");
-      setCaddLeft(dist.caddLeft || "");
-      setPdRight(dist.pdRight || dist.pd || "31.5");
-      setPdLeft(dist.pdLeft || dist.pd || "31.5");
-      if (dist.rxNumber) setRxNumber(dist.rxNumber);
-      setRxCategory(normalizeRxTypeCode(dist.rxCategory, "DISTANCE"));
-      if (dist.lensType) setLensType(dist.lensType);
-      if (dist.doctorName) setDoctorName(dist.doctorName);
-      if (dist.prescribedAt) setPrescribedAt(String(dist.prescribedAt));
-      setPartyName(dist.partyName || "");
-      setFrameName(dist.frameName || "");
-    } else if (near) {
-      setDistanceEnabled(false);
-      setNearEnabled(true);
-      setDistODSphere(near.rightSphere || "");
-      setDistODCylinder(near.rightCylinder || "");
-      setDistODAxis(near.rightAxis || "");
-      setDistODNv(near.rightNv || "");
-      setDistODAdd(near.rightAdd || "");
-      setCaddRight(near.caddRight || "");
-      setDistOSSphere(near.leftSphere || "");
-      setDistOSCylinder(near.leftCylinder || "");
-      setDistOSAxis(near.leftAxis || "");
-      setDistOSNv(near.leftNv || "");
-      setDistOSAdd(near.leftAdd || "");
-      setCaddLeft(near.caddLeft || "");
-      setPdRight(near.pdRight || near.pd || "31.5");
-      setPdLeft(near.pdLeft || near.pd || "31.5");
-      if (near.rxNumber) setRxNumber(near.rxNumber);
-      setRxCategory("NEAR");
-      if (near.lensType) setLensType(near.lensType);
-      if (near.doctorName) setDoctorName(near.doctorName);
-      if (near.prescribedAt) setPrescribedAt(String(near.prescribedAt));
+    if (group.examGroup) {
+      const hydrated = examGroupToMultiModeState(group.examGroup, lensType || "Single Vision");
+      setRxModeState(hydrated);
+      if (hydrated.rxNumber) setRxNumber(hydrated.rxNumber);
+      if (hydrated.lensType) setLensType(hydrated.lensType);
+      if (hydrated.doctorName) setDoctorName(hydrated.doctorName);
+      if (hydrated.prescribedAt) setPrescribedAt(hydrated.prescribedAt);
+      setPartyName(group.examGroup.partyName || "");
+      setFrameName(group.examGroup.frameName || "");
+      return;
     }
 
-    if (dist?.notes || near?.notes) {
-      setLensType((prev) => dist?.lensType || dist?.notes || near?.lensType || near?.notes || prev);
-    }
+    const specsDist = group.distRx ? prescriptionRowToClinicalValues(group.distRx) : emptyClinicalEyeValues("31.5");
+    const specsNear = group.nearRx ? prescriptionRowToClinicalValues(group.nearRx) : emptyClinicalEyeValues("31.5");
+    const contactLens = group.contactLensRx
+      ? prescriptionRowToClinicalValues(group.contactLensRx)
+      : emptyClinicalEyeValues();
+    const meta = group.distRx || group.nearRx || group.contactLensRx;
+    const resolvedTab = hasModeClinicalValues(specsDist)
+      ? normalizeRxTypeCode(group.distRx?.rxCategory, "DISTANCE")
+      : hasModeClinicalValues(contactLens)
+      ? "CONTACT_LENS"
+      : "NEAR";
+
+    setRxModeState({
+      activeTab: resolvedTab,
+      rxNumber: meta?.rxNumber || rxNumber,
+      lensType: meta?.lensType || meta?.notes || lensType || "Single Vision",
+      doctorName: meta?.doctorName || doctorName || "",
+      prescribedAt: meta?.prescribedAt ? String(meta.prescribedAt).slice(0, 10) : prescribedAt,
+      notes: meta?.notes || "",
+      specsDistance: specsDist,
+      specsNear,
+      contactLens,
+      nearIsOverridden: Boolean(group.nearRx && hasModeClinicalValues(specsNear)),
+    });
+    if (meta?.rxNumber) setRxNumber(meta.rxNumber);
+    if (meta?.lensType || meta?.notes) setLensType(meta.lensType || meta.notes);
+    if (meta?.doctorName) setDoctorName(meta.doctorName);
+    if (meta?.prescribedAt) setPrescribedAt(String(meta.prescribedAt).slice(0, 10));
+    setPartyName(meta?.partyName || "");
+    setFrameName(meta?.frameName || "");
   };
 
   const handleSelectPastRx = (selectedId: string) => {
@@ -1142,41 +1115,45 @@ export function NewInvoiceForm({
         if (customer.systemicIllness) setSystemicIllness(customer.systemicIllness);
         if (customer.allergies) setAllergies(customer.allergies);
 
-        // Group all past prescriptions by rxNumber or date
+        // Group all past prescriptions by visit/order without letting CL overwrite Specs
         const rawPrescriptions: any[] = allPrescriptions || [];
-        const groupsMap = new Map<string, PastRxGroup>();
+        const examGroups = groupPrescriptionsByExamVisit(rawPrescriptions);
+        const groups: PastRxGroup[] = examGroups.map((eg) => {
+          const rxNum = eg.rxNumber || "";
+          const rep = eg.specsDistance || eg.contactLens || eg.specsNear || eg.primaryRx;
+          const rSph = rep?.rightSphere;
+          const lSph = rep?.leftSphere;
+          const pwr = rSph || lSph ? ` [OD: ${rSph || "0.00"}, OS: ${lSph || "0.00"}]` : "";
+          const modeTags = [
+            eg.specsDistance ? "Specs" : "",
+            eg.contactLens ? "CL" : "",
+            eg.specsNear ? "Near" : "",
+          ]
+            .filter(Boolean)
+            .join("+");
+          const dateStr = formatRxDate(eg.prescribedAt);
+          return {
+            id: eg.groupKey,
+            date: eg.prescribedAt,
+            doctor: eg.doctorName || "Optometrist",
+            rxNumber: rxNum,
+            lensType: eg.lensType || "",
+            distRx: eg.specsDistance || eg.contactLens,
+            nearRx: eg.specsNear,
+            contactLensRx: eg.contactLens,
+            examGroup: eg,
+            label: `${dateStr} — ${eg.doctorName || "Optometrist"}${rxNum ? ` (${rxNum})` : ""}${modeTags ? ` [${modeTags}]` : ""}${pwr}`,
+            shortLabel: `${dateStr}${rxNum ? ` (${rxNum})` : ""}${modeTags ? ` • ${modeTags}` : ""}`,
+          };
+        });
 
-        for (const p of rawPrescriptions) {
-          const dateKey = safeToISODate(p.prescribedAt) || safeToISODate(p.createdAt) || new Date().toISOString().split("T")[0];
-          const groupKey = p.rxNumber ? `${p.rxNumber}_${dateKey}` : (p.id || dateKey);
-          const doc = p.prescribedBy || p.doctorName || "Optometrist";
-
-          if (!groupsMap.has(groupKey)) {
-            groupsMap.set(groupKey, {
-              id: groupKey,
-              date: dateKey,
-              doctor: doc,
-              rxNumber: p.rxNumber || "",
-              lensType: p.lensType || "",
-              distRx: p.prescriptionType === "DISTANCE" ? p : null,
-              nearRx: p.prescriptionType === "NEAR" ? p : null,
-              label: "",
-            });
-          } else {
-            const existing = groupsMap.get(groupKey)!;
-            if (p.prescriptionType === "DISTANCE") existing.distRx = p;
-            if (p.prescriptionType === "NEAR") existing.nearRx = p;
-          }
-        }
-
-        const groups = Array.from(groupsMap.values());
-
-        // Fallback if rawPrescriptions was empty but distance/nearPrescription exists
+        // Fallback if rawPrescriptions was empty but legacy response slots exist
         if (groups.length === 0 && (distancePrescription || nearPrescription)) {
           const p = distancePrescription || nearPrescription;
           const dateKey = safeToISODate(p.prescribedAt) || safeToISODate(p.createdAt) || new Date().toISOString().split("T")[0];
           const groupKey = p.rxNumber ? `${p.rxNumber}_${dateKey}` : (p.id || dateKey);
           const doc = p.prescribedBy || p.doctorName || "Optometrist";
+          const dateStr = formatRxDate(dateKey);
           groups.push({
             id: groupKey,
             date: dateKey,
@@ -1185,21 +1162,11 @@ export function NewInvoiceForm({
             lensType: p.lensType || "",
             distRx: distancePrescription,
             nearRx: nearPrescription,
-            label: "",
-            shortLabel: "",
+            contactLensRx: distancePrescription?.rxCategory === "CONTACT_LENS" ? distancePrescription : null,
+            label: `${dateStr} — ${doc}`,
+            shortLabel: dateStr,
           });
         }
-
-        // Generate high-clarity labels for each past Rx
-        groups.forEach((g) => {
-          const rxNum = g.distRx?.rxNumber || g.nearRx?.rxNumber;
-          const rSph = g.distRx?.rightSphere || g.nearRx?.rightSphere;
-          const lSph = g.distRx?.leftSphere || g.nearRx?.leftSphere;
-          const pwr = (rSph || lSph) ? ` [OD: ${rSph || "0.00"}, OS: ${lSph || "0.00"}]` : "";
-          const dateStr = formatRxDate(g.date);
-          g.label = `${dateStr} — ${g.doctor}${rxNum ? ` (${rxNum})` : ""}${pwr}`;
-          g.shortLabel = rxNum ? `${dateStr} (${rxNum})` : dateStr;
-        });
 
         setAvailablePastRx(groups);
 
@@ -2086,30 +2053,9 @@ export function NewInvoiceForm({
     setSystemicIllness("");
     setAllergies("");
 
-    setDistODSphere("");
-    setDistODCylinder("");
-    setDistODAxis("");
-    setDistODNv("");
-    setDistODAdd("");
-    setDistOSSphere("");
-    setDistOSCylinder("");
-    setDistOSAxis("");
-    setDistOSNv("");
-    setDistOSAdd("");
-
-    setNearODSphere("");
-    setNearODCylinder("");
-    setNearODAxis("");
-    setNearODNv("");
-    setNearOSSphere("");
-    setNearOSCylinder("");
-    setNearOSAxis("");
-    setNearOSNv("");
-
-    setLensType("");
+    setLensType("Single Vision");
     setDoctorName("");
-    setPartyName("");
-    setFrameName("");
+    applyPrescriptionGroup(null);
 
     // Clear active timeouts
     Object.keys(searchTimeouts.current).forEach((k) =>
@@ -2299,56 +2245,27 @@ export function NewInvoiceForm({
           notes: customerNotes || undefined,
         },
         prescriptionEnabled: true,
-        prescriptionType: {
-          distance: normalizeRxTypeCode(rxCategory) !== "NEAR",
-          near: normalizeRxTypeCode(rxCategory) === "NEAR",
-        },
-        distancePrescription:
-          normalizeRxTypeCode(rxCategory) !== "NEAR"
-            ? {
-                rightSphere: distODSphere || undefined,
-                rightCylinder: distODCylinder || undefined,
-                rightAxis: distODAxis || undefined,
-                rightNv: distODNv || undefined,
-                rightAdd: distODAdd || undefined,
-                caddRight: caddRight || undefined,
-                leftSphere: distOSSphere || undefined,
-                leftCylinder: distOSCylinder || undefined,
-                leftAxis: distOSAxis || undefined,
-                leftNv: distOSNv || undefined,
-                leftAdd: distOSAdd || undefined,
-                caddLeft: caddLeft || undefined,
-                pdRight: pdRight || undefined,
-                pdLeft: pdLeft || undefined,
-              }
-            : undefined,
-        nearPrescription:
-          normalizeRxTypeCode(rxCategory) === "NEAR"
-            ? {
-                rightSphere: distODSphere || undefined,
-                rightCylinder: distODCylinder || undefined,
-                rightAxis: distODAxis || undefined,
-                rightNv: distODNv || undefined,
-                rightAdd: distODAdd || undefined,
-                caddRight: caddRight || undefined,
-                leftSphere: distOSSphere || undefined,
-                leftCylinder: distOSCylinder || undefined,
-                leftAxis: distOSAxis || undefined,
-                leftNv: distOSNv || undefined,
-                leftAdd: distOSAdd || undefined,
-                caddLeft: caddLeft || undefined,
-                pdRight: pdRight || undefined,
-                pdLeft: pdLeft || undefined,
-              }
-            : undefined,
-        doctorName: doctorName || undefined,
-        prescribedAt: prescribedAt || undefined,
+        ...(() => {
+          const sub = buildMultiModeRxSubmission(rxModeState);
+          return {
+            prescriptionType: {
+              distance: sub.distanceEnabled,
+              near: sub.nearEnabled,
+              contactLens: sub.contactLensEnabled,
+            },
+            distancePrescription: sub.distancePrescription,
+            nearPrescription: sub.nearPrescription,
+            contactLensPrescription: sub.contactLensPrescription,
+            rxCategory: sub.rxCategory,
+          };
+        })(),
+        doctorName: rxModeState.doctorName || doctorName || undefined,
+        prescribedAt: rxModeState.prescribedAt || prescribedAt || undefined,
         estimatedDelivery: deliveryDate || undefined,
         specialInstructions: undefined,
-        prescriptionNotes: lensType || undefined,
-        lensType: lensType || undefined,
-        rxNumber: rxNumber || undefined,
-        rxCategory: normalizeRxTypeCode(rxCategory),
+        prescriptionNotes: rxModeState.lensType || lensType || undefined,
+        lensType: rxModeState.lensType || lensType || undefined,
+        rxNumber: rxModeState.rxNumber || rxNumber || undefined,
         invoiceEnabled: true,
         invoiceItems: lineItems.map((item) => {
           const qty = item.quantity === "" ? 0 : (item.quantity as number);
@@ -2904,59 +2821,26 @@ export function NewInvoiceForm({
       {/* SECTION 2: SPECT(S) RX / CLINICAL PRESCRIPTION */}
       <ClinicalPrescriptionCard
         values={{
-          rxNumber,
-          rxCategory,
-          lensType,
-          doctorName,
-          prescribedAt,
-          rightSphere: distODSphere,
-          rightCylinder: distODCylinder,
-          rightAxis: distODAxis,
-          rightAdd: distODAdd,
-          rightNv: distODNv,
-          pdRight,
-          caddRight,
-          leftSphere: distOSSphere,
-          leftCylinder: distOSCylinder,
-          leftAxis: distOSAxis,
-          leftAdd: distOSAdd,
-          leftNv: distOSNv,
-          pdLeft,
-          caddLeft,
+          rxNumber: rxModeState.rxNumber,
+          rxCategory: rxModeState.activeTab,
+          lensType: rxModeState.lensType,
+          doctorName: rxModeState.doctorName,
+          prescribedAt: rxModeState.prescribedAt,
+          ...rxModeState.specsDistance,
+        }}
+        modeValues={rxModeState}
+        onModeValuesChange={(updated) => {
+          setRxModeState(updated);
+          if (updated.rxNumber !== undefined) setRxNumber(updated.rxNumber);
+          if (updated.lensType !== undefined) setLensType(updated.lensType);
+          if (updated.doctorName !== undefined) setDoctorName(updated.doctorName);
+          if (updated.prescribedAt !== undefined) setPrescribedAt(updated.prescribedAt);
         }}
         doctorSuggestions={doctorSuggestions}
         hideDoctor={true}
         pastRxList={availablePastRx}
         selectedPastRxId={selectedPastRxId}
         onSelectPastRx={handleSelectPastRx}
-        onChange={(updated) => {
-          if (updated.rxNumber !== undefined) setRxNumber(updated.rxNumber);
-          if (updated.rxCategory !== undefined) {
-            const normalizedType = normalizeRxTypeCode(updated.rxCategory);
-            setRxCategory(normalizedType);
-            setDistanceEnabled(normalizedType !== "NEAR");
-            setNearEnabled(normalizedType === "NEAR");
-          }
-          if (updated.lensType !== undefined) setLensType(updated.lensType);
-          if (updated.doctorName !== undefined) setDoctorName(updated.doctorName);
-          if (updated.prescribedAt !== undefined) setPrescribedAt(updated.prescribedAt);
-
-          if (updated.rightSphere !== undefined) setDistODSphere(updated.rightSphere);
-          if (updated.rightCylinder !== undefined) setDistODCylinder(updated.rightCylinder);
-          if (updated.rightAxis !== undefined) setDistODAxis(updated.rightAxis);
-          if (updated.rightAdd !== undefined) setDistODAdd(updated.rightAdd);
-          if (updated.rightNv !== undefined) setDistODNv(updated.rightNv);
-          if (updated.pdRight !== undefined) setPdRight(updated.pdRight);
-          if (updated.caddRight !== undefined) setCaddRight(updated.caddRight);
-
-          if (updated.leftSphere !== undefined) setDistOSSphere(updated.leftSphere);
-          if (updated.leftCylinder !== undefined) setDistOSCylinder(updated.leftCylinder);
-          if (updated.leftAxis !== undefined) setDistOSAxis(updated.leftAxis);
-          if (updated.leftAdd !== undefined) setDistOSAdd(updated.leftAdd);
-          if (updated.leftNv !== undefined) setDistOSNv(updated.leftNv);
-          if (updated.pdLeft !== undefined) setPdLeft(updated.pdLeft);
-          if (updated.caddLeft !== undefined) setCaddLeft(updated.caddLeft);
-        }}
       />
       </div>
       </div>
