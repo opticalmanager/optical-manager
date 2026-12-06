@@ -969,7 +969,7 @@ async function main() {
 
       const detByKey = new Map<string, Array<Record<string, string>>>();
       for (const dt of poDetRows) {
-        const k = `${(dt.ID || "").trim()}::${(dt.BookingNo || "").trim()}`;
+        const k = `${(dt.ID || "").trim()}::${(dt.InvoiceNo || dt.BookingNo || "").trim()}`;
         if (!detByKey.has(k)) detByKey.set(k, []);
         detByKey.get(k)!.push(dt);
       }
@@ -1121,6 +1121,13 @@ async function main() {
               ON CONFLICT (shop_id, legacy_external_key) DO UPDATE SET
                 vendor_id = EXCLUDED.vendor_id,
                 vendor_name = EXCLUDED.vendor_name,
+                total_quantity = EXCLUDED.total_quantity,
+                total_unit_amount = EXCLUDED.total_unit_amount,
+                total_base_price = EXCLUDED.total_base_price,
+                discount_amount = EXCLUDED.discount_amount,
+                total_gst_amount = EXCLUDED.total_gst_amount,
+                total_purchase = EXCLUDED.total_purchase,
+                round_off = EXCLUDED.round_off,
                 total_net_purchase = EXCLUDED.total_net_purchase,
                 paid_amount = EXCLUDED.paid_amount,
                 balance_due = EXCLUDED.balance_due,
@@ -1298,6 +1305,30 @@ async function main() {
               await tx`INSERT INTO purchase_return_items ${tx(retItemRows.slice(i, i + 600))}`;
             }
           }
+
+          // Recompute vendors.current_balance across all 5 branches using latest closing_balance per branch
+          await tx`
+            WITH latest_branch_bal AS (
+              SELECT DISTINCT ON (shop_id, vendor_id)
+                vendor_id,
+                closing_balance::numeric(12,2) AS bal
+              FROM vendor_payments
+              WHERE organization_id = ${PRECISION_ORG_ID}
+                AND vendor_id IS NOT NULL
+              ORDER BY shop_id, vendor_id, payment_date DESC, id DESC
+            ),
+            vendor_sum AS (
+              SELECT vendor_id, COALESCE(SUM(bal), 0)::decimal(12,2) AS total_bal
+              FROM latest_branch_bal
+              GROUP BY vendor_id
+            )
+            UPDATE vendors AS v
+            SET current_balance = vs.total_bal,
+                updated_at = NOW()
+            FROM vendor_sum AS vs
+            WHERE v.id = vs.vendor_id
+              AND v.organization_id = ${PRECISION_ORG_ID}
+          `;
         });
       }
     }
