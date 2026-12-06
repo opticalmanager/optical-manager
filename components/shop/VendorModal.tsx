@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createVendorAction, updateVendorAction, type VendorFormValues } from "@/actions/vendor.actions";
 import { parseGSTINDetails, GSTIN_STATE_MAP } from "@/utils/gstin";
+import { normalizeVendorPhone } from "@/lib/vendor-purchase-helpers";
 import { handleEnterKeyNavigation } from "@/utils/form-navigation";
 import type { Vendor, VendorCategory } from "@/types";
 
@@ -71,6 +72,8 @@ export function VendorModal({
     state: "",
     pincode: "",
     creditPeriodDays: 0,
+    taxPreference: "CGST_SGST",
+    openingBalance: 0,
     notes: "",
     isActive: true,
   });
@@ -100,6 +103,8 @@ export function VendorModal({
         state: vendorToEdit.state || "",
         pincode: vendorToEdit.pincode || "",
         creditPeriodDays: vendorToEdit.creditPeriodDays ?? 0,
+        taxPreference: (vendorToEdit.taxPreference as "CGST_SGST" | "IGST") || "CGST_SGST",
+        openingBalance: Number(vendorToEdit.openingBalance) || 0,
         notes: vendorToEdit.notes || "",
         isActive: vendorToEdit.isActive ?? true,
       });
@@ -128,6 +133,8 @@ export function VendorModal({
         state: "",
         pincode: "",
         creditPeriodDays: 0,
+        taxPreference: "CGST_SGST",
+        openingBalance: 0,
         notes: "",
         isActive: true,
       });
@@ -157,9 +164,9 @@ export function VendorModal({
     }));
   };
 
-  // Handle numeric-only phone input restricted to 10 digits
+  // Handle numeric-only phone input supporting 10-digit mobiles and 11-12 digit STD landlines
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const numeric = e.target.value.replace(/\D/g, "").slice(0, 10);
+    const numeric = e.target.value.replace(/[^0-9-]/g, "").slice(0, 14);
     setFormData((prev) => ({ ...prev, phone: numeric }));
   };
 
@@ -178,8 +185,8 @@ export function VendorModal({
       return;
     }
 
-    if (formData.phone && formData.phone.length !== 10) {
-      setErrorMsg("Please enter a valid 10-digit Indian phone number.");
+    if (formData.phone && !normalizeVendorPhone(formData.phone).isValid) {
+      setErrorMsg("Please enter a valid 10-digit Indian mobile or STD landline number.");
       return;
     }
 
@@ -332,19 +339,19 @@ export function VendorModal({
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Mobile Number (10 Digits)
+                  Phone / Landline
                 </label>
                 <div className="relative">
                   <Input
                     type="tel"
-                    inputMode="numeric"
-                    maxLength={10}
-                    placeholder="9876543210"
+                    inputMode="tel"
+                    maxLength={14}
+                    placeholder="9876543210 or 011-..."
                     value={formData.phone || ""}
                     onChange={handlePhoneChange}
                     className="h-9 text-xs rounded-xl pr-7 font-mono"
                   />
-                  {formData.phone && formData.phone.length === 10 && (
+                  {formData.phone && normalizeVendorPhone(formData.phone).primary && (
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 absolute right-2.5 top-1/2 -translate-y-1/2" />
                   )}
                 </div>

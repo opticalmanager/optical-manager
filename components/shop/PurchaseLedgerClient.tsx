@@ -40,6 +40,8 @@ interface PurchaseLedgerKPIs {
   totalAmount: number;
   thisMonthPurchases: number;
   topVendorName: string | null;
+  challanCount?: number;
+  returnsTotal?: number;
 }
 
 interface PurchaseLedgerClientProps {
@@ -71,6 +73,7 @@ export function PurchaseLedgerClient({
 
   const [selectedVendor, setSelectedVendor] = useState<string>(initialVendorFilter || "ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
+  const [selectedDocType, setSelectedDocType] = useState<string>("ALL");
   const [selectedGstType, setSelectedGstType] = useState<string>("ALL");
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
@@ -119,6 +122,7 @@ export function PurchaseLedgerClient({
       page?: number;
       vendorId?: string;
       status?: string;
+      documentType?: string;
       taxRule?: string;
       from?: string;
       to?: string;
@@ -129,6 +133,7 @@ export function PurchaseLedgerClient({
     const targetPage = overrides?.page ?? 1;
     const vendor = overrides?.vendorId !== undefined ? overrides.vendorId : selectedVendor;
     const status = overrides?.status !== undefined ? overrides.status : selectedStatus;
+    const documentType = overrides?.documentType !== undefined ? overrides.documentType : selectedDocType;
     const taxRule = overrides?.taxRule !== undefined ? overrides.taxRule : selectedGstType;
     let from = overrides?.from !== undefined ? overrides.from : dateFrom;
     const to = overrides?.to !== undefined ? overrides.to : dateTo;
@@ -153,6 +158,7 @@ export function PurchaseLedgerClient({
         offset: (targetPage - 1) * PAGE_SIZE,
         vendorId: computedVendorId !== "ALL" ? computedVendorId : undefined,
         status: status !== "ALL" ? (status as any) : undefined,
+        documentType: documentType !== "ALL" ? (documentType as any) : undefined,
         taxRule: taxRule !== "ALL" ? (taxRule as any) : undefined,
         dateFrom: from || undefined,
         dateTo: to || undefined,
@@ -170,6 +176,7 @@ export function PurchaseLedgerClient({
   const handleResetFilters = () => {
     setSelectedVendor("ALL");
     setSelectedStatus("ALL");
+    setSelectedDocType("ALL");
     setSelectedGstType("ALL");
     setDateFrom("");
     setDateTo("");
@@ -401,20 +408,19 @@ export function PurchaseLedgerClient({
             </select>
           </div>
 
-          {/* 4. Status Filter */}
+          {/* 4. Document Type Filter (Invoice vs Challan) */}
           <div>
             <select
-              value={selectedStatus}
+              value={selectedDocType}
               onChange={(e) => {
-                setSelectedStatus(e.target.value);
-                applyFilters({ status: e.target.value, page: 1 });
+                setSelectedDocType(e.target.value);
+                applyFilters({ documentType: e.target.value, page: 1 });
               }}
               className="w-full h-8.5 px-2.5 rounded-lg border border-slate-200 bg-slate-50/50 text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-[#2563eb] focus:bg-white transition-all"
             >
-              <option value="ALL">All Statuses</option>
-              <option value="COMPLETED">Completed</option>
-              <option value="DRAFT">Draft</option>
-              <option value="CANCELLED">Cancelled</option>
+              <option value="ALL">All Doc Types</option>
+              <option value="TAX_INVOICE">Tax Invoices</option>
+              <option value="DELIVERY_CHALLAN">Delivery Challans</option>
             </select>
           </div>
 
@@ -526,11 +532,18 @@ export function PurchaseLedgerClient({
                         </span>
                       </td>
 
-                      {/* 3. Invoice # */}
+                      {/* 3. Invoice / Challan # */}
                       <td className="py-2 px-2.5 whitespace-nowrap">
-                        <span className="font-mono font-bold text-slate-900 bg-slate-100/90 px-1.5 py-0.5 rounded text-[11px]">
-                          {po.purchaseNumber}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-slate-900 bg-slate-100/90 px-1.5 py-0.5 rounded text-[11px]">
+                            {po.purchaseNumber}
+                          </span>
+                          {po.documentType === "DELIVERY_CHALLAN" && (
+                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                              Challan
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* 4. Vendor Name */}

@@ -449,10 +449,19 @@ export function PurchaseDetailClient({
               </span>
             </div>
             <div>
-              <span className="text-[11px] font-semibold text-slate-400 block">Invoice Number</span>
-              <span className="font-mono font-bold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded">
-                {purchaseNumber}
+              <span className="text-[11px] font-semibold text-slate-400 block">
+                {order.documentType === "DELIVERY_CHALLAN" ? "Challan Number" : "Invoice Number"}
               </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-mono font-bold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded">
+                  {purchaseNumber}
+                </span>
+                {order.documentType === "DELIVERY_CHALLAN" && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                    Challan
+                  </span>
+                )}
+              </div>
             </div>
             <div>
               <span className="text-[11px] font-semibold text-slate-400 block">Purchase Date</span>
@@ -585,10 +594,14 @@ export function PurchaseDetailClient({
                   serialNumber: items.length + 1,
                   productName: "New Product",
                   productCode: "",
+                  brand: null,
                   category: "FRAME",
                   details: null,
                   unitPrice: "0.00",
                   basePrice: "0.00",
+                  discountPercent: "0.00",
+                  discountAmount: "0.00",
+                  isReturned: false,
                   hsnCode: "9003",
                   gstPercent: "12.00",
                   cgstPercent: "6.00",
@@ -644,11 +657,18 @@ export function PurchaseDetailClient({
                           <span className="font-bold text-slate-900 text-xs truncate" title={it.productName}>
                             {it.productName}
                           </span>
-                          {it.productCode && (
-                            <span className="font-mono text-[10px] text-slate-400">
-                              Code: {it.productCode}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {it.brand && (
+                              <span className="text-[10px] font-bold text-[#2563eb] bg-blue-50 px-1.5 rounded">
+                                {it.brand}
+                              </span>
+                            )}
+                            {it.productCode && (
+                              <span className="font-mono text-[10px] text-slate-400">
+                                Code: {it.productCode}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       ) : (
                         <div className="space-y-1">
