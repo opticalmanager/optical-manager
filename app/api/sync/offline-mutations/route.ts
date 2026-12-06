@@ -27,6 +27,7 @@ import { getNextSkuSequence } from "@/services/sku.service";
 import { generateSKU } from "@/lib/utils";
 import { recordStockMovement } from "@/services/inventory.service";
 import { submitReturnAction } from "@/actions/return.actions";
+import { persistMultiModePrescriptions } from "@/lib/prescription-server";
 
 export const dynamic = "force-dynamic";
 
@@ -546,13 +547,18 @@ export async function POST(request: Request) {
             customerId,
             distanceEnabled,
             nearEnabled,
+            contactLensEnabled,
             distancePrescription,
             nearPrescription,
+            contactLensPrescription,
             doctorName,
             prescribedAt,
             prescriptionNotes,
             partyName,
             frameName,
+            lensType,
+            rxNumber,
+            rxCategory,
           } = payload;
 
           if (customerId) {
@@ -560,63 +566,26 @@ export async function POST(request: Request) {
             let createdRxId = "";
 
             await db.transaction(async (tx) => {
-              if (distanceEnabled && distancePrescription) {
-                const dp = distancePrescription;
-                const [dRx] = await tx
-                  .insert(prescriptions)
-                  .values({
-                    customerId,
-                    shopId: effectiveShopId,
-                    organizationId,
-                    prescriptionType: "DISTANCE",
-                    rightSphere: dp.rightSphere || null,
-                    rightCylinder: dp.rightCylinder || null,
-                    rightAxis: dp.rightAxis || null,
-                    rightAdd: dp.rightAdd || null,
-                    rightNv: dp.rightNv || null,
-                    leftSphere: dp.leftSphere || null,
-                    leftCylinder: dp.leftCylinder || null,
-                    leftAxis: dp.leftAxis || null,
-                    leftAdd: dp.leftAdd || null,
-                    leftNv: dp.leftNv || null,
-                    pd: dp.pd || null,
-                    doctorName: doctorName || null,
-                    partyName: partyName || null,
-                    frameName: frameName || null,
-                    notes: prescriptionNotes || null,
-                    prescribedAt: pDate,
-                  })
-                  .returning();
-                createdRxId = dRx.id;
-              }
-
-              if (nearEnabled && nearPrescription) {
-                const np = nearPrescription;
-                const [nRx] = await tx
-                  .insert(prescriptions)
-                  .values({
-                    customerId,
-                    shopId: effectiveShopId,
-                    organizationId,
-                    prescriptionType: "NEAR",
-                    rightSphere: np.rightSphere || null,
-                    rightCylinder: np.rightCylinder || null,
-                    rightAxis: np.rightAxis || null,
-                    rightNv: np.rightNv || null,
-                    leftSphere: np.leftSphere || null,
-                    leftCylinder: np.leftCylinder || null,
-                    leftAxis: np.leftAxis || null,
-                    leftNv: np.leftNv || null,
-                    pd: np.pd || null,
-                    doctorName: doctorName || null,
-                    partyName: partyName || null,
-                    frameName: frameName || null,
-                    notes: prescriptionNotes || null,
-                    prescribedAt: pDate,
-                  })
-                  .returning();
-                if (!createdRxId) createdRxId = nRx.id;
-              }
+              const insertedId = await persistMultiModePrescriptions(tx, {
+                customerId,
+                shopId: effectiveShopId,
+                organizationId,
+                distanceEnabled,
+                nearEnabled,
+                contactLensEnabled: Boolean(contactLensEnabled || contactLensPrescription),
+                distancePrescription,
+                nearPrescription,
+                contactLensPrescription,
+                doctorName,
+                prescribedAt: pDate,
+                partyName,
+                frameName,
+                notes: prescriptionNotes,
+                lensType: lensType || prescriptionNotes || null,
+                rxNumber,
+                rxCategory,
+              });
+              if (insertedId) createdRxId = insertedId;
             });
 
             const _res = {

@@ -19,10 +19,10 @@ import { generateReceiptNumber, generateOrderNumber } from "@/services/receipt.s
 import { decrementInventoryStock, ingestCustomProductToInventory } from "@/services/inventory.service";
 import {
   sanitizeOfflinePayloadForSync,
-  sanitizePrescriptionRow,
 } from "@/lib/numeric-sanitize";
 import { safeToISODate } from "@/lib/invoice-helpers";
 import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
+import { persistMultiModePrescriptions } from "@/lib/prescription-server";
 
 function isUuid(val: string | null | undefined): boolean {
   if (!val || typeof val !== "string") return false;
@@ -187,77 +187,28 @@ export async function POST(request: Request) {
 
           // Save Prescriptions if enabled (strictly sanitized for PostgreSQL DECIMAL columns)
           if (data.prescriptionEnabled) {
-            const commonRxMeta = {
-              rxNumber: data.rxNumber || null,
-              rxCategory: data.rxCategory || "SPECTACLES",
-              lensType: data.lensType || null,
-              doctorName: data.doctorName || null,
-              partyName: data.partyName || null,
-              frameName: data.frameName || null,
-              estimatedDelivery: explicitEstDelivery,
-              specialInstructions: data.specialInstructions || null,
-              notes: data.prescriptionNotes || null,
-              prescribedBy: data.doctorName || null,
+            await persistMultiModePrescriptions(tx, {
+              customerId: customerId!,
+              shopId: effectiveShopId,
+              organizationId,
+              distanceEnabled: data.prescriptionType.distance,
+              nearEnabled: data.prescriptionType.near,
+              contactLensEnabled: Boolean(data.prescriptionType.contactLens || data.contactLensPrescription),
+              distancePrescription: data.distancePrescription,
+              nearPrescription: data.nearPrescription,
+              contactLensPrescription: data.contactLensPrescription,
+              doctorName: data.doctorName,
               prescribedAt: rxDateStr,
-              createdAt: offlineEffectiveDate,
-              updatedAt: offlineEffectiveDate,
-            };
-
-            if (data.prescriptionType.distance && data.distancePrescription) {
-              const dp = sanitizePrescriptionRow(data.distancePrescription);
-              if (dp) {
-                await tx.insert(prescriptions).values({
-                  customerId: customerId!,
-                  shopId: effectiveShopId,
-                  organizationId,
-                  prescriptionType: "DISTANCE",
-                  rightSphere: dp.rightSphere,
-                  rightCylinder: dp.rightCylinder,
-                  rightAxis: dp.rightAxis,
-                  rightNv: dp.rightNv,
-                  rightAdd: dp.rightAdd,
-                  caddRight: dp.caddRight,
-                  leftSphere: dp.leftSphere,
-                  leftCylinder: dp.leftCylinder,
-                  leftAxis: dp.leftAxis,
-                  leftNv: dp.leftNv,
-                  leftAdd: dp.leftAdd,
-                  caddLeft: dp.caddLeft,
-                  pd: dp.pd,
-                  pdRight: dp.pdRight,
-                  pdLeft: dp.pdLeft,
-                  ...commonRxMeta,
-                });
-              }
-            }
-
-            if (data.prescriptionType.near && data.nearPrescription) {
-              const np = sanitizePrescriptionRow(data.nearPrescription);
-              if (np) {
-                await tx.insert(prescriptions).values({
-                  customerId: customerId!,
-                  shopId: effectiveShopId,
-                  organizationId,
-                  prescriptionType: "NEAR",
-                  rightSphere: np.rightSphere,
-                  rightCylinder: np.rightCylinder,
-                  rightAxis: np.rightAxis,
-                  rightNv: np.rightNv,
-                  rightAdd: np.rightAdd,
-                  caddRight: np.caddRight,
-                  leftSphere: np.leftSphere,
-                  leftCylinder: np.leftCylinder,
-                  leftAxis: np.leftAxis,
-                  leftNv: np.leftNv,
-                  leftAdd: np.leftAdd,
-                  caddLeft: np.caddLeft,
-                  pd: np.pd,
-                  pdRight: np.pdRight,
-                  pdLeft: np.pdLeft,
-                  ...commonRxMeta,
-                });
-              }
-            }
+              partyName: data.partyName,
+              frameName: data.frameName,
+              estimatedDelivery: explicitEstDelivery,
+              specialInstructions: data.specialInstructions,
+              notes: data.prescriptionNotes,
+              lensType: data.lensType,
+              rxNumber: data.rxNumber,
+              rxCategory: data.rxCategory,
+              timestampOverride: offlineEffectiveDate,
+            });
           }
 
           // Generate official sequential invoice number

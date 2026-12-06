@@ -1,6 +1,7 @@
 import React from "react";
 import type { Prescription } from "@/types";
 import type { PrescriptionDisplaySection } from "@/lib/prescription-helpers";
+import type { PrescriptionClinicalMeta } from "@/db/schema/prescriptions";
 
 /**
  * Formats sphere/cylinder diopter values cleanly (+ sign for hyperopia/plus, 0.00 for plano).
@@ -192,6 +193,53 @@ export function PrescriptionClinicalTable({
                 </tbody>
               </table>
             </div>
+
+            {(() => {
+              const cl = (rx as any).clinicalMeta?.cl as PrescriptionClinicalMeta["cl"] | undefined;
+              const hasClParams = Boolean(
+                cl &&
+                  (cl.rightBc || cl.leftBc || cl.rightDia || cl.leftDia || cl.rightKrdv || cl.leftKrdv || cl.rightKrdh || cl.leftKrdh)
+              );
+              if (!hasClParams || !cl) return null;
+              return (
+                <div className="overflow-x-auto">
+                  <table className="w-full table-fixed text-center border-collapse border border-slate-300 text-[9.5px] leading-tight bg-white">
+                    <colgroup>
+                      <col style={{ width: "16%" }} />
+                      <col style={{ width: "21%" }} />
+                      <col style={{ width: "21%" }} />
+                      <col style={{ width: "21%" }} />
+                      <col style={{ width: "21%" }} />
+                    </colgroup>
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-300 text-slate-600 font-extrabold uppercase text-[8px] tracking-wider">
+                        <th className="border-r border-slate-300 py-1 px-1.5">CL PARAMS</th>
+                        <th className="border-r border-slate-300 py-1 px-1.5">BC (mm)</th>
+                        <th className="border-r border-slate-300 py-1 px-1.5">DIA (mm)</th>
+                        <th className="border-r border-slate-300 py-1 px-1.5">KRDV</th>
+                        <th className="py-1 px-1.5">KRDH</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 text-[10px] font-bold text-slate-800">
+                      {(["RE", "LE"] as const).map((side) => {
+                        const isRight = side === "RE";
+                        return (
+                          <tr key={side}>
+                            <td className={`border-r border-slate-300 py-1 px-1 font-black ${isRight ? "text-[#2563eb]" : "text-emerald-700"}`}>
+                              {isRight ? "RE (OD)" : "LE (OS)"}
+                            </td>
+                            <td className="border-r border-slate-300 py-1 px-1">{(isRight ? cl.rightBc : cl.leftBc) || "-"}</td>
+                            <td className="border-r border-slate-300 py-1 px-1">{(isRight ? cl.rightDia : cl.leftDia) || "-"}</td>
+                            <td className="border-r border-slate-300 py-1 px-1">{(isRight ? cl.rightKrdv : cl.leftKrdv) || "-"}</td>
+                            <td className="py-1 px-1">{(isRight ? cl.rightKrdh : cl.leftKrdh) || "-"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
           </div>
         );
       })}

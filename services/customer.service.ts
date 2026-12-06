@@ -919,7 +919,10 @@ export async function getCustomerProfileData(
           eq(prescriptions.organizationId, organizationId)
         )
       )
-      .orderBy(desc(prescriptions.createdAt)),
+      .orderBy(
+        sql`COALESCE(${prescriptions.prescribedAt}, (${prescriptions.createdAt})::date) DESC`,
+        desc(prescriptions.createdAt)
+      ),
     db
       .select()
       .from(invoices)

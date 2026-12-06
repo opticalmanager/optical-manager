@@ -4,8 +4,13 @@ import React, { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { savePatientPrescriptionAction, getClinicalSuggestionsAction } from "@/actions/patient.actions";
-import { ClinicalPrescriptionCard, type ClinicalPrescriptionValues } from "./ClinicalPrescriptionCard";
-import { normalizeRxTypeCode } from "@/lib/prescription-helpers";
+import {
+  ClinicalPrescriptionCard,
+  emptyClinicalEyeValues,
+  buildMultiModeRxSubmission,
+  hasModeClinicalValues,
+  type MultiModePrescriptionState,
+} from "./ClinicalPrescriptionCard";
 import { X, Eye, Loader2, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { offlineDB } from "@/lib/offline/db";
@@ -31,27 +36,18 @@ export function AddPrescriptionModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [doctorSuggestions, setDoctorSuggestions] = useState<string[]>([]);
 
-  const [rxValues, setRxValues] = useState<ClinicalPrescriptionValues>({
+  const [rxModeState, setRxModeState] = useState<MultiModePrescriptionState>(() => ({
+    activeTab: "SPECTACLES",
     rxNumber: "PR-" + Math.floor(1000 + Math.random() * 9000),
-    rxCategory: "SPECTACLES",
     lensType: "Single Vision",
     doctorName: "",
     prescribedAt: new Date().toISOString().split("T")[0],
-    rightSphere: "",
-    rightCylinder: "",
-    rightAxis: "",
-    rightAdd: "",
-    rightNv: "6/6",
-    pdRight: "31.5",
-    caddRight: "",
-    leftSphere: "",
-    leftCylinder: "",
-    leftAxis: "",
-    leftAdd: "",
-    leftNv: "6/6",
-    pdLeft: "31.5",
-    caddLeft: "",
-  });
+    notes: "",
+    specsDistance: { ...emptyClinicalEyeValues("31.5"), rightNv: "6/6", leftNv: "6/6" },
+    specsNear: emptyClinicalEyeValues("31.5"),
+    contactLens: emptyClinicalEyeValues(),
+    nearIsOverridden: false,
+  }));
 
   useEffect(() => {
     if (isOpen) {
@@ -71,42 +67,25 @@ export function AddPrescriptionModal({
     setIsSubmitting(true);
     const loadingToast = toast.loading("Saving new clinical prescription...");
 
-    const normalizedType = normalizeRxTypeCode(
-      rxValues.rxCategory,
-      rxValues.activeMode === "NEAR" ? "NEAR" : rxValues.activeMode === "DISTANCE" ? "DISTANCE" : null
-    );
-    const isNearOnly = normalizedType === "NEAR";
-
-    const activeRow = {
-      rightSphere: rxValues.rightSphere || undefined,
-      rightCylinder: rxValues.rightCylinder || undefined,
-      rightAxis: rxValues.rightAxis || undefined,
-      rightAdd: rxValues.rightAdd || undefined,
-      rightNv: rxValues.rightNv || undefined,
-      caddRight: rxValues.caddRight || undefined,
-      leftSphere: rxValues.leftSphere || undefined,
-      leftCylinder: rxValues.leftCylinder || undefined,
-      leftAxis: rxValues.leftAxis || undefined,
-      leftAdd: rxValues.leftAdd || undefined,
-      leftNv: rxValues.leftNv || undefined,
-      caddLeft: rxValues.caddLeft || undefined,
-      pdRight: rxValues.pdRight || undefined,
-      pdLeft: rxValues.pdLeft || undefined,
-      pd: rxValues.pdRight || undefined,
-    };
+    const sub = buildMultiModeRxSubmission(rxModeState);
+    const anyEntered =
+      hasModeClinicalValues(rxModeState.specsDistance) ||
+      hasModeClinicalValues(rxModeState.contactLens) ||
+      hasModeClinicalValues(rxModeState.specsNear);
+    if (!anyEntered) {
+      setIsSubmitting(false);
+      toast.error("Please enter at least one Sphere, Cylinder, ADD, Vision, or CL value.", { id: loadingToast });
+      return;
+    }
 
     const rxPayload = {
       customerId,
-      doctorName: rxValues.doctorName?.trim() || undefined,
-      prescribedAt: rxValues.prescribedAt || undefined,
-      prescriptionNotes: rxValues.lensType?.trim() || undefined,
-      lensType: rxValues.lensType?.trim() || undefined,
-      rxNumber: rxValues.rxNumber?.trim() || undefined,
-      rxCategory: normalizedType,
-      distanceEnabled: !isNearOnly,
-      nearEnabled: isNearOnly,
-      distancePrescription: !isNearOnly ? activeRow : undefined,
-      nearPrescription: isNearOnly ? activeRow : undefined,
+      doctorName: rxModeState.doctorName?.trim() || undefined,
+      prescribedAt: rxModeState.prescribedAt || undefined,
+      prescriptionNotes: rxModeState.lensType?.trim() || undefined,
+      lensType: rxModeState.lensType?.trim() || undefined,
+      rxNumber: rxModeState.rxNumber?.trim() || undefined,
+      ...sub,
     };
 
     const saveOfflinePrescription = async () => {
@@ -114,29 +93,32 @@ export function AddPrescriptionModal({
         const shopId = (await offlineDB.getCurrentShopId()) || "";
         await enqueueOfflineMutation(shopId, "PRESCRIPTION_CREATE", rxPayload);
 
+        const primaryRow = sub.distancePrescription || sub.contactLensPrescription || sub.nearPrescription;
+        const isNearOnly = !sub.distanceEnabled && sub.nearEnabled;
         const localRx = {
           id: "rx-offline-" + Date.now(),
           prescriptionType: (isNearOnly ? "NEAR" : "DISTANCE") as "DISTANCE" | "NEAR",
-          rightSphere: activeRow.rightSphere || null,
-          rightCylinder: activeRow.rightCylinder || null,
-          rightAxis: activeRow.rightAxis || null,
-          rightAdd: activeRow.rightAdd || null,
-          rightNv: activeRow.rightNv || null,
-          leftSphere: activeRow.leftSphere || null,
-          leftCylinder: activeRow.leftCylinder || null,
-          leftAxis: activeRow.leftAxis || null,
-          leftAdd: activeRow.leftAdd || null,
-          leftNv: activeRow.leftNv || null,
-          pd: activeRow.pd || null,
-          pdRight: activeRow.pdRight || null,
-          pdLeft: activeRow.pdLeft || null,
-          caddRight: activeRow.caddRight || null,
-          caddLeft: activeRow.caddLeft || null,
-          rxNumber: rxValues.rxNumber || null,
-          rxCategory: normalizedType,
-          lensType: rxValues.lensType || null,
-          doctorName: rxValues.doctorName || "Optometrist",
-          prescribedAt: rxValues.prescribedAt || new Date().toISOString().split("T")[0],
+          rightSphere: primaryRow?.rightSphere || null,
+          rightCylinder: primaryRow?.rightCylinder || null,
+          rightAxis: primaryRow?.rightAxis || null,
+          rightAdd: primaryRow?.rightAdd || null,
+          rightNv: primaryRow?.rightNv || null,
+          leftSphere: primaryRow?.leftSphere || null,
+          leftCylinder: primaryRow?.leftCylinder || null,
+          leftAxis: primaryRow?.leftAxis || null,
+          leftAdd: primaryRow?.leftAdd || null,
+          leftNv: primaryRow?.leftNv || null,
+          pd: primaryRow?.pd || null,
+          pdRight: primaryRow?.pdRight || null,
+          pdLeft: primaryRow?.pdLeft || null,
+          caddRight: primaryRow?.caddRight || null,
+          caddLeft: primaryRow?.caddLeft || null,
+          clinicalMeta: primaryRow?.clinicalMeta || null,
+          rxNumber: rxModeState.rxNumber || null,
+          rxCategory: sub.rxCategory,
+          lensType: rxModeState.lensType || null,
+          doctorName: rxModeState.doctorName || "Optometrist",
+          prescribedAt: rxModeState.prescribedAt || new Date().toISOString().split("T")[0],
           createdAt: new Date().toISOString(),
         };
 
@@ -211,8 +193,16 @@ export function AddPrescriptionModal({
           className="overflow-y-auto p-4 space-y-4 flex-1 text-xs"
         >
           <ClinicalPrescriptionCard
-            values={rxValues}
-            onChange={(updated) => setRxValues(updated)}
+            values={{
+              rxNumber: rxModeState.rxNumber,
+              rxCategory: rxModeState.activeTab,
+              lensType: rxModeState.lensType,
+              doctorName: rxModeState.doctorName,
+              prescribedAt: rxModeState.prescribedAt,
+              ...rxModeState.specsDistance,
+            }}
+            modeValues={rxModeState}
+            onModeValuesChange={(updated) => setRxModeState(updated)}
             doctorSuggestions={doctorSuggestions}
           />
 

@@ -8,10 +8,34 @@ import {
   decimal,
   pgEnum,
   index,
+  jsonb,
 } from "drizzle-orm/pg-core";
 import { customers } from "./customers";
 import { shops } from "./shops";
 import { organizations } from "./organizations";
+
+export interface PrescriptionClinicalMeta {
+  cl?: {
+    rightBc?: string | null;
+    leftBc?: string | null;
+    rightDia?: string | null;
+    leftDia?: string | null;
+    rightKrdv?: string | null;
+    leftKrdv?: string | null;
+    rightKrdh?: string | null;
+    leftKrdh?: string | null;
+    addTier?: string | null;
+  };
+  specs?: {
+    rightBase?: string | null;
+    leftBase?: string | null;
+    rightPrism?: string | null;
+    leftPrism?: string | null;
+  };
+  sourceOrderNo?: string | null;
+  rawPresNo?: string | null;
+  rawAnomalies?: string[] | null;
+}
 
 export const prescriptionTypeEnum = pgEnum("prescription_type", [
   "DISTANCE",
@@ -62,7 +86,8 @@ export const prescriptions = pgTable("prescriptions", {
   estimatedDelivery: date("estimated_delivery"),
   specialInstructions: text("special_instructions"),
   notes: text("notes"),
-  
+  clinicalMeta: jsonb("clinical_meta").$type<PrescriptionClinicalMeta>(),
+
   prescribedBy: varchar("prescribed_by", { length: 255 }),
   prescribedAt: date("prescribed_at"),
   createdAt: timestamp("created_at", { withTimezone: true })

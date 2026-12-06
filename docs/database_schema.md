@@ -307,28 +307,29 @@ Stores incremental payment receipts (`PPS-shopNum-YYYY-NNNN`) linking invoices a
 | `customerId` | `uuid` | FK -> `customers.id` (CASCADE), INDEXED | Patient reference |
 | `shopId` | `uuid` | FK -> `shops.id` (CASCADE), INDEXED | Outlet store location |
 | `rxNumber` | `varchar(50)` | NULLABLE, INDEXED | Clinical Rx identifier (e.g. `PR-8821`) |
-| `rxCategory` | `varchar(50)` | NOT NULL, DEFAULT 'SPECT_RX' | Refraction tab (`SPECT_RX`, `CL_RX`, `DISTANCE`, `NEAR`) |
+| `rxCategory` | `varchar(50)` | NOT NULL, DEFAULT 'SPECTACLES' | Refraction mode (`SPECTACLES`, `CONTACT_LENS`, `DISTANCE`, `NEAR`) |
 | `prescriptionType`| `prescription_type` | NOT NULL, DEFAULT 'DISTANCE' | Vision correction category (`DISTANCE`, `NEAR`) |
-| `sphOd` | `decimal(4,2)` | NULLABLE | Right Eye (OD/RE) sphere power diopter |
-| `cylOd` | `decimal(4,2)` | NULLABLE | Right Eye (OD/RE) cylinder power diopter |
-| `axisOd` | `integer` | NULLABLE | Right Eye (OD/RE) astigmatism axis (1° to 180°) |
-| `addOd` | `decimal(4,2)` | NULLABLE | Right Eye (OD/RE) presbyopia addition diopter |
-| `vaOd` | `varchar(20)` | NULLABLE | Right Eye (OD/RE) visual acuity (6/6, 20/20, N6) |
-| `pdOd` | `decimal(4,2)` | NULLABLE | Right Eye monocular pupillary distance (mm) |
-| `caddRight` | `varchar(20)` | NULLABLE | Right Eye contact lens addition / intermediate power |
-| `sphOs` | `decimal(4,2)` | NULLABLE | Left Eye (OS/LE) sphere power diopter |
-| `cylOs` | `decimal(4,2)` | NULLABLE | Left Eye (OS/LE) cylinder power diopter |
-| `axisOs` | `integer` | NULLABLE | Left Eye (OS/LE) astigmatism axis (1° to 180°) |
-| `addOs` | `decimal(4,2)` | NULLABLE | Left Eye (OS/LE) presbyopia addition diopter |
-| `vaOs` | `varchar(20)` | NULLABLE | Left Eye (OS/LE) visual acuity (6/6, 20/20, N6) |
-| `pdOs` | `decimal(4,2)` | NULLABLE | Left Eye monocular pupillary distance (mm) |
-| `caddLeft` | `varchar(20)` | NULLABLE | Left Eye contact lens addition / intermediate power |
-| `pd` | `decimal(4,2)` | NULLABLE | Total binocular pupillary distance (mm) |
-| `lensType` | `varchar(50)` | NULLABLE | Lens design (`SINGLE_VISION`, `BIFOCAL`, `PROGRESSIVE`, `BLUE_CUT`, `ANTI_REFLECTIVE`, `PHOTOCHROMIC`, `HIGH_INDEX`, `POLARIZED`) |
-| `optometristName` | `varchar(255)` | NULLABLE | Testing optometrist name |
+| `rightSphere` | `decimal(5,2)` | NULLABLE | Right Eye (OD/RE) sphere power diopter |
+| `rightCylinder` | `decimal(5,2)` | NULLABLE | Right Eye (OD/RE) cylinder power diopter |
+| `rightAxis` | `decimal(5,1)` | NULLABLE | Right Eye (OD/RE) astigmatism axis (1° to 180°) |
+| `rightAdd` | `decimal(4,2)` | NULLABLE | Right Eye (OD/RE) presbyopia addition diopter |
+| `rightNv` | `varchar(50)` | NULLABLE | Right Eye (OD/RE) visual acuity (e.g. `6/6`, `6/9`, `N/6`) |
+| `caddRight` | `varchar(50)` | NULLABLE | Right Eye contact lens / intermediate addition power |
+| `leftSphere` | `decimal(5,2)` | NULLABLE | Left Eye (OS/LE) sphere power diopter |
+| `leftCylinder` | `decimal(5,2)` | NULLABLE | Left Eye (OS/LE) cylinder power diopter |
+| `leftAxis` | `decimal(5,1)` | NULLABLE | Left Eye (OS/LE) astigmatism axis (1° to 180°) |
+| `leftAdd` | `decimal(4,2)` | NULLABLE | Left Eye (OS/LE) presbyopia addition diopter |
+| `leftNv` | `varchar(50)` | NULLABLE | Left Eye (OS/LE) visual acuity (e.g. `6/6`, `6/9`, `N/6`) |
+| `caddLeft` | `varchar(50)` | NULLABLE | Left Eye contact lens / intermediate addition power |
+| `pd` | `decimal(4,1)` | NULLABLE | Total binocular pupillary distance (mm) |
+| `pdRight` | `decimal(4,1)` | NULLABLE | Right Eye monocular pupillary distance (mm) |
+| `pdLeft` | `decimal(4,1)` | NULLABLE | Left Eye monocular pupillary distance (mm) |
+| `lensType` | `varchar(100)` | NULLABLE | Lens design (`Single Vision`, `Bifocal`, `Progressive`, `Contact Lens`, etc.) |
 | `doctorName` | `varchar(255)` | NULLABLE | Prescribing doctor / ophthalmologist |
-| `prescribedDate` | `date` | NULLABLE | Clinical examination / prescription date |
-| `notes` | `text` | NULLABLE | Clinical remarks and dispensation notes |
+| `prescribedBy` | `varchar(255)` | NULLABLE | Testing optometrist name |
+| `prescribedAt` | `date` | NULLABLE | Clinical examination / prescription date |
+| `notes` | `text` | NULLABLE | Clinical remarks, dispensation notes, or legacy CSV anomaly flags |
+| `clinicalMeta` | `jsonb` | NULLABLE | Structured clinical metadata (`cl`: `rightBc`/`leftBc`/`rightDia`/`leftDia`/`rightKrdv`/`leftKrdv`/`rightKrdh`/`leftKrdh`/`addTier`, `specs`: `rightBase`/`leftBase`/`rightPrism`/`leftPrism`, `sourceOrderNo`, `rawAnomalies`) — added via `0020_prescription_clinical_meta.sql` |
 | `createdAt` | `timestamp` | NOT NULL, defaultNow() | Record creation timestamp |
 | `updatedAt` | `timestamp` | NOT NULL, defaultNow() | Record update timestamp |
 

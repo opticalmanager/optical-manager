@@ -92,6 +92,7 @@ interface PrescriptionData {
   frameName: string | null;
   notes: string | null;
   specialInstructions: string | null;
+  clinicalMeta?: any;
   prescribedBy: string | null;
   prescribedAt: string | null;
   createdAt: string | Date;
@@ -443,15 +444,15 @@ export function CustomerProfileClient({
     });
   };
 
-  // Group prescriptions by rxNumber or date for full historical timeline
+  // Group prescriptions cleanly per modality (Spectacles vs Contact Lens) & rxNumber/date so co-located orders never overwrite
   const groupedPrescriptions = useMemo(() => {
     if (!prescriptions || prescriptions.length === 0) return [];
-    
     const map = new Map<string, { date: string; doctor: string; shopId?: string; shopName?: string | null; distRx: PrescriptionData | null; nearRx: PrescriptionData | null }>();
 
     for (const p of prescriptions) {
-      const dateKey = p.prescribedAt ? String(p.prescribedAt) : new Date(p.createdAt).toISOString().split("T")[0];
-      const key = p.rxNumber ? `${p.rxNumber}_${dateKey}` : dateKey;
+      const dateKey = p.prescribedAt ? String(p.prescribedAt).slice(0, 10) : new Date(p.createdAt).toISOString().split("T")[0];
+      const catBucket = String(p.rxCategory || "").toUpperCase() === "CONTACT_LENS" ? "CL" : "SPECS";
+      const key = p.rxNumber ? `${p.rxNumber}_${catBucket}_${dateKey}` : `${catBucket}_${dateKey}`;
       const doc = p.prescribedBy || p.doctorName || "Standard Exam";
 
       if (!map.has(key)) {
@@ -466,8 +467,8 @@ export function CustomerProfileClient({
       } else {
         const existing = map.get(key)!;
         if (!existing.shopName && p.shopName) existing.shopName = p.shopName;
-        if (p.prescriptionType === "DISTANCE") existing.distRx = p;
-        if (p.prescriptionType === "NEAR") existing.nearRx = p;
+        if (p.prescriptionType === "DISTANCE" && !existing.distRx) existing.distRx = p;
+        if (p.prescriptionType === "NEAR" && !existing.nearRx) existing.nearRx = p;
       }
     }
 
@@ -941,14 +942,16 @@ export function CustomerProfileClient({
                           className="w-full h-8 pl-3 pr-8 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0a52c3]/20 focus:border-[#0a52c3] appearance-none cursor-pointer transition-all shadow-2xs"
                         >
                           {groupedPrescriptions.map((g, idx) => {
-                            const rxNum = g.distRx?.rxNumber || g.nearRx?.rxNumber;
-                            const rSph = g.distRx?.rightSphere || g.nearRx?.rightSphere;
-                            const lSph = g.distRx?.leftSphere || g.nearRx?.leftSphere;
+                            const rep = g.distRx || g.nearRx;
+                            const rxNum = rep?.rxNumber;
+                            const isCl = String(rep?.rxCategory || "").toUpperCase() === "CONTACT_LENS";
+                            const rSph = rep?.rightSphere;
+                            const lSph = rep?.leftSphere;
                             const powerSummary = (rSph || lSph) ? ` [OD: ${formatPower(rSph)}, OS: ${formatPower(lSph)}]` : "";
                             const isLatest = idx === 0;
                             return (
                               <option key={idx} value={idx}>
-                                {isLatest ? "★ Latest: " : `#${idx + 1}: `}{formatDateStr(g.date)} — {g.doctor}{g.shopName ? ` [${g.shopName}]` : ""}{rxNum ? ` (${rxNum})` : ""}{powerSummary}
+                                {isLatest ? "★ Latest: " : `#${idx + 1}: `}{formatDateStr(g.date)} — {g.doctor}{g.shopName ? ` [${g.shopName}]` : ""}{isCl ? " [CL]" : ""}{rxNum ? ` (${rxNum})` : ""}{powerSummary}
                               </option>
                             );
                           })}
@@ -987,7 +990,7 @@ export function CustomerProfileClient({
                   </div>
                 ) : null}
 
-                {/* Modern Clinical Prescription Card Display */}
+                {/* Modern Clinical Prescription Card Display (Original Read-Only Layout) */}
                 <ClinicalPrescriptionCard
                   readOnly={true}
                   values={{
@@ -1001,16 +1004,25 @@ export function CustomerProfileClient({
                     rightCylinder: formatPower((activeDistRx || activeNearRx)?.rightCylinder),
                     rightAxis: (activeDistRx || activeNearRx)?.rightAxis ? `${(activeDistRx || activeNearRx)?.rightAxis}` : "",
                     rightAdd: formatPower(activeDistRx?.rightAdd || activeNearRx?.rightAdd),
-                    rightNv: activeDistRx?.rightNv || activeNearRx?.rightNv || "6/6",
-                    pdRight: (activeDistRx || activeNearRx)?.pdRight || (activeDistRx || activeNearRx)?.pd || "31.5",
+                    rightNv: activeDistRx?.rightNv || activeNearRx?.rightNv || "-",
+                    pdRight: (activeDistRx || activeNearRx)?.pdRight || (activeDistRx || activeNearRx)?.pd || "-",
                     caddRight: ((activeDistRx || activeNearRx) as any)?.caddRight || "-",
                     leftSphere: formatPower((activeDistRx || activeNearRx)?.leftSphere),
                     leftCylinder: formatPower((activeDistRx || activeNearRx)?.leftCylinder),
                     leftAxis: (activeDistRx || activeNearRx)?.leftAxis ? `${(activeDistRx || activeNearRx)?.leftAxis}` : "",
                     leftAdd: formatPower(activeDistRx?.leftAdd || activeNearRx?.leftAdd),
-                    leftNv: activeDistRx?.leftNv || activeNearRx?.leftNv || "6/6",
-                    pdLeft: (activeDistRx || activeNearRx)?.pdLeft || (activeDistRx || activeNearRx)?.pd || "31.5",
+                    leftNv: activeDistRx?.leftNv || activeNearRx?.leftNv || "-",
+                    pdLeft: (activeDistRx || activeNearRx)?.pdLeft || (activeDistRx || activeNearRx)?.pd || "-",
                     caddLeft: ((activeDistRx || activeNearRx) as any)?.caddLeft || "-",
+                    rightBc: (activeDistRx || activeNearRx)?.clinicalMeta?.cl?.rightBc || undefined,
+                    leftBc: (activeDistRx || activeNearRx)?.clinicalMeta?.cl?.leftBc || undefined,
+                    rightDia: (activeDistRx || activeNearRx)?.clinicalMeta?.cl?.rightDia || undefined,
+                    leftDia: (activeDistRx || activeNearRx)?.clinicalMeta?.cl?.leftDia || undefined,
+                    rightKrdv: (activeDistRx || activeNearRx)?.clinicalMeta?.cl?.rightKrdv || undefined,
+                    leftKrdv: (activeDistRx || activeNearRx)?.clinicalMeta?.cl?.leftKrdv || undefined,
+                    rightKrdh: (activeDistRx || activeNearRx)?.clinicalMeta?.cl?.rightKrdh || undefined,
+                    leftKrdh: (activeDistRx || activeNearRx)?.clinicalMeta?.cl?.leftKrdh || undefined,
+                    clinicalMeta: (activeDistRx || activeNearRx)?.clinicalMeta || null,
                   }}
                 />
 

@@ -201,6 +201,7 @@ export const prescriptionRowSchema = z.object({
   pd: z.string().optional().nullable().or(z.literal("")),
   caddRight: z.string().optional().nullable().or(z.literal("")),
   caddLeft: z.string().optional().nullable().or(z.literal("")),
+  clinicalMeta: z.any().optional().nullable(),
 });
 
 // --- Inventory Schemas ---
@@ -691,9 +692,11 @@ export const patientVisitSchema = z.object({
   prescriptionType: z.object({
     distance: z.boolean().default(false),
     near: z.boolean().default(false),
+    contactLens: z.boolean().optional().default(false),
   }),
   distancePrescription: prescriptionRowSchema.optional().nullable(),
   nearPrescription: prescriptionRowSchema.optional().nullable(),
+  contactLensPrescription: prescriptionRowSchema.optional().nullable(),
   doctorName: z.string().optional().nullable().or(z.literal("")),
   prescribedAt: z.string().optional().nullable().or(z.literal("")),
   partyName: z.string().optional().nullable().or(z.literal("")),

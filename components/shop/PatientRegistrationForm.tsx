@@ -15,7 +15,14 @@ import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ClinicalAutocompleteInput } from "@/components/ui/ClinicalAutocompleteInput";
-import { ClinicalPrescriptionCard } from "./ClinicalPrescriptionCard";
+import {
+  ClinicalPrescriptionCard,
+  emptyClinicalEyeValues,
+  hasModeClinicalValues,
+  prescriptionRowToClinicalValues,
+  buildMultiModeRxSubmission,
+  type MultiModePrescriptionState,
+} from "./ClinicalPrescriptionCard";
 import { normalizeRxTypeCode } from "@/lib/prescription-helpers";
 import { offlineDB, type CachedCustomer } from "@/lib/offline/db";
 import { enqueueOfflineMutation } from "@/lib/offline/mutation-queue";
@@ -52,6 +59,7 @@ interface PatientRegistrationFormProps {
     customer: any;
     distancePrescription?: any;
     nearPrescription?: any;
+    contactLensPrescription?: any;
   };
   patientId?: string;
 }
@@ -372,6 +380,39 @@ export function PatientRegistrationForm({ initialPatientData, patientId }: Patie
   const [referredBySuggestions, setReferredBySuggestions] = useState<string[]>([]);
   const [doctorSuggestions, setDoctorSuggestions] = useState<string[]>([]);
 
+  const [rxModeState, setRxModeState] = useState<MultiModePrescriptionState>(() => {
+    const dRx = initialPatientData?.distancePrescription;
+    const nRx = initialPatientData?.nearPrescription;
+    const cRx = initialPatientData?.contactLensPrescription;
+    const specsDistance = dRx && dRx.rxCategory !== "CONTACT_LENS"
+      ? prescriptionRowToClinicalValues(dRx)
+      : emptyClinicalEyeValues("31.5");
+    const specsNear = nRx ? prescriptionRowToClinicalValues(nRx) : emptyClinicalEyeValues("31.5");
+    const contactLens = cRx
+      ? prescriptionRowToClinicalValues(cRx)
+      : dRx && dRx.rxCategory === "CONTACT_LENS"
+      ? prescriptionRowToClinicalValues(dRx)
+      : emptyClinicalEyeValues();
+    const meta = dRx || nRx || cRx;
+    const activeTab = normalizeRxTypeCode(
+      meta?.rxCategory,
+      !dRx && nRx ? "NEAR" : "DISTANCE"
+    );
+
+    return {
+      activeTab,
+      rxNumber: meta?.rxNumber || "PR-8821",
+      lensType: meta?.lensType || meta?.notes || "Single Vision",
+      doctorName: meta?.doctorName || "",
+      prescribedAt: meta?.prescribedAt ? String(meta.prescribedAt).slice(0, 10) : new Date().toISOString().split("T")[0],
+      notes: meta?.notes || "",
+      specsDistance,
+      specsNear,
+      contactLens,
+      nearIsOverridden: Boolean(nRx && hasModeClinicalValues(specsNear)),
+    };
+  });
+
   // Fetch the next Registration ID and Clinical Suggestions on load
   useEffect(() => {
     async function fetchNextId() {
@@ -467,7 +508,32 @@ export function PatientRegistrationForm({ initialPatientData, patientId }: Patie
     toast.success("Form cleared successfully.");
   };
 
-  const onSubmit = async (data: any) => {
+  const onSubmit = async (rawFormData: any) => {
+    const sub = buildMultiModeRxSubmission(rxModeState);
+    const anyRx =
+      hasModeClinicalValues(rxModeState.specsDistance) ||
+      Boolean(rxModeState.nearIsOverridden && hasModeClinicalValues(rxModeState.specsNear)) ||
+      hasModeClinicalValues(rxModeState.contactLens);
+
+    const data = {
+      ...rawFormData,
+      prescriptionEnabled: anyRx || Boolean(rawFormData.prescriptionEnabled),
+      prescriptionType: {
+        distance: sub.distanceEnabled,
+        near: sub.nearEnabled,
+        contactLens: sub.contactLensEnabled,
+      },
+      distancePrescription: sub.distancePrescription || rawFormData.distancePrescription,
+      nearPrescription: sub.nearPrescription || rawFormData.nearPrescription,
+      contactLensPrescription: sub.contactLensPrescription,
+      doctorName: rxModeState.doctorName || rawFormData.doctorName || "",
+      prescribedAt: rxModeState.prescribedAt || rawFormData.prescribedAt || "",
+      lensType: rxModeState.lensType || rawFormData.lensType || "",
+      prescriptionNotes: rxModeState.lensType || rawFormData.prescriptionNotes || "",
+      rxNumber: rxModeState.rxNumber || rawFormData.rxNumber || "",
+      rxCategory: sub.rxCategory,
+    };
+
     setIsPending(true);
     try {
       const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
@@ -1092,86 +1158,28 @@ export function PatientRegistrationForm({ initialPatientData, patientId }: Patie
       </div>
 
       {/* SECTION 3: CLINICAL PRESCRIPTION */}
-      {(() => {
-        const currentRxType = normalizeRxTypeCode(
-          watch("rxCategory"),
-          watch("prescriptionType.near") && !watch("prescriptionType.distance") ? "NEAR" : "DISTANCE"
-        );
-        const activePrefix: "distancePrescription" | "nearPrescription" =
-          currentRxType === "NEAR" ? "nearPrescription" : "distancePrescription";
-
-        return (
-          <ClinicalPrescriptionCard
-            values={{
-              rxNumber: watch("rxNumber") || "PR-8821",
-              rxCategory: currentRxType,
-              activeMode: currentRxType === "NEAR" ? "NEAR" : currentRxType === "DISTANCE" ? "DISTANCE" : "ALL",
-              lensType: watch("prescriptionNotes") || "Single Vision",
-              doctorName: watch("doctorName") || "",
-              prescribedAt: watch("prescribedAt") || new Date().toISOString().split("T")[0],
-              rightSphere: watch(`${activePrefix}.rightSphere`) || "",
-              rightCylinder: watch(`${activePrefix}.rightCylinder`) || "",
-              rightAxis: watch(`${activePrefix}.rightAxis`) || "",
-              rightAdd: watch(`${activePrefix}.rightAdd`) || "",
-              rightNv: watch(`${activePrefix}.rightNv`) || "",
-              pdRight: watch(`${activePrefix}.pdRight`) || "31.5",
-              caddRight: watch(`${activePrefix}.caddRight`) || "",
-              leftSphere: watch(`${activePrefix}.leftSphere`) || "",
-              leftCylinder: watch(`${activePrefix}.leftCylinder`) || "",
-              leftAxis: watch(`${activePrefix}.leftAxis`) || "",
-              leftAdd: watch(`${activePrefix}.leftAdd`) || "",
-              leftNv: watch(`${activePrefix}.leftNv`) || "",
-              pdLeft: watch(`${activePrefix}.pdLeft`) || "31.5",
-              caddLeft: watch(`${activePrefix}.caddLeft`) || "",
-            }}
-            doctorSuggestions={doctorSuggestions}
-            onChange={(updated) => {
-              const nextType =
-                updated.rxCategory !== undefined
-                  ? normalizeRxTypeCode(updated.rxCategory)
-                  : currentRxType;
-              const targetPrefix: "distancePrescription" | "nearPrescription" =
-                nextType === "NEAR" ? "nearPrescription" : "distancePrescription";
-
-              if (updated.rxNumber !== undefined) setValue("rxNumber", updated.rxNumber);
-              if (updated.rxCategory !== undefined) {
-                setValue("rxCategory", nextType);
-                setValue("prescriptionType.distance", nextType !== "NEAR");
-                setValue("prescriptionType.near", nextType === "NEAR");
-              }
-              if (updated.lensType !== undefined) {
-                setValue("prescriptionNotes", updated.lensType);
-                setValue("lensType", updated.lensType);
-              }
-              if (updated.doctorName !== undefined) setValue("doctorName", updated.doctorName);
-              if (updated.prescribedAt !== undefined) setValue("prescribedAt", updated.prescribedAt);
-
-              const fieldMap = [
-                ["rightSphere", updated.rightSphere],
-                ["rightCylinder", updated.rightCylinder],
-                ["rightAxis", updated.rightAxis],
-                ["rightAdd", updated.rightAdd],
-                ["rightNv", updated.rightNv],
-                ["pdRight", updated.pdRight],
-                ["caddRight", updated.caddRight],
-                ["leftSphere", updated.leftSphere],
-                ["leftCylinder", updated.leftCylinder],
-                ["leftAxis", updated.leftAxis],
-                ["leftAdd", updated.leftAdd],
-                ["leftNv", updated.leftNv],
-                ["pdLeft", updated.pdLeft],
-                ["caddLeft", updated.caddLeft],
-              ] as const;
-
-              for (const [key, val] of fieldMap) {
-                if (val !== undefined) {
-                  setValue(`${targetPrefix}.${key}` as any, val);
-                }
-              }
-            }}
-          />
-        );
-      })()}
+      <ClinicalPrescriptionCard
+        values={{
+          rxNumber: rxModeState.rxNumber || "PR-8821",
+          rxCategory: rxModeState.activeTab,
+          lensType: rxModeState.lensType || "Single Vision",
+          doctorName: rxModeState.doctorName || "",
+          prescribedAt: rxModeState.prescribedAt || new Date().toISOString().split("T")[0],
+          ...rxModeState.specsDistance,
+        }}
+        modeValues={rxModeState}
+        onModeValuesChange={(updated) => {
+          setRxModeState(updated);
+          if (updated.rxNumber !== undefined) setValue("rxNumber", updated.rxNumber);
+          if (updated.lensType !== undefined) {
+            setValue("prescriptionNotes", updated.lensType);
+            setValue("lensType", updated.lensType);
+          }
+          if (updated.doctorName !== undefined) setValue("doctorName", updated.doctorName);
+          if (updated.prescribedAt !== undefined) setValue("prescribedAt", updated.prescribedAt);
+        }}
+        doctorSuggestions={doctorSuggestions}
+      />
 
       {/* Action Buttons at the Bottom */}
       <div className="flex justify-end pt-4">
