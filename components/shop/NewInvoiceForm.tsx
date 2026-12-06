@@ -52,10 +52,13 @@ import { offlineDB } from "@/lib/offline/db";
 import {
   cleanProductToken,
   ensureTrailingBlankRow,
+  formatCompactCurrencyAmount,
   formatInvoiceProductDescription,
   isLineItemFilled,
+  isPairPricedOpticalCategory,
   normalizeCloudInventoryRecord,
   rankProductSuggestions,
+  resolveOpticalSelectionPricing,
   resolveProductSearchDisplayToken,
 } from "@/lib/invoice-product-helpers";
 import {
@@ -318,6 +321,10 @@ interface LineItem {
   maxQty: number;
   allowNegativeStock?: boolean;
   pricingMode?: "exclusive" | "inclusive";
+  /** True when product was loaded from a pair-priced optical category (Lens / Contact Lens). */
+  isPairPriced?: boolean;
+  /** Reference pair price (2 lenses) from catalog or user override for UI clarity. */
+  pairCatalogPrice?: number;
 
   // Autocomplete states per row item
   searchQuery: string;
@@ -1750,6 +1757,9 @@ export function NewInvoiceForm({
             merged.sgstAmount = sgstAmt;
             merged.igstAmount = igstAmt;
             merged.rowTotal = targetTotal;
+            if (merged.isPairPriced && fields.rowTotal !== undefined) {
+              merged.pairCatalogPrice = Number((merged.unitPrice * 2).toFixed(2));
+            }
           }
         } else {
           // =========================================================================
@@ -1843,6 +1853,12 @@ export function NewInvoiceForm({
     const searchToken = resolveProductSearchDisplayToken(product);
 
     const matchedCat = findMatchingCategory(catName, categoriesList);
+    const pricing = resolveOpticalSelectionPricing(
+      price,
+      catName,
+      product.category,
+      matchedCat?.code
+    );
     const isNegAllowed =
       typeof product.allowNegativeStock === "boolean"
         ? product.allowNegativeStock
@@ -1865,7 +1881,10 @@ export function NewInvoiceForm({
       barcode: barcodeVal,
       productCode: prodCode,
       sku: cleanProductToken(product.sku) || prodCode || "N/A",
-      unitPrice: price,
+      unitPrice: pricing.unitPrice,
+      defaultQuantity: pricing.defaultQuantity,
+      isPairPriced: pricing.isPairPriced,
+      pairCatalogPrice: pricing.pairCatalogPrice,
       cgstPercent: gstRates.cgstPercent,
       sgstPercent: gstRates.sgstPercent,
       igstPercent: gstRates.igstPercent,
@@ -1901,6 +1920,11 @@ export function NewInvoiceForm({
 
     const extracted = extractProductBillingFields(product);
     const price = extracted.unitPrice;
+    const defaultQty = extracted.defaultQuantity;
+    const lineSubtotal = Number((defaultQty * price).toFixed(2));
+    const cgstAmt = Number((lineSubtotal * (extracted.cgstPercent / 100)).toFixed(2));
+    const sgstAmt = Number((lineSubtotal * (extracted.sgstPercent / 100)).toFixed(2));
+    const igstAmt = Number((lineSubtotal * (extracted.igstPercent / 100)).toFixed(2));
     const initialLineItem: LineItem = {
       inventoryId: extracted.inventoryId,
       description: extracted.description,
@@ -1908,20 +1932,23 @@ export function NewInvoiceForm({
       barcode: extracted.barcode,
       productCode: extracted.productCode,
       sku: extracted.sku,
-      quantity: 1,
+      quantity: defaultQty,
       unitPrice: price,
       discountPercent: 0,
       discountAmount: 0,
       cgstPercent: extracted.cgstPercent,
-      cgstAmount: Number((price * (extracted.cgstPercent / 100)).toFixed(2)),
+      cgstAmount: cgstAmt,
       sgstPercent: extracted.sgstPercent,
-      sgstAmount: Number((price * (extracted.sgstPercent / 100)).toFixed(2)),
+      sgstAmount: sgstAmt,
       igstPercent: extracted.igstPercent,
-      igstAmount: Number((price * (extracted.igstPercent / 100)).toFixed(2)),
-      taxableSubtotal: price,
-      rowTotal: Number((price * (1 + extracted.totalGst / 100)).toFixed(2)),
+      igstAmount: igstAmt,
+      taxableSubtotal: lineSubtotal,
+      rowTotal: Number((lineSubtotal + cgstAmt + sgstAmt + igstAmt).toFixed(2)),
       maxQty: extracted.maxQty,
       allowNegativeStock: extracted.allowNegativeStock,
+      pricingMode: "exclusive",
+      isPairPriced: extracted.isPairPriced,
+      pairCatalogPrice: extracted.pairCatalogPrice,
       searchQuery: extracted.searchQuery,
       suggestions: [],
       showDropdown: false,
@@ -1935,7 +1962,13 @@ export function NewInvoiceForm({
     } else {
       setLineItems(ensureTrailingBlankRow([...lineItems, initialLineItem], createBlankLineItem));
     }
-    toast.success(`Loaded "${extracted.prodName}" into billing.`);
+    if (extracted.isPairPriced && extracted.pairCatalogPrice) {
+      toast.success(
+        `Loaded "${extracted.prodName}" (Qty: 2 pair @ ₹${formatCompactCurrencyAmount(extracted.pairCatalogPrice)} · ₹${formatCompactCurrencyAmount(extracted.unitPrice)}/lens).`
+      );
+    } else {
+      toast.success(`Loaded "${extracted.prodName}" into billing.`);
+    }
   };
 
   const triggerBarcodeSearch = async () => {
@@ -1996,8 +2029,6 @@ export function NewInvoiceForm({
     setHighlightedProductIndex(0);
 
     const extracted = extractProductBillingFields(product);
-    const existingQty = lineItems[index]?.quantity;
-    const validQty = existingQty && Number(existingQty) > 0 ? existingQty : 1;
 
     updateLineItem(index, {
       inventoryId: extracted.inventoryId,
@@ -2006,19 +2037,30 @@ export function NewInvoiceForm({
       barcode: extracted.barcode,
       productCode: extracted.productCode,
       sku: extracted.sku,
-      quantity: validQty,
+      quantity: extracted.defaultQuantity,
       unitPrice: extracted.unitPrice,
+      discountPercent: 0,
+      discountAmount: 0,
       cgstPercent: extracted.cgstPercent,
       sgstPercent: extracted.sgstPercent,
       igstPercent: extracted.igstPercent,
       maxQty: extracted.maxQty,
       allowNegativeStock: extracted.allowNegativeStock,
+      pricingMode: "exclusive",
+      isPairPriced: extracted.isPairPriced,
+      pairCatalogPrice: extracted.pairCatalogPrice,
       searchQuery: extracted.searchQuery,
       suggestions: [],
       showDropdown: false,
       isSearching: false,
     });
-    toast.success(`Loaded "${extracted.prodName}" into billing row.`);
+    if (extracted.isPairPriced && extracted.pairCatalogPrice) {
+      toast.success(
+        `Loaded "${extracted.prodName}" (Qty: 2 pair @ ₹${formatCompactCurrencyAmount(extracted.pairCatalogPrice)} · ₹${formatCompactCurrencyAmount(extracted.unitPrice)}/lens).`
+      );
+    } else {
+      toast.success(`Loaded "${extracted.prodName}" into billing row.`);
+    }
     focusRowProductSearchCell(index + 1);
   };
 
@@ -3100,11 +3142,15 @@ export function NewInvoiceForm({
                             onChange={(e) => {
                               const selectedCatName = e.target.value;
                               const newRates = resolveItemGstRates(null, selectedCatName, categoriesList, isInterState);
+                              const staysPairPriced = isPairPricedOpticalCategory(selectedCatName);
                               updateLineItem(index, {
                                 category: selectedCatName,
                                 cgstPercent: newRates.cgstPercent,
                                 sgstPercent: newRates.sgstPercent,
                                 igstPercent: newRates.igstPercent,
+                                ...(staysPairPriced
+                                  ? {}
+                                  : { isPairPriced: false, pairCatalogPrice: undefined }),
                               });
                             }}
                             title={resolveCanonicalCategoryName(item.category, categoriesList)}
@@ -3146,7 +3192,7 @@ export function NewInvoiceForm({
 
                       {/* 4. Quantity */}
                       <td className="border-r border-b border-slate-200 bg-white p-0 relative transition-colors focus-within:bg-blue-50/40 focus-within:ring-1 focus-within:ring-inset focus-within:ring-[#2563eb]">
-                        <div className="flex items-center justify-center min-h-[32px] px-0.5">
+                        <div className="flex flex-col items-center justify-center min-h-[40px] px-0.5 py-1">
                           <input
                             type="number"
                             inputMode="numeric"
@@ -3158,28 +3204,62 @@ export function NewInvoiceForm({
                               updateLineItem(index, { quantity: val === "" ? "" : Math.max(1, parseInt(val, 10)) });
                             }}
                             placeholder="1"
-                            title={`Qty: ${item.quantity}`}
+                            title={
+                              item.isPairPriced
+                                ? Number(item.quantity) === 1
+                                  ? "Qty: 1 pc (Single lens — half of pair price)"
+                                  : `Qty: ${item.quantity || 2} pcs (Pair pricing: ₹${formatCompactCurrencyAmount(item.unitPrice)}/pc)`
+                                : `Qty: ${item.quantity}`
+                            }
                             className="w-full text-center bg-transparent border-0 rounded-none font-bold text-slate-800 text-[11px] focus:outline-none focus:ring-0 p-0"
                           />
                         </div>
                       </td>
 
                       {/* 5. Price */}
-                      <td className="border-r border-b border-slate-200 bg-white p-0 relative transition-colors focus-within:bg-blue-50/40 focus-within:ring-1 focus-within:ring-inset focus-within:ring-[#2563eb]">
-                        <div className="flex items-center justify-end min-h-[40px] px-1">
+                      <td className="border-r border-b border-slate-200 bg-white p-0 relative transition-colors focus-within:bg-blue-50/40 focus-within:ring-1 focus-within:ring-inset focus-within:ring-[#2563eb] overflow-hidden">
+                        <div className="flex flex-col items-end justify-center min-h-[40px] px-1 py-1">
                           <input
                             type="number"
                             inputMode="decimal"
                             step="any"
                             min="0"
                             value={item.unitPrice === 0 ? "" : item.unitPrice}
-                            onChange={(e) =>
-                              updateLineItem(index, { unitPrice: Math.max(0, parseFloat(e.target.value) || 0) })
-                            }
+                            onChange={(e) => {
+                              const nextPrice = Math.max(0, parseFloat(e.target.value) || 0);
+                              updateLineItem(index, {
+                                unitPrice: nextPrice,
+                                ...(item.isPairPriced
+                                  ? { pairCatalogPrice: Number((nextPrice * 2).toFixed(2)) }
+                                  : {}),
+                              });
+                            }}
                             placeholder="0"
-                            title={`Price: ₹${item.unitPrice}`}
+                            title={
+                              item.isPairPriced
+                                ? `Rate per lens: ₹${item.unitPrice} (Pair price: ₹${formatCompactCurrencyAmount(item.pairCatalogPrice ?? item.unitPrice * 2)})`
+                                : `Price: ₹${item.unitPrice}`
+                            }
                             className="w-full text-right font-mono font-bold text-[11px] text-slate-800 bg-transparent border-0 rounded-none focus:outline-none focus:ring-0 p-0 tabular-nums"
                           />
+                          {item.isPairPriced && (item.pairCatalogPrice || item.unitPrice > 0) && (
+                            <span
+                              className={`mt-0.5 inline-flex items-center text-[8.5px] font-bold px-1 py-px rounded border truncate max-w-full ${
+                                Number(item.quantity) === 1
+                                  ? "text-amber-800 bg-amber-50 border-amber-200/80"
+                                  : "text-indigo-700 bg-indigo-50 border-indigo-200/80"
+                              }`}
+                              title={
+                                Number(item.quantity) === 1
+                                  ? `Single lens billed at ½ of ₹${formatCompactCurrencyAmount(item.pairCatalogPrice ?? item.unitPrice * 2)} pair price`
+                                  : `Pair catalog price: ₹${formatCompactCurrencyAmount(item.pairCatalogPrice ?? item.unitPrice * 2)} for 2 lenses (₹${formatCompactCurrencyAmount(item.unitPrice)}/lens)`
+                              }
+                            >
+                              {Number(item.quantity) === 1
+                                ? `½ Pair ₹${formatCompactCurrencyAmount(item.pairCatalogPrice ?? item.unitPrice * 2)}`
+                                : `Pair ₹${formatCompactCurrencyAmount(item.pairCatalogPrice ?? item.unitPrice * 2)}`}
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -3491,6 +3571,11 @@ export function NewInvoiceForm({
                     <span className="font-extrabold text-xs text-slate-900 block">
                       ₹{Number(sug.sellingPrice ?? sug.selling_price ?? sug.price ?? 0).toFixed(2)}
                     </span>
+                    {isPairPricedOpticalCategory(sug.category) && (
+                      <span className="text-[8.5px] font-bold px-1.5 py-px rounded bg-indigo-50 text-indigo-700 border border-indigo-200/80">
+                        Pair (2 pcs)
+                      </span>
+                    )}
                     {isHighlighted && (
                       <span className="text-[9px] font-extrabold px-1.5 py-px rounded bg-blue-100 text-[#2563eb]">
                         Enter ↵

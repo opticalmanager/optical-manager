@@ -224,3 +224,106 @@ export function ensureTrailingBlankRow<T extends MinimalLineItemState>(
 
   return next;
 }
+
+const NON_PAIR_CATEGORY_EXCLUSION_PATTERN =
+  /\b(solution|solutions|cleaner|cleaners|spray|drop|drops|case|cases|kit|kits|cloth|wipe|wipes|frame|frames|sunglass|sunglasses|goggle|goggles|reader|readers|reading|accessory|accessories)\b/i;
+
+const EXACT_PAIR_CATEGORY_TOKENS = new Set([
+  "lens",
+  "lenses",
+  "rxlens",
+  "rxlenses",
+  "opticallens",
+  "opticallenses",
+  "spectaclelens",
+  "spectaclelenses",
+  "contactlens",
+  "contactlenses",
+  "cl",
+  "scl",
+  "rgp",
+]);
+
+/**
+ * Identifies optical categories priced per pair (2 lenses) by default in optical catalogs:
+ * specifically Lens (`LENS`, `Lenses`, etc.) and Contact Lens (`CONTACT_LENS`, `Contact Lenses`, etc.).
+ * Explicitly excludes non-pair items that contain "lens" (e.g. `Contact Lens Solution`, `Lens Cleaner`, `Lens Case`).
+ */
+export function isPairPricedOpticalCategory(
+  ...categoryCandidates: Array<string | null | undefined>
+): boolean {
+  const nonEmpty = categoryCandidates
+    .map((c) => (typeof c === "string" ? c.trim() : ""))
+    .filter(Boolean);
+
+  if (nonEmpty.length === 0) return false;
+
+  // Reject immediately if any candidate names an accessory, solution, cleaner, case, or frame/sunglass.
+  for (const candidate of nonEmpty) {
+    if (NON_PAIR_CATEGORY_EXCLUSION_PATTERN.test(candidate)) {
+      return false;
+    }
+  }
+
+  return nonEmpty.some((candidate) => {
+    const compact = candidate.toLowerCase().replace(/[\s_-]+/g, "");
+    if (EXACT_PAIR_CATEGORY_TOKENS.has(compact)) {
+      return true;
+    }
+    return /(^|[\s_-])(?:contact\s*)?lens(?:es)?$/i.test(candidate);
+  });
+}
+
+export interface OpticalSelectionPricing {
+  isPairPriced: boolean;
+  defaultQuantity: number;
+  /** Per-piece GST billing rate (`catalogPrice / 2` for pair-priced lenses, `catalogPrice` otherwise). */
+  unitPrice: number;
+  /** Reference pair price from the catalog when `isPairPriced` is true. */
+  pairCatalogPrice: number | undefined;
+}
+
+/**
+ * Resolves initial quantity and per-unit rate when selecting a catalog product on New Invoice.
+ * For Lenses and Contact Lenses, catalog price represents a pair (2 lenses):
+ * defaults quantity to 2 and sets per-lens `unitPrice = catalogPrice / 2`, so:
+ * - Qty 2 bills the full catalog pair price (`2 * (pairPrice / 2) = pairPrice`)
+ * - Editing Qty to 1 automatically halves the line amount (`1 * (pairPrice / 2) = pairPrice / 2`).
+ */
+export function resolveOpticalSelectionPricing(
+  catalogPrice: number,
+  ...categoryCandidates: Array<string | null | undefined>
+): OpticalSelectionPricing {
+  const safePrice =
+    Number.isFinite(catalogPrice) && catalogPrice > 0
+      ? Number(catalogPrice.toFixed(2))
+      : 0;
+  const isPairPriced = isPairPricedOpticalCategory(...categoryCandidates);
+
+  if (!isPairPriced) {
+    return {
+      isPairPriced: false,
+      defaultQuantity: 1,
+      unitPrice: safePrice,
+      pairCatalogPrice: undefined,
+    };
+  }
+
+  return {
+    isPairPriced: true,
+    defaultQuantity: 2,
+    unitPrice: safePrice > 0 ? Number((safePrice / 2).toFixed(2)) : 0,
+    pairCatalogPrice: safePrice > 0 ? safePrice : undefined,
+  };
+}
+
+/** Formats concise currency numbers (e.g. `1000` -> `1,000`, `499.5` -> `499.50`) for compact table badges. */
+export function formatCompactCurrencyAmount(amount: number): string {
+  if (!Number.isFinite(amount)) return "0";
+  const rounded = Number(amount.toFixed(2));
+  const hasDecimals = Math.abs(rounded % 1) > 0.001;
+  return rounded.toLocaleString("en-IN", {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+}
