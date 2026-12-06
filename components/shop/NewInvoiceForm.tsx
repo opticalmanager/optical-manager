@@ -50,6 +50,15 @@ import {
 import { enqueueOfflineInvoice } from "@/lib/offline/invoice-queue";
 import { offlineDB } from "@/lib/offline/db";
 import {
+  cleanProductToken,
+  ensureTrailingBlankRow,
+  formatInvoiceProductDescription,
+  isLineItemFilled,
+  normalizeCloudInventoryRecord,
+  rankProductSuggestions,
+  resolveProductSearchDisplayToken,
+} from "@/lib/invoice-product-helpers";
+import {
   safeParseDate,
   safeToISODate,
   safeToISOTimestamp,
@@ -770,18 +779,20 @@ export function NewInvoiceForm({
     }
   }, [isInterState]);
 
-  // Timers for row search debouncing
+  // Timers & sequence guards for row search debouncing
   const searchTimeouts = useRef<{ [key: number]: NodeJS.Timeout }>({});
+  const rowSearchSeqRef = useRef<{ [key: number]: number }>({});
 
   // Barcode Scanning Quick Ingestion States
   const [barcodeInput, setBarcodeInput] = useState("");
   const [isBarcodeSearching, setIsBarcodeSearching] = useState(false);
 
-  // Dropdown portal positioning state for product autocomplete (floating overlay without table height expansion)
+  // Dropdown portal positioning & keyboard highlight state for product autocomplete
   const [dropdownTarget, setDropdownTarget] = useState<{
     index: number;
     rect: { top: number; bottom: number; left: number; width: number };
   } | null>(null);
+  const [highlightedProductIndex, setHighlightedProductIndex] = useState(0);
   const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
@@ -1420,22 +1431,28 @@ export function NewInvoiceForm({
     );
   };
 
-  // Row Search Change Handler (Independent per row debouncing + 0ms local suggestion cache)
+  // Row Search Change Handler (Independent per row debouncing + 0ms ranked local suggestion cache)
   const handleRowSearchChange = (index: number, query: string) => {
+    const reqSeq = (rowSearchSeqRef.current[index] = (rowSearchSeqRef.current[index] || 0) + 1);
+    setHighlightedProductIndex(0);
+
     // 1. Immediately update local row searchQuery AND description state
     // For custom non-inventory items, description matches typed query with inventoryId: null
     setLineItems((prev) =>
-      prev.map((item, idx) =>
-        idx === index
-          ? {
-              ...item,
-              searchQuery: query,
-              description: query,
-              inventoryId: item.searchQuery === query ? item.inventoryId : null,
-              showSuggestions: query.trim().length > 0,
-              showDropdown: query.trim().length > 0,
-            }
-          : item
+      ensureTrailingBlankRow(
+        prev.map((item, idx) =>
+          idx === index
+            ? {
+                ...item,
+                searchQuery: query,
+                description: query,
+                inventoryId: item.searchQuery === query ? item.inventoryId : null,
+                showSuggestions: query.trim().length > 0,
+                showDropdown: query.trim().length > 0,
+              }
+            : item
+        ),
+        createBlankLineItem
       )
     );
 
@@ -1463,17 +1480,20 @@ export function NewInvoiceForm({
       return;
     }
 
-    // 2. Instant 0ms Local IndexedDB Lookup (provides immediate suggestions without network lag!)
+    // 2. Instant 0ms Local IndexedDB Lookup (ranked cleanly by exact code/name match)
     searchInventoryOffline(shopId || "", query)
       .then((offlineProducts) => {
-        if (offlineProducts && offlineProducts.length > 0) {
+        if (rowSearchSeqRef.current[index] !== reqSeq) return;
+        const rankedOffline = rankProductSuggestions(offlineProducts || [], query);
+        if (rankedOffline.length > 0) {
           updateDropdownCoords(index);
+          setHighlightedProductIndex(0);
           setLineItems((prev) =>
             prev.map((item, idx) =>
               idx === index
                 ? {
                     ...item,
-                    suggestions: offlineProducts,
+                    suggestions: rankedOffline,
                     showDropdown: true,
                   }
                 : item
@@ -1483,8 +1503,10 @@ export function NewInvoiceForm({
       })
       .catch(() => {});
 
-    // 3. Debounced Cloud API Enrichment (if online, enrich with fresh server stock)
+    // 3. Debounced Cloud API Enrichment (if online, enrich & rank with fresh server stock)
     searchTimeouts.current[index] = setTimeout(async () => {
+      if (rowSearchSeqRef.current[index] !== reqSeq) return;
+
       if (navigator.onLine && isOnline) {
         setLineItems((prev) =>
           prev.map((item, idx) => (idx === index ? { ...item, isSearching: true } : item))
@@ -1494,36 +1516,21 @@ export function NewInvoiceForm({
           const res = await fetch(
             `/api/search?q=${encodeURIComponent(query)}&shopId=${encodeURIComponent(shopId || "")}`
           );
-          if (res.ok) {
+          if (res.ok && rowSearchSeqRef.current[index] === reqSeq) {
             const data = await res.json();
             const rawProducts = data.inventory || [];
-            const cloudProducts = rawProducts.map((p: any) => ({
-              ...p,
-              id: p.id,
-              name: p.name || p.productName || "Product",
-              productName: p.productName || p.name,
-              productCode: p.productCode || "",
-              sku: p.sku || "",
-              category: p.category || "GENERAL",
-              brand: p.brand || "",
-              model: p.model || "",
-              price: parseFloat(p.price ?? p.sellingPrice ?? p.selling_price) || 0,
-              sellingPrice: parseFloat(p.price ?? p.sellingPrice ?? p.selling_price) || 0,
-              quantity: parseInt(p.quantity ?? p.stockQuantity ?? p.stock_quantity, 10) || 0,
-              stockQuantity: parseInt(p.quantity ?? p.stockQuantity ?? p.stock_quantity, 10) || 0,
-              cgstPercent: parseFloat(p.cgstPercent) || 0,
-              sgstPercent: parseFloat(p.sgstPercent) || 0,
-              igstPercent: parseFloat(p.igstPercent) || 0,
-            }));
+            const normalizedCloud = rawProducts.map(normalizeCloudInventoryRecord);
+            const rankedCloud = rankProductSuggestions(normalizedCloud, query);
 
-            if (cloudProducts.length > 0) {
+            if (rankedCloud.length > 0) {
               updateDropdownCoords(index);
+              setHighlightedProductIndex(0);
               setLineItems((prev) =>
                 prev.map((item, idx) =>
                   idx === index
                     ? {
                         ...item,
-                        suggestions: cloudProducts,
+                        suggestions: rankedCloud,
                         showDropdown: true,
                         isSearching: false,
                       }
@@ -1538,23 +1545,28 @@ export function NewInvoiceForm({
         }
       }
 
-      // Offline or network returned no extra results: finish search spinner
+      if (rowSearchSeqRef.current[index] !== reqSeq) return;
+
+      // Offline or network returned no extra results: finish search spinner cleanly
       try {
         const offlineProducts = await searchInventoryOffline(shopId || "", query);
-        if ((offlineProducts || []).length > 0) {
+        if (rowSearchSeqRef.current[index] !== reqSeq) return;
+        const rankedFallback = rankProductSuggestions(offlineProducts || [], query);
+        if (rankedFallback.length > 0) {
           updateDropdownCoords(index);
+          setHighlightedProductIndex(0);
         }
         setLineItems((prev) =>
-          prev.map((item, idx) =>
-            idx === index
-              ? {
-                  ...item,
-                  suggestions: offlineProducts || item.suggestions || [],
-                  showDropdown: (offlineProducts || item.suggestions || []).length > 0,
-                  isSearching: false,
-                }
-              : item
-          )
+          prev.map((item, idx) => {
+            if (idx !== index) return item;
+            const merged = rankedFallback.length > 0 ? rankedFallback : item.suggestions || [];
+            return {
+              ...item,
+              suggestions: merged,
+              showDropdown: merged.length > 0,
+              isSearching: false,
+            };
+          })
         );
       } catch {
         setLineItems((prev) =>
@@ -1564,53 +1576,64 @@ export function NewInvoiceForm({
     }, 250);
   };
 
+  const createBlankLineItem = (): LineItem => {
+    const defaultCat =
+      findMatchingCategory("Frames", categoriesList) ||
+      categoriesList[0] ||
+      DEFAULT_CATEGORIES[0];
+    const rates = resolveItemGstRates(null, defaultCat.name, categoriesList, isInterState);
+
+    return {
+      inventoryId: null,
+      description: "",
+      category: defaultCat.name || "Frames",
+      barcode: "",
+      productCode: "",
+      sku: "",
+      quantity: 1,
+      unitPrice: 0,
+      discountPercent: 0,
+      discountAmount: 0,
+      cgstPercent: rates.cgstPercent,
+      cgstAmount: 0,
+      sgstPercent: rates.sgstPercent,
+      sgstAmount: 0,
+      igstPercent: rates.igstPercent,
+      igstAmount: 0,
+      taxableSubtotal: 0,
+      rowTotal: 0,
+      maxQty: 999,
+      searchQuery: "",
+      suggestions: [],
+      showDropdown: false,
+      isSearching: false,
+    };
+  };
+
   // Add Item Table Actions
   const handleAddRow = () => {
     setDropdownTarget(null);
-    const defaultCat = findMatchingCategory("Frames", categoriesList) || categoriesList[0] || DEFAULT_CATEGORIES[0];
-    const rates = resolveItemGstRates(null, defaultCat.name, categoriesList, isInterState);
-
-    setLineItems([
-      ...lineItems,
-      {
-        inventoryId: null,
-        description: "",
-        category: defaultCat.name || "Frames",
-        barcode: "",
-        productCode: "",
-        sku: "",
-        quantity: 1,
-        unitPrice: 0,
-        discountPercent: 0,
-        discountAmount: 0,
-        cgstPercent: rates.cgstPercent,
-        cgstAmount: 0,
-        sgstPercent: rates.sgstPercent,
-        sgstAmount: 0,
-        igstPercent: rates.igstPercent,
-        igstAmount: 0,
-        taxableSubtotal: 0,
-        rowTotal: 0,
-        maxQty: 999,
-        searchQuery: "",
-        suggestions: [],
-        showDropdown: false,
-        isSearching: false,
-      },
-    ]);
+    const lastIdx = lineItems.length - 1;
+    if (lastIdx >= 0 && !isLineItemFilled(lineItems[lastIdx])) {
+      focusRowProductSearchCell(lastIdx);
+      return;
+    }
+    const nextIdx = lineItems.length;
+    setLineItems([...lineItems, createBlankLineItem()]);
+    focusRowProductSearchCell(nextIdx);
   };
 
   const handleRemoveRow = (index: number) => {
     setDropdownTarget(null);
-    if (lineItems.length === 1) {
-      toast.warning("Invoices must contain at least one row item.");
+    if (lineItems.length === 1 && !isLineItemFilled(lineItems[0])) {
+      toast.info("Invoices must contain at least one blank entry row.");
       return;
     }
     if (searchTimeouts.current[index]) {
       clearTimeout(searchTimeouts.current[index]);
     }
-    const updated = lineItems.filter((_, idx) => idx !== index);
-    setLineItems(updated);
+    const filtered = lineItems.filter((_, idx) => idx !== index);
+    setLineItems(ensureTrailingBlankRow(filtered, createBlankLineItem));
   };
 
   const updateLineItem = (index: number, fields: Partial<LineItem>) => {
@@ -1801,11 +1824,60 @@ export function NewInvoiceForm({
       }
       return item;
     });
-    setLineItems(updated);
+    setLineItems(ensureTrailingBlankRow(updated, createBlankLineItem));
+  };
+
+  /**
+   * Shared product-to-line-item builder ensuring consistent description formatting,
+   * canonical category/GST rate resolution, and stock alerts across Enter/Click/Barcode selection.
+   */
+  const extractProductBillingFields = (product: any) => {
+    const price = parseFloat(product.price ?? product.sellingPrice ?? product.selling_price) || 0;
+    const maxStock = parseInt(product.quantity ?? product.stockQuantity ?? product.stock_quantity, 10) || 0;
+    const prodName = cleanProductToken(product.productName) || cleanProductToken(product.name) || "Product";
+    const prodCode = cleanProductToken(product.productCode) || cleanProductToken(product.sku);
+    const barcodeVal = cleanProductToken(product.barcode) || prodCode;
+    const catName = resolveCanonicalCategoryName(product.category, categoriesList);
+    const gstRates = resolveItemGstRates(product, catName, categoriesList, isInterState);
+    const formattedDescription = formatInvoiceProductDescription(product);
+    const searchToken = resolveProductSearchDisplayToken(product);
+
+    const matchedCat = findMatchingCategory(catName, categoriesList);
+    const isNegAllowed =
+      typeof product.allowNegativeStock === "boolean"
+        ? product.allowNegativeStock
+        : typeof matchedCat?.allowNegativeStock === "boolean"
+        ? matchedCat.allowNegativeStock
+        : true;
+
+    if (maxStock <= 0) {
+      if (isNegAllowed) {
+        toast.warning(`Backorder: "${prodName}" has ${maxStock} units in stock. It will be billed with negative inventory.`);
+      } else {
+        toast.error(`Out of stock! "${prodName}" has 0 units available.`);
+      }
+    }
+
+    return {
+      inventoryId: product.id as string,
+      description: formattedDescription,
+      category: catName,
+      barcode: barcodeVal,
+      productCode: prodCode,
+      sku: cleanProductToken(product.sku) || prodCode || "N/A",
+      unitPrice: price,
+      cgstPercent: gstRates.cgstPercent,
+      sgstPercent: gstRates.sgstPercent,
+      igstPercent: gstRates.igstPercent,
+      totalGst: gstRates.totalGst,
+      maxQty: maxStock,
+      allowNegativeStock: isNegAllowed,
+      searchQuery: searchToken,
+      prodName,
+    };
   };
 
   const loadProductByBarcode = (product: any) => {
-    // Check if item is already in line items
     const existingIndex = lineItems.findIndex(
       (item) => item.inventoryId === product.id
     );
@@ -1822,65 +1894,35 @@ export function NewInvoiceForm({
       return;
     }
 
-    // Otherwise, find the last empty row or add a new one
     const lastIndex = lineItems.length - 1;
     const lastItem = lineItems[lastIndex];
     const isEmpty = lastItem && !lastItem.inventoryId && lastItem.searchQuery === "" && lastItem.description === "";
-
     const targetIndex = isEmpty ? lastIndex : lineItems.length;
 
-    const price = parseFloat(product.price ?? product.sellingPrice) || 0;
-    const prodName = product.name || product.productName || "Product";
-    const prodCode = product.productCode || product.sku || "";
-    const barcodeVal = product.barcode || prodCode;
-    const availableCode = barcodeVal || prodCode || product.sku || "";
-    const catName = resolveCanonicalCategoryName(product.category, categoriesList);
-    const gstRates = resolveItemGstRates(product, catName, categoriesList, isInterState);
-    const maxStock = parseInt(product.quantity ?? product.stockQuantity, 10) || 0;
-
-    const descParts: string[] = [];
-    if (prodName) descParts.push(prodName);
-    if (product.brand) descParts.push(product.brand);
-    if (product.model) descParts.push(product.model);
-    const formattedDescription = descParts.join(" • ") || prodName;
-
-    const matchedCat = findMatchingCategory(catName, categoriesList);
-    const isNegAllowed = typeof product.allowNegativeStock === "boolean"
-      ? product.allowNegativeStock
-      : typeof matchedCat?.allowNegativeStock === "boolean"
-      ? matchedCat.allowNegativeStock
-      : true;
-
-    if (maxStock <= 0) {
-      if (isNegAllowed) {
-        toast.warning(`Backorder: "${prodName}" has ${maxStock} units in stock. It will be billed with negative inventory.`);
-      } else {
-        toast.error(`Out of stock! "${prodName}" has 0 units available.`);
-      }
-    }
-
-    const initialLineItem = {
-      inventoryId: product.id,
-      description: formattedDescription,
-      category: catName,
-      barcode: barcodeVal,
-      productCode: prodCode,
-      sku: product.sku || prodCode || "N/A",
+    const extracted = extractProductBillingFields(product);
+    const price = extracted.unitPrice;
+    const initialLineItem: LineItem = {
+      inventoryId: extracted.inventoryId,
+      description: extracted.description,
+      category: extracted.category,
+      barcode: extracted.barcode,
+      productCode: extracted.productCode,
+      sku: extracted.sku,
       quantity: 1,
       unitPrice: price,
       discountPercent: 0,
       discountAmount: 0,
-      cgstPercent: gstRates.cgstPercent,
-      cgstAmount: 0,
-      sgstPercent: gstRates.sgstPercent,
-      sgstAmount: 0,
-      igstPercent: gstRates.igstPercent,
-      igstAmount: 0,
+      cgstPercent: extracted.cgstPercent,
+      cgstAmount: Number((price * (extracted.cgstPercent / 100)).toFixed(2)),
+      sgstPercent: extracted.sgstPercent,
+      sgstAmount: Number((price * (extracted.sgstPercent / 100)).toFixed(2)),
+      igstPercent: extracted.igstPercent,
+      igstAmount: Number((price * (extracted.igstPercent / 100)).toFixed(2)),
       taxableSubtotal: price,
-      rowTotal: Number((price * (1 + gstRates.totalGst / 100)).toFixed(2)),
-      maxQty: maxStock,
-      allowNegativeStock: isNegAllowed,
-      searchQuery: availableCode || prodName,
+      rowTotal: Number((price * (1 + extracted.totalGst / 100)).toFixed(2)),
+      maxQty: extracted.maxQty,
+      allowNegativeStock: extracted.allowNegativeStock,
+      searchQuery: extracted.searchQuery,
       suggestions: [],
       showDropdown: false,
       isSearching: false,
@@ -1889,30 +1931,11 @@ export function NewInvoiceForm({
     if (isEmpty) {
       const updated = [...lineItems];
       updated[targetIndex] = initialLineItem;
-      setLineItems(updated);
-      updateLineItem(targetIndex, initialLineItem);
+      setLineItems(ensureTrailingBlankRow(updated, createBlankLineItem));
     } else {
-      const lineSubtotal = 1 * price;
-      const discountAmount = 0;
-      const taxableSubtotal = lineSubtotal - discountAmount;
-      const cgstAmount = Number((taxableSubtotal * (gstRates.cgstPercent / 100)).toFixed(2));
-      const sgstAmount = Number((taxableSubtotal * (gstRates.sgstPercent / 100)).toFixed(2));
-      const igstAmount = Number((taxableSubtotal * (gstRates.igstPercent / 100)).toFixed(2));
-      const rowTotal = Number((taxableSubtotal + cgstAmount + sgstAmount + igstAmount).toFixed(2));
-
-      const fullyMergedItem = {
-        ...initialLineItem,
-        discountAmount,
-        taxableSubtotal,
-        cgstAmount,
-        sgstAmount,
-        igstAmount,
-        rowTotal,
-      };
-
-      setLineItems([...lineItems, fullyMergedItem]);
+      setLineItems(ensureTrailingBlankRow([...lineItems, initialLineItem], createBlankLineItem));
     }
-    toast.success(`Loaded "${prodName}" into billing.`);
+    toast.success(`Loaded "${extracted.prodName}" into billing.`);
   };
 
   const triggerBarcodeSearch = async () => {
@@ -1948,56 +1971,169 @@ export function NewInvoiceForm({
     }
   };
 
+  const focusRowProductSearchCell = (targetIndex: number) => {
+    if (typeof window === "undefined") return;
+    // Two animation frames ensure React has committed a newly appended trailing row before focusing.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const searchInput = document.querySelector(
+          `input[data-product-search-index="${targetIndex}"]`
+        ) as HTMLInputElement | null;
+        if (searchInput) {
+          searchInput.focus();
+          searchInput.select();
+        }
+      });
+    });
+  };
+
   const handleSelectProduct = (index: number, product: any) => {
-    setDropdownTarget(null);
-    const price = parseFloat(product.price ?? product.sellingPrice ?? product.selling_price) || 0;
-    const maxStock = parseInt(product.quantity ?? product.stockQuantity ?? product.stock_quantity, 10) || 0;
-    const prodName = product.name || product.productName || "Product";
-    const prodCode = product.productCode || product.sku || "";
-    const barcodeVal = product.barcode || prodCode;
-    const availableCode = barcodeVal || prodCode || product.sku || "";
-    const catName = resolveCanonicalCategoryName(product.category, categoriesList);
-    const gstRates = resolveItemGstRates(product, catName, categoriesList, isInterState);
-
-    const descParts: string[] = [];
-    if (prodName) descParts.push(prodName);
-    if (product.brand) descParts.push(product.brand);
-    if (product.model) descParts.push(product.model);
-    const formattedDescription = descParts.join(" • ") || prodName;
-
-    const matchedCat = findMatchingCategory(catName, categoriesList);
-    const isNegAllowed = typeof product.allowNegativeStock === "boolean"
-      ? product.allowNegativeStock
-      : typeof matchedCat?.allowNegativeStock === "boolean"
-      ? matchedCat.allowNegativeStock
-      : true;
-
-    if (maxStock <= 0) {
-      if (isNegAllowed) {
-        toast.warning(`Backorder: "${prodName}" has ${maxStock} units in stock. It will be billed with negative inventory.`);
-      } else {
-        toast.error(`Out of stock! "${prodName}" has 0 units available.`);
-      }
+    if (searchTimeouts.current[index]) {
+      clearTimeout(searchTimeouts.current[index]);
     }
+    rowSearchSeqRef.current[index] = (rowSearchSeqRef.current[index] || 0) + 1;
+    setDropdownTarget(null);
+    setHighlightedProductIndex(0);
+
+    const extracted = extractProductBillingFields(product);
+    const existingQty = lineItems[index]?.quantity;
+    const validQty = existingQty && Number(existingQty) > 0 ? existingQty : 1;
 
     updateLineItem(index, {
-      inventoryId: product.id,
-      description: formattedDescription,
-      category: catName,
-      barcode: barcodeVal,
-      productCode: prodCode,
-      sku: product.sku || prodCode || "N/A",
-      unitPrice: price,
-      cgstPercent: gstRates.cgstPercent,
-      sgstPercent: gstRates.sgstPercent,
-      igstPercent: gstRates.igstPercent,
-      maxQty: maxStock,
-      allowNegativeStock: isNegAllowed,
-      searchQuery: availableCode || prodName,
+      inventoryId: extracted.inventoryId,
+      description: extracted.description,
+      category: extracted.category,
+      barcode: extracted.barcode,
+      productCode: extracted.productCode,
+      sku: extracted.sku,
+      quantity: validQty,
+      unitPrice: extracted.unitPrice,
+      cgstPercent: extracted.cgstPercent,
+      sgstPercent: extracted.sgstPercent,
+      igstPercent: extracted.igstPercent,
+      maxQty: extracted.maxQty,
+      allowNegativeStock: extracted.allowNegativeStock,
+      searchQuery: extracted.searchQuery,
       suggestions: [],
       showDropdown: false,
+      isSearching: false,
     });
-    toast.success(`Loaded "${prodName}" into billing row.`);
+    toast.success(`Loaded "${extracted.prodName}" into billing row.`);
+    focusRowProductSearchCell(index + 1);
+  };
+
+  const handleProductSearchKeyDown = async (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    index: number
+  ) => {
+    const row = lineItems[index];
+    if (!row) return;
+    const suggestions = row.suggestions || [];
+    const isOpen = Boolean(row.showDropdown && suggestions.length > 0);
+
+    if (e.key === "ArrowDown" && suggestions.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!row.showDropdown) {
+        updateDropdownCoords(index);
+        setLineItems((prev) =>
+          prev.map((item, idx) => (idx === index ? { ...item, showDropdown: true } : item))
+        );
+      }
+      const nextIdx = (highlightedProductIndex + 1) % suggestions.length;
+      setHighlightedProductIndex(nextIdx);
+      requestAnimationFrame(() => {
+        document
+          .querySelector(`[data-product-suggestion-index="${nextIdx}"]`)
+          ?.scrollIntoView({ block: "nearest" });
+      });
+      return;
+    }
+
+    if (e.key === "ArrowUp" && suggestions.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      const prevIdx = (highlightedProductIndex - 1 + suggestions.length) % suggestions.length;
+      setHighlightedProductIndex(prevIdx);
+      requestAnimationFrame(() => {
+        document
+          .querySelector(`[data-product-suggestion-index="${prevIdx}"]`)
+          ?.scrollIntoView({ block: "nearest" });
+      });
+      return;
+    }
+
+    if (e.key === "Escape" && isOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      setDropdownTarget(null);
+      setLineItems((prev) =>
+        prev.map((item, idx) => (idx === index ? { ...item, showDropdown: false } : item))
+      );
+      return;
+    }
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (searchTimeouts.current[index]) {
+        clearTimeout(searchTimeouts.current[index]);
+      }
+
+      // Case 1: Suggestions already loaded -> select active/top product cleanly (also moves focus to next blank row)
+      if (suggestions.length > 0) {
+        const chosen = suggestions[highlightedProductIndex] ?? suggestions[0];
+        if (chosen) {
+          handleSelectProduct(index, chosen);
+          return;
+        }
+      }
+
+      // Case 2: Fast scanner/typing before debounce -> run immediate ranked lookup
+      const q = (row.searchQuery || "").trim();
+      if (q.length > 0) {
+        const seq = (rowSearchSeqRef.current[index] = (rowSearchSeqRef.current[index] || 0) + 1);
+        setLineItems((prev) =>
+          prev.map((item, idx) => (idx === index ? { ...item, isSearching: true } : item))
+        );
+
+        try {
+          const offlineRaw = await searchInventoryOffline(shopId || "", q);
+          let candidates = rankProductSuggestions(offlineRaw || [], q);
+
+          if (navigator.onLine && isOnline && candidates.length === 0) {
+            const res = await fetch(
+              `/api/search?q=${encodeURIComponent(q)}&shopId=${encodeURIComponent(shopId || "")}`
+            );
+            if (res.ok) {
+              const data = await res.json();
+              candidates = rankProductSuggestions(
+                (data.inventory || []).map(normalizeCloudInventoryRecord),
+                q
+              );
+            }
+          }
+
+          if (rowSearchSeqRef.current[index] !== seq) return;
+
+          if (candidates.length > 0) {
+            handleSelectProduct(index, candidates[0]);
+            return;
+          }
+        } catch {
+          // Proceed gracefully to custom item navigation below
+        }
+
+        setLineItems((prev) =>
+          prev.map((item, idx) =>
+            idx === index ? { ...item, showDropdown: false, isSearching: false } : item
+          )
+        );
+      }
+
+      setDropdownTarget(null);
+      handleEnterKeyNavigation(e);
+    }
   };
 
   // Close all row dropdowns when clicking outside
@@ -2062,36 +2198,7 @@ export function NewInvoiceForm({
       clearTimeout(searchTimeouts.current[parseInt(k, 10)])
     );
 
-    const defaultCat = findMatchingCategory("Frames", categoriesList) || categoriesList[0] || DEFAULT_CATEGORIES[0];
-    const defaultRates = resolveItemGstRates(null, defaultCat.name, categoriesList, isInterState);
-
-    setLineItems([
-      {
-        inventoryId: null,
-        description: "",
-        category: defaultCat.name || "Frames",
-        barcode: "",
-        productCode: "",
-        sku: "",
-        quantity: 1,
-        unitPrice: 0,
-        discountPercent: 0,
-        discountAmount: 0,
-        cgstPercent: defaultRates.cgstPercent,
-        cgstAmount: 0,
-        sgstPercent: defaultRates.sgstPercent,
-        sgstAmount: 0,
-        igstPercent: defaultRates.igstPercent,
-        igstAmount: 0,
-        taxableSubtotal: 0,
-        rowTotal: 0,
-        maxQty: 999,
-        searchQuery: "",
-        suggestions: [],
-        showDropdown: false,
-        isSearching: false,
-      },
-    ]);
+    setLineItems([createBlankLineItem()]);
     setPaymentMethod("CASH");
     setPaymentType("FULL");
     setAmountPaidOverride("");
@@ -2121,7 +2228,7 @@ export function NewInvoiceForm({
         state,
         pincode,
         referredBy,
-        lineItems,
+        lineItems: billableLineItems.length > 0 ? billableLineItems : [createBlankLineItem()],
         paymentMethod,
         invoiceNotes,
       };
@@ -2132,18 +2239,21 @@ export function NewInvoiceForm({
     }
   };
 
-  // Reactive Total Calculations
-  const calculatedSubtotal = lineItems.reduce(
+  // Active non-empty billing rows (automatically excludes trailing empty entry rows)
+  const billableLineItems = lineItems.filter(isLineItemFilled);
+
+  // Reactive Total Calculations (strictly over billable rows only)
+  const calculatedSubtotal = billableLineItems.reduce(
     (sum, item) => sum + (item.quantity === "" ? 0 : item.quantity) * item.unitPrice,
     0
   );
 
-  const calculatedDiscount = lineItems.reduce((sum, item) => sum + (item.discountAmount || 0), 0);
+  const calculatedDiscount = billableLineItems.reduce((sum, item) => sum + (item.discountAmount || 0), 0);
   const taxableValue = calculatedSubtotal - calculatedDiscount;
 
-  const summedCGST = lineItems.reduce((sum, item) => sum + (item.cgstAmount || 0), 0);
-  const summedSGST = lineItems.reduce((sum, item) => sum + (item.sgstAmount || 0), 0);
-  const summedIGST = lineItems.reduce((sum, item) => sum + (item.igstAmount || 0), 0);
+  const summedCGST = billableLineItems.reduce((sum, item) => sum + (item.cgstAmount || 0), 0);
+  const summedSGST = billableLineItems.reduce((sum, item) => sum + (item.sgstAmount || 0), 0);
+  const summedIGST = billableLineItems.reduce((sum, item) => sum + (item.igstAmount || 0), 0);
 
   const totalGSTTax = summedCGST + summedSGST + summedIGST;
   const grandTotal = taxableValue + totalGSTTax;
@@ -2172,19 +2282,19 @@ export function NewInvoiceForm({
       return;
     }
 
-    const validItems = lineItems.filter(
-      (item) => (item.description || item.searchQuery || "").trim().length > 0
+    const validItems = billableLineItems.filter(
+      (item) => (item.description || item.searchQuery || "").trim().length > 0 || item.unitPrice > 0 || item.rowTotal > 0
     );
     if (validItems.length === 0) {
       toast.error("Please add at least one billed product to the items ledger.");
       return;
     }
 
-    // Verify blank or invalid quantities
-    for (const item of lineItems) {
+    // Verify blank descriptions or invalid quantities strictly on active/filled rows (never empty trailing rows)
+    for (const item of validItems) {
       const itemDesc = (item.description || item.searchQuery || "").trim();
       if (!itemDesc) {
-        toast.error("Please enter a product description or item name for all rows.");
+        toast.error("Please enter a product description or item name for all filled rows.");
         return;
       }
       if (item.quantity === "" || isNaN(item.quantity) || item.quantity <= 0) {
@@ -2193,8 +2303,8 @@ export function NewInvoiceForm({
       }
     }
 
-    // Verify stock bounds
-    for (const item of lineItems) {
+    // Verify stock bounds strictly on active/filled rows
+    for (const item of validItems) {
       const isNegAllowed = item.allowNegativeStock !== false;
       if (item.inventoryId && !isNegAllowed && (item.quantity as number) > item.maxQty) {
         toast.error(
@@ -2267,7 +2377,7 @@ export function NewInvoiceForm({
         lensType: rxModeState.lensType || lensType || undefined,
         rxNumber: rxModeState.rxNumber || rxNumber || undefined,
         invoiceEnabled: true,
-        invoiceItems: lineItems.map((item) => {
+        invoiceItems: validItems.map((item) => {
           const qty = item.quantity === "" ? 0 : (item.quantity as number);
           const itemSubtotal = qty * item.unitPrice;
           const desc = (item.description || item.searchQuery || "Billed Product").trim();
@@ -2873,7 +2983,7 @@ export function NewInvoiceForm({
               {isInterState ? "Inter-State (IGST)" : "Intra-State (CGST + SGST)"}
             </span>
             <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-50 text-[#2563eb] border border-blue-200/80">
-              {lineItems.length} {lineItems.length === 1 ? "Item" : "Items"}
+              {billableLineItems.length} {billableLineItems.length === 1 ? "Item" : "Items"}
             </span>
           </div>
         </div>
@@ -2925,14 +3035,19 @@ export function NewInvoiceForm({
                           <div className="flex items-center">
                             <input
                               type="text"
+                              role="combobox"
+                              aria-autocomplete="list"
+                              aria-expanded={Boolean(item.showDropdown && item.suggestions.length > 0)}
                               data-product-search-index={index}
                               value={item.searchQuery || ""}
                               onChange={(e) => {
                                 handleRowSearchChange(index, e.target.value);
                                 updateDropdownCoords(index);
                               }}
+                              onKeyDown={(e) => handleProductSearchKeyDown(e, index)}
                               onFocus={() => {
                                 updateDropdownCoords(index);
+                                setHighlightedProductIndex(0);
                                 if (item.suggestions.length > 0) {
                                   const updated = [...lineItems];
                                   updated[index].showDropdown = true;
@@ -3036,6 +3151,7 @@ export function NewInvoiceForm({
                             type="number"
                             inputMode="numeric"
                             min="1"
+                            data-row-qty-index={index}
                             value={item.quantity === "" || isNaN(item.quantity as number) ? "" : item.quantity}
                             onChange={(e) => {
                               const val = e.target.value;
@@ -3248,7 +3364,15 @@ export function NewInvoiceForm({
                             step="any"
                             min="0"
                             placeholder="0.00"
+                            data-row-total-index={index}
                             value={item.rowTotal === 0 ? "" : item.rowTotal}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !e.shiftKey && isLineItemFilled(item)) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                focusRowProductSearchCell(index + 1);
+                              }
+                            }}
                             onChange={(e) => {
                               const val = e.target.value;
                               updateLineItem(index, {
@@ -3333,36 +3457,49 @@ export function NewInvoiceForm({
             }}
             className="product-autocomplete-portal bg-white border border-slate-200 rounded-xl shadow-2xl max-h-56 overflow-y-auto divide-y divide-slate-100 ring-1 ring-black/5 animate-in fade-in-0 zoom-in-95 duration-100"
           >
-            {lineItems[dropdownTarget.index].suggestions.map((sug) => (
-              <button
-                key={sug.id}
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const targetIdx = dropdownTarget.index;
-                  handleSelectProduct(targetIdx, sug);
-                  setDropdownTarget(null);
-                }}
-                className="w-full text-left p-2.5 hover:bg-blue-50/60 transition-colors flex items-center justify-between gap-2 group cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <p className="font-bold text-slate-800 text-xs truncate group-hover:text-[#2563eb]">
-                    {sug.name || sug.productName}
-                  </p>
-                  <div className="flex items-center gap-2 text-[10px] text-slate-400 font-semibold mt-0.5">
-                    <span>SKU: {sug.sku || sug.productCode || "N/A"}</span>
-                    <span>•</span>
-                    <span>Stock: {sug.stockQuantity ?? sug.stock_quantity ?? sug.quantity ?? 0}</span>
+            {lineItems[dropdownTarget.index].suggestions.map((sug, sugIdx) => {
+              const isHighlighted = sugIdx === highlightedProductIndex;
+              return (
+                <button
+                  key={sug.id || sugIdx}
+                  type="button"
+                  data-product-suggestion-index={sugIdx}
+                  onMouseEnter={() => setHighlightedProductIndex(sugIdx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const targetIdx = dropdownTarget.index;
+                    handleSelectProduct(targetIdx, sug);
+                  }}
+                  className={`w-full text-left p-2.5 transition-colors flex items-center justify-between gap-2 group cursor-pointer ${
+                    isHighlighted
+                      ? "bg-blue-50/90 ring-1 ring-inset ring-blue-200"
+                      : "hover:bg-blue-50/60"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className={`font-bold text-xs truncate ${isHighlighted ? "text-[#2563eb]" : "text-slate-800 group-hover:text-[#2563eb]"}`}>
+                      {formatInvoiceProductDescription(sug)}
+                    </p>
+                    <div className="flex items-center gap-2 text-[10px] text-slate-400 font-semibold mt-0.5">
+                      <span>Code: {cleanProductToken(sug.sku) || cleanProductToken(sug.productCode) || "N/A"}</span>
+                      <span>•</span>
+                      <span>Stock: {sug.stockQuantity ?? sug.stock_quantity ?? sug.quantity ?? 0}</span>
+                    </div>
                   </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="font-extrabold text-xs text-slate-900 block">
-                    ₹{Number(sug.sellingPrice ?? sug.selling_price ?? sug.price ?? 0).toFixed(2)}
-                  </span>
-                </div>
-              </button>
-            ))}
+                  <div className="text-right shrink-0 flex flex-col items-end gap-0.5">
+                    <span className="font-extrabold text-xs text-slate-900 block">
+                      ₹{Number(sug.sellingPrice ?? sug.selling_price ?? sug.price ?? 0).toFixed(2)}
+                    </span>
+                    {isHighlighted && (
+                      <span className="text-[9px] font-extrabold px-1.5 py-px rounded bg-blue-100 text-[#2563eb]">
+                        Enter ↵
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>,
           document.body
         )}
