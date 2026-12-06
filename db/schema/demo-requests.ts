@@ -38,5 +38,6 @@ export const demoRequests = pgTable(
     statusIdx: index("demo_requests_status_idx").on(table.status),
     emailIdx: index("demo_requests_email_idx").on(table.email),
     phoneIdx: index("demo_requests_phone_idx").on(table.phone),
+    createdAtIdx: index("demo_requests_created_at_idx").on(table.createdAt),
   })
 );

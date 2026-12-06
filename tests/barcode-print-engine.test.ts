@@ -1,0 +1,147 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  LABEL_SPECS,
+  DEFAULT_BARCODE_PRESET,
+  generateOpticalTagTSPL,
+  generateBulkOpticalTagsTSPL,
+  generateBulkOpticalTagsZPL,
+  resolvePrintPageDimensionsMm,
+  buildBulkLabelsHtml,
+} from "../utils/barcode.utils";
+
+const sampleItem = {
+  id: "item-1",
+  name: "Ray-Ban Aviator Classic",
+  category: "FRAME",
+  brand: "Ray-Ban",
+  model: "RB3025",
+  sku: "RB3025-GLD-58",
+  productCode: "RB3025",
+  price: "6990",
+};
+
+test("LABEL_SPECS 100x15 mm D-Gum Flap Tag is no longer hardcoded to 81x12", () => {
+  const spec100 = LABEL_SPECS["100x15 mm (D-Gum Flap Tag)"];
+  assert.equal(spec100.widthMm, 100);
+  assert.equal(spec100.heightMm, 15);
+  assert.equal(spec100.rollWidthMm, 100);
+  assert.equal(spec100.rollHeightMm, 15);
+  assert.equal(spec100.dGumConfig?.totalLengthMm, 100);
+  assert.equal(spec100.dGumConfig?.widthMm, 15);
+
+  const spec81 = LABEL_SPECS["81x12 mm (D-Gum Flap Tag)"];
+  assert.equal(spec81.widthMm, 81);
+  assert.equal(spec81.heightMm, 12);
+});
+
+test("generateOpticalTagTSPL & generateBulkOpticalTagsTSPL emit dynamic SIZE for every preset", () => {
+  const presetsToVerify = [
+    { key: "81x12 mm (D-Gum Flap Tag)" as const, expectedSize: "SIZE 81 mm, 12 mm" },
+    { key: "100x15 mm (D-Gum Flap Tag)" as const, expectedSize: "SIZE 100 mm, 15 mm" },
+    { key: "100x15 mm (Vertical 3-Up)" as const, expectedSize: "SIZE 50 mm, 100 mm" },
+    { key: "50x25 mm (Standard)" as const, expectedSize: "SIZE 50 mm, 25 mm" },
+    { key: "38x25 mm (Compact Jewel)" as const, expectedSize: "SIZE 38 mm, 25 mm" },
+    { key: "40x30 mm (Medium Box)" as const, expectedSize: "SIZE 40 mm, 30 mm" },
+    { key: "50x50 mm (Square Box)" as const, expectedSize: "SIZE 50 mm, 50 mm" },
+  ];
+
+  for (const { key, expectedSize } of presetsToVerify) {
+    const spec = LABEL_SPECS[key];
+    const bulkTspl = generateBulkOpticalTagsTSPL([{ item: sampleItem, quantity: 3 }], {
+      spec,
+      dGumConfig: spec.dGumConfig,
+      shopName: "PUNJAB OPTICALS",
+    });
+
+    assert.ok(bulkTspl.includes(expectedSize), `Expected ${expectedSize} for ${key}, got:\n${bulkTspl}`);
+    if (key !== "81x12 mm (D-Gum Flap Tag)") {
+      assert.ok(!bulkTspl.includes("SIZE 81 mm, 12 mm"), `Unexpected hardcoded 81x12 SIZE found for ${key}`);
+    }
+    assert.ok(bulkTspl.includes("RB3025-GLD-58"));
+
+    const singleTspl = generateOpticalTagTSPL({
+      spec,
+      dGumConfig: spec.dGumConfig,
+      barcodeSku: sampleItem.sku!,
+      copies: 2,
+    });
+    assert.ok(singleTspl.includes(expectedSize), `Single TSPL missing ${expectedSize} for ${key}`);
+  }
+});
+
+test("Multi-column 3-Up vertical roll batches copies across 3 columns per PRINT command", () => {
+  const spec = LABEL_SPECS["100x15 mm (Vertical 3-Up)"];
+  const tspl = generateBulkOpticalTagsTSPL([{ item: sampleItem, quantity: 3 }], {
+    spec,
+    dpi: 203,
+    shopName: "OPTICAL STORE",
+  });
+  // 3 copies on a 3-Up roll -> 1 row -> 1 PRINT 1,1 command containing 3 BARCODE lines
+  const barcodeCount = (tspl.match(/BARCODE /g) || []).length;
+  const printCount = (tspl.match(/PRINT 1,1/g) || []).length;
+  assert.equal(barcodeCount, 3);
+  assert.equal(printCount, 1);
+});
+
+test("300 DPI scales TSPL coordinates vs 203 DPI", () => {
+  const spec = LABEL_SPECS["50x25 mm (Standard)"];
+  const tspl203 = generateBulkOpticalTagsTSPL([{ item: sampleItem, quantity: 1 }], { spec, dpi: 203 });
+  const tspl300 = generateBulkOpticalTagsTSPL([{ item: sampleItem, quantity: 1 }], { spec, dpi: 300 });
+  assert.notEqual(tspl203, tspl300);
+  // Barcode Y at 203 DPI = round(9 * 8) = 72; at 300 DPI = round(9 * 11.811) = 106
+  assert.ok(tspl203.includes("BARCODE 18,72,"));
+  assert.ok(tspl300.includes("BARCODE 26,106,"));
+});
+
+test("generateBulkOpticalTagsZPL generates valid ZPL2 blocks with exact width & length dots", () => {
+  const spec50x25 = LABEL_SPECS["50x25 mm (Standard)"];
+  const zpl = generateBulkOpticalTagsZPL([{ item: sampleItem, quantity: 2 }], {
+    spec: spec50x25,
+    dpi: 203,
+    shopName: "OPTICAL STORE",
+  });
+  assert.ok(zpl.startsWith("^XA"));
+  assert.ok(zpl.includes("^PW400")); // 50mm * 8 = 400
+  assert.ok(zpl.includes("^LL200")); // 25mm * 8 = 200
+  assert.ok(zpl.includes("^PQ2,0,1,Y"));
+  assert.ok(zpl.includes("^FD" + sampleItem.sku + "^FS"));
+  assert.ok(zpl.trimEnd().endsWith("^XZ"));
+});
+
+test("resolvePrintPageDimensionsMm resolves continuous rolls and sheets accurately", () => {
+  assert.deepEqual(resolvePrintPageDimensionsMm(LABEL_SPECS[DEFAULT_BARCODE_PRESET], "a4"), {
+    width: 210,
+    height: 297,
+  });
+  assert.deepEqual(resolvePrintPageDimensionsMm(LABEL_SPECS["50x25 mm (Standard)"], "continuous"), {
+    width: 50,
+    height: 25,
+  });
+  assert.deepEqual(
+    resolvePrintPageDimensionsMm(
+      LABEL_SPECS["100x15 mm (D-Gum Flap Tag)"],
+      "continuous",
+      LABEL_SPECS["100x15 mm (D-Gum Flap Tag)"].dGumConfig
+    ),
+    { width: 100, height: 15 }
+  );
+});
+
+test("Existing HTML label format remains intact for 81x12 D-Gum & 50x25 box labels", () => {
+  const htmlDGum = buildBulkLabelsHtml(
+    [{ item: sampleItem, quantity: 1 }],
+    LABEL_SPECS["81x12 mm (D-Gum Flap Tag)"],
+    { paperSize: "continuous", dGumConfig: LABEL_SPECS["81x12 mm (D-Gum Flap Tag)"].dGumConfig }
+  );
+  assert.ok(htmlDGum.includes("size: 81mm 12mm;"));
+  assert.ok(htmlDGum.includes(sampleItem.sku));
+
+  const htmlBox = buildBulkLabelsHtml(
+    [{ item: sampleItem, quantity: 1 }],
+    LABEL_SPECS["50x25 mm (Standard)"],
+    { paperSize: "continuous" }
+  );
+  assert.ok(htmlBox.includes("size: 50mm 25mm;"));
+  assert.ok(htmlBox.includes(sampleItem.sku));
+});

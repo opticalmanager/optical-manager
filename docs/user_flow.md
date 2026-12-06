@@ -1141,3 +1141,13 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
 3. **Inventory Historical Tag View & Prescription Ledger (`/shop/inventory`, `/shop/prescriptions`)**:
    - Store managers browse active stock in 25-row paginated pages and can check `"Show Historical/Sold Tags"` to inspect archived sold tags (`isActive = false`).
    - `/shop/prescriptions` provides a live paginated ledger across Spectacle and Contact Lens prescriptions with patient navigation links.
+
+---
+
+## 17. Barcode Designer, Bulk Thermal Printing & 1-Click Desktop Print Bridge Flow
+1. **Desktop Printer Selection (`optical-manager-desktop-wa` → `Barcode Printer` Tab)**:
+   - Store staff open Optical Manager Desktop Assistant, open the **Barcode Printer** tab, select their installed Windows printer (e.g. TSC TTP-244 Plus, Zebra, or regular A4 printer), pick `Smart Auto`, `Silent Exact Driver Print`, `RAW TSPL2`, or `RAW ZPL2`, select head DPI (`203` or `300`), and verify alignment via `Print Test Tag (50×25 mm)`.
+2. **1-Click Silent Barcode Printing (`BarcodeDesignerModal` / `PurchaseBulkBarcodeModal`)**:
+   - Staff choose any preset (`81×12 mm D-Gum`, `100×15 mm D-Gum`, `Vertical 1-Up/2-Up/3-Up`, `50×25 mm`, `38×25 mm`, `40×30 mm`, `50×50 mm`) on Continuous Roll or A4/A5 sheet without hardcoded `81×12 mm` locks.
+   - `DesktopPrinterBar` automatically detects the local print bridge on `http://127.0.0.1:47821`. Clicking **Print** dispatches directly to the configured Windows printer with zero print dialogs and exact physical millimeter dimensions (or falls back via `PRINT_PENDING` Supabase Cloud Relay for cross-device counter printing, or standard browser print if the Desktop Assistant is offline).
+   - Direct `.PRN` downloads dynamically export TSPL2 commands sized cleanly to whichever label preset and DPI are currently active.

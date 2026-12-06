@@ -69,5 +69,7 @@ export const profiles = pgTable("profiles", {
 }, (table) => ({
   shopIdIdx: index("profiles_shop_id_idx").on(table.shopId),
   orgIdIdx: index("profiles_org_id_idx").on(table.organizationId),
+  orgRoleIdx: index("profiles_org_role_idx").on(table.organizationId, table.role),
+  roleIdx: index("profiles_role_idx").on(table.role),
 }));
 

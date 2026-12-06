@@ -80,3 +80,17 @@ test("5. customer.service limits autocomplete suggestion queries", () => {
   );
   assert.match(custSvc, /getClinicalSuggestions[\s\S]*?\.limit\(200\)[\s\S]*?\.limit\(200\)/);
 });
+
+test("6. admin.service avoids N+1 loops and runs parallel single-pass aggregations", () => {
+  const adminSvc = fs.readFileSync(
+    path.join(process.cwd(), "services/admin.service.ts"),
+    "utf8"
+  );
+  assert.match(adminSvc, /async function fetchOwnerProfilesMap/);
+  assert.match(adminSvc, /COUNT\(\*\) FILTER \(WHERE/);
+  assert.match(adminSvc, /groupBy\(shops\.organizationId\)/);
+  assert.match(adminSvc, /groupBy\(addonUsageLogs\.organizationId\)/);
+  assert.doesNotMatch(adminSvc, /orgsList\.map\(async\s*\(/);
+  assert.doesNotMatch(adminSvc, /subs\.map\(async\s*\(/);
+  assert.doesNotMatch(adminSvc, /allOrgs\.map\(async\s*\(/);
+});

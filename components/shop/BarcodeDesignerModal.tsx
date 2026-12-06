@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { 
-  printBarcodeDocument, 
   resolveDisplayTitle,
   LABEL_SPECS,
   type LabelSizePreset,
@@ -42,7 +41,10 @@ import {
   formatStoreHeaderForLabel,
   generateOpticalTagTSPL,
   downloadTSPLPrnFile,
+  resolvePrintPageDimensionsMm,
 } from "@/utils/barcode.utils";
+import { dispatchBarcodePrintJob } from "@/lib/desktop-print";
+import { DesktopPrinterBar, type DesktopPrinterSelection } from "@/components/shop/DesktopPrinterBar";
 import { getActiveOrganizationNameAction } from "@/actions/organization.actions";
 
 export interface InventoryItem {
@@ -110,8 +112,15 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
 
-  // Dedicated D-Gum Flap Configuration State (81mm × 12mm)
+  // Dedicated D-Gum Flap Configuration State (follows active D-Gum preset)
   const [dGumConfig, setDGumConfig] = useState<DGumFlapConfig>(DEFAULT_DGUM_CONFIG);
+  const [desktopPrinter, setDesktopPrinter] = useState<DesktopPrinterSelection>({
+    reachable: false,
+    printerName: "",
+    engineMode: "AUTO",
+    dpi: 203,
+  });
+  const [isPrinting, setIsPrinting] = useState(false);
 
   // Keep quantity synchronized when item changes
   useEffect(() => {
@@ -151,11 +160,8 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
     const storeHeader = getDefaultStoreHeader();
     if (saved) {
       if (saved.preset && LABEL_SPECS[saved.preset]) {
-        const effectivePreset = (saved.preset === "81x12 mm (Vertical 2-Up)" || saved.preset === "81x12 mm (Vertical 1-Up)")
-          ? "81x12 mm (D-Gum Flap Tag)"
-          : saved.preset;
-        setLabelSize(effectivePreset);
-        const spec = LABEL_SPECS[effectivePreset];
+        setLabelSize(saved.preset);
+        const spec = LABEL_SPECS[saved.preset];
         if (spec.dGumConfig) {
           setDGumConfig(spec.dGumConfig);
         }
@@ -396,21 +402,23 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
     }
   };
 
-  const handlePrint = () => {
-    if (!item) return;
+  const handlePrint = async () => {
+    if (!item || isPrinting) return;
     const qty = Math.max(1, Number(printQuantity) || 1);
+    const barcodeItemPayload = {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      brand: item.brand,
+      model: item.model,
+      sku: displaySku,
+      productCode: item.productCode || displaySku,
+      price: item.price,
+    };
+
     const fullHtml = buildBulkLabelsHtml(
       [{
-        item: {
-          id: item.id,
-          name: item.name,
-          category: item.category,
-          brand: item.brand,
-          model: item.model,
-          sku: displaySku,
-          productCode: item.productCode || displaySku,
-          price: item.price,
-        },
+        item: barcodeItemPayload,
         quantity: qty,
       }],
       currentSpec,
@@ -435,13 +443,42 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
       }
     );
 
-    printBarcodeDocument(fullHtml);
-    if (paperSize === "continuous") {
-      toast.info("Thermal Print: In the print dialog, select your Thermal Printer & set Margins to 'None'.", {
-        duration: 6000,
+    setIsPrinting(true);
+    try {
+      const res = await dispatchBarcodePrintJob({
+        html: fullHtml,
+        spec: currentSpec,
+        paperSize,
+        dGumConfig: currentSpec.type === "dgum-flap" ? dGumConfig : currentSpec.dGumConfig,
+        items: [{ item: barcodeItemPayload, quantity: qty }],
+        shopName: customHeader || defaultCustomHeader,
+        customHeader,
+        isGaplessContinuous: false,
+        ribbonInstalled: true,
+        showBrand,
+        showItemName,
+        showPrice,
+        showSKU,
+        showBarcodeText,
+        printerName: desktopPrinter.printerName,
+        engineMode: desktopPrinter.engineMode,
+        dpi: desktopPrinter.dpi,
+        rotation,
       });
+
+      if (res.via === "browser") {
+        if (paperSize === "continuous") {
+          toast.info("Browser Print: Select your Thermal Printer, Scale 100%, & Margins 'None'.", {
+            duration: 5000,
+          });
+        }
+        toast.success(`Dispatched ${qty} barcode label(s) to browser print.`);
+      } else {
+        toast.success(res.message || `Printed ${qty} barcode label(s) silently!`);
+      }
+    } finally {
+      setIsPrinting(false);
     }
-    toast.success(`Dispatched ${qty} barcode labels to printer.`);
   };
 
   const handleDownloadTSPL = () => {
@@ -458,7 +495,12 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
     );
 
     const tspl = generateOpticalTagTSPL({
+      spec: currentSpec,
+      dGumConfig: currentSpec.type === "dgum-flap" ? dGumConfig : currentSpec.dGumConfig,
+      dpi: desktopPrinter.dpi,
+      rotation,
       shopName: formatStoreHeaderForLabel(customHeader || defaultCustomHeader, 15),
+      customHeader: formatStoreHeaderForLabel(customHeader || defaultCustomHeader, 15),
       category: item.category ? item.category.trim().toUpperCase() : "FRAME",
       modelName: displayTitle,
       priceText: priceText,
@@ -466,10 +508,16 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
       copies: qty,
       isGaplessContinuous: false,
       ribbonInstalled: true,
+      showBrand,
+      showItemName,
+      showPrice,
+      showSKU,
+      showBarcodeText,
     });
 
-    downloadTSPLPrnFile(tspl, `tsc_${displaySku}_optical_tag.prn`);
-    toast.success(`Downloaded native TSC TSPL .PRN for ${qty} labels! Ready for TSC TTP-244 Plus.`);
+    const activeDims = resolvePrintPageDimensionsMm(currentSpec, "continuous", dGumConfig);
+    downloadTSPLPrnFile(tspl, `tsc_${displaySku}_${activeDims.width}x${activeDims.height}mm.prn`);
+    toast.success(`Downloaded native TSPL .PRN (${activeDims.width}×${activeDims.height} mm) for ${qty} label(s)!`);
   };
 
   if (!isOpen || !item) return null;
@@ -553,7 +601,10 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
                   >
                     <optgroup label="Optical Frame & Eyewear Flap / Barbell Tags">
-                      <option value="81x12 mm (D-Gum Flap Tag)">81×12 mm Optical Dumbbell Tag (TSC TTP-244 Plus / 1-Across Roll) ⭐</option>
+                      <option value="81x12 mm (D-Gum Flap Tag)">81×12 mm Optical Dumbbell Tag (1-Across Roll) ⭐</option>
+                      <option value="100x15 mm (D-Gum Flap Tag)">100×15 mm D-Gum Flap Tag (4&quot; Wide)</option>
+                      <option value="81x12 mm (Vertical 2-Up)">81×12 mm Vertical (2-Across Roll)</option>
+                      <option value="81x12 mm (Vertical 1-Up)">81×12 mm Vertical (1-Across Roll)</option>
                       <option value="100x15 mm (Vertical 3-Up)">100×15 mm (Vertical 3-Up Roll)</option>
                       <option value="100x15 mm (Vertical 2-Up)">100×15 mm (Vertical 2-Up Roll)</option>
                       <option value="100x15 mm (Vertical 1-Up)">100×15 mm (Vertical 1-Up Roll)</option>
@@ -582,7 +633,7 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
                   </span>
                   <span className="text-[10px] text-slate-400 font-semibold mt-0.5 block">
                     {currentSpec.type === "dgum-flap"
-                      ? "NTK Optical frame flap tag (81×12 mm): 51mm foldable head (25.5mm Front + 25.5mm Back) with 30mm adhesive-free tail for spectacle temples."
+                      ? `Optical frame flap tag (${dGumConfig.totalLengthMm}×${dGumConfig.widthMm} mm): ${dGumConfig.section1LengthMm + dGumConfig.section2LengthMm}mm foldable head (${dGumConfig.section1LengthMm}mm Front + ${dGumConfig.section2LengthMm}mm Back) with ${dGumConfig.adhesiveSectionLengthMm}mm adhesive-free tail.`
                       : currentSpec.type === "vertical-tag"
                       ? `Specialized vertical dumbbell tag (${currentSpec.rollCols}-across roll, ${currentSpec.rollWidthMm}mm roll width). Continuous roll mode recommended.`
                       : currentSpec.type === "tag" 
@@ -1686,15 +1737,25 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
               </div>
             </div>
 
+            {/* Desktop Printer Bridge Controls */}
+            <div className="pt-3">
+              <DesktopPrinterBar active={isOpen} onChange={setDesktopPrinter} />
+            </div>
+
             {/* Print Action Buttons */}
-            <div className="pt-4 space-y-2.5">
+            <div className="pt-3 space-y-2.5">
               <button
                 type="button"
+                disabled={isPrinting}
                 onClick={handlePrint}
-                className="w-full bg-[#00a86b] hover:bg-[#008f5a] text-white py-3 px-4 rounded-xl font-extrabold text-xs uppercase tracking-widest flex justify-center items-center gap-2 shadow-lg hover:shadow-xl transition-all active:scale-[0.98] cursor-pointer"
+                className="w-full bg-[#00a86b] hover:bg-[#008f5a] text-white py-3 px-4 rounded-xl font-extrabold text-xs uppercase tracking-widest flex justify-center items-center gap-2 shadow-lg hover:shadow-xl transition-all active:scale-[0.98] cursor-pointer disabled:opacity-60"
               >
                 <Printer className="w-4 h-4" />
-                Print {printQuantity} Labels ({currentSpec.displayName})
+                {isPrinting
+                  ? "Sending to Printer..."
+                  : desktopPrinter.reachable && desktopPrinter.engineMode !== "BROWSER"
+                  ? `1-Click Print ${printQuantity} Labels`
+                  : `Print ${printQuantity} Labels (${currentSpec.displayName})`}
                 <Bolt className="w-4 h-4 ml-0.5 text-amber-200 fill-current animate-pulse" />
               </button>
 
@@ -1735,11 +1796,12 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
 
             <button
               type="button"
+              disabled={isPrinting}
               onClick={handlePrint}
-              className="bg-[#00a86b] hover:bg-[#008f5a] text-white py-2.5 px-6 rounded-xl font-extrabold text-xs uppercase tracking-widest flex items-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-[0.98] cursor-pointer"
+              className="bg-[#00a86b] hover:bg-[#008f5a] text-white py-2.5 px-6 rounded-xl font-extrabold text-xs uppercase tracking-widest flex items-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-[0.98] cursor-pointer disabled:opacity-60"
             >
               <Printer className="w-4 h-4" />
-              Print Labels Now
+              {isPrinting ? "Printing..." : "Print Labels Now"}
             </button>
           </div>
         </footer>

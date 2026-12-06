@@ -6,6 +6,7 @@ import {
   integer,
   text,
   varchar,
+  index,
 } from "drizzle-orm/pg-core";
 import { organizations } from "./organizations";
 
@@ -46,4 +47,6 @@ export const subscriptions = pgTable("subscriptions", {
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (table) => ({
+  statusPeriodEndIdx: index("subscriptions_status_period_end_idx").on(table.status, table.currentPeriodEnd),
+}));
