@@ -20,6 +20,8 @@ export const movementTypeEnum = pgEnum("movement_type", [
   "ADJUSTMENT",
   "RETURN",
   "INITIAL",
+  "TRANSFER_OUT",
+  "TRANSFER_IN",
 ]);
 
 export const stockMovements = pgTable("stock_movements", {

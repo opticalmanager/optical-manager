@@ -16,7 +16,8 @@ CREATE TYPE inventory_category AS ENUM ('FRAME', 'LENS', 'CONTACT_LENS', 'ACCESS
 CREATE TYPE invoice_status AS ENUM ('DRAFT', 'PENDING', 'PAID', 'CANCELLED');
 CREATE TYPE payment_method AS ENUM ('CASH', 'CARD', 'UPI', 'BANK_TRANSFER');
 CREATE TYPE fulfillment_status AS ENUM ('PROCESSING', 'READY', 'DELIVERED', 'ON_HOLD');
-CREATE TYPE movement_type AS ENUM ('IN', 'OUT', 'ADJUSTMENT');
+CREATE TYPE movement_type AS ENUM ('STOCK_IN', 'SOLD', 'ADJUSTMENT', 'RETURN', 'INITIAL', 'TRANSFER_OUT', 'TRANSFER_IN');
+CREATE TYPE stock_transfer_status AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED');
 CREATE TYPE appointment_status AS ENUM ('PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED');
 CREATE TYPE subscription_plan AS ENUM ('TRIAL', 'BASIC', 'PRO', 'ENTERPRISE');
 CREATE TYPE subscription_status AS ENUM ('ACTIVE', 'EXPIRED', 'SUSPENDED', 'CANCELLED');
@@ -647,4 +648,10 @@ Eliminates cross-tenant full-table scans and CloudFront 504 timeouts on `admin.o
 - `subscriptions`: `subscriptions_status_period_end_idx` `(status, current_period_end)`
 - `demo_requests`: `demo_requests_created_at_idx` `(created_at)`
 - `addon_usage_logs`: `addon_usage_created_at_idx` `(created_at)`
+
+---
+
+### Inter-Store Stock Transfers (`db/schema/stock-transfers.ts`, `db/migrations/0023_stock_transfers.sql`)
+- **`stock_transfers`**: `id`, `organization_id`, `from_shop_id`, `to_shop_id`, `transfer_number` (`unique(organization_id, transfer_number)`), `transfer_date`, `source_purchase_order_id`, `source_purchase_number`, `status` (`PENDING` | `APPROVED` | `REJECTED` | `CANCELLED`), `total_items`, `total_quantity`, `total_value`, `dispatch_notes`, `rejection_reason`, `dispatched_by`, `dispatched_by_name`, `dispatched_at`, `approved_by`, `approved_by_name`, `approved_at`. Indexed on `(organization_id, to_shop_id, status)` and `(organization_id, from_shop_id, created_at)`.
+- **`stock_transfer_items`**: `id`, `transfer_id` (`FK -> stock_transfers.id` cascade), `organization_id`, `source_inventory_id`, `destination_inventory_id`, `product_name`, `product_code`, `sku`, `category`, `brand`, `model`, `hsn_code`, `quantity`, `cost_price`, `selling_price`, `line_total`, `cgst_percent`, `sgst_percent`, `igst_percent`, `batch_number`, `expiry_date`, `requires_expiry_tracking`, `spec_snapshot` (`jsonb` storing 1:1 `frame_details`/`sunglass_details`/`lens_details`/`contact_lens_details`/`accessory_details` snapshot).
 

@@ -58,6 +58,12 @@ export { purchaseOrders, purchaseStatusEnum } from "./purchase-orders";
 export { purchaseOrderItems } from "./purchase-order-items";
 export { vendorPayments } from "./vendor-payments";
 export { purchaseReturns, purchaseReturnItems } from "./purchase-returns";
+export {
+  stockTransfers,
+  stockTransferItems,
+  stockTransferStatusEnum,
+  type StockTransferSpecSnapshot,
+} from "./stock-transfers";
 export { whatsappDispatchQueue } from "./whatsapp-dispatch-queue";
 export {
   organizationAddons,

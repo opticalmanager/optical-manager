@@ -23,7 +23,9 @@ import {
   Truck,
   PlusCircle,
   Building2,
-  BookOpen
+  BookOpen,
+  ArrowLeftRight,
+  Package
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -39,12 +41,14 @@ interface SidebarProps {
   onToggleCollapse?: () => void;
   permissions?: ModulePermissions | null;
   role?: string;
+  pendingTransferCount?: number;
 }
 
 interface SubNavItem {
   title: string;
   href: string;
   icon: any;
+  badgeCount?: number;
 }
 
 interface NavItem {
@@ -67,6 +71,18 @@ const mainNavItems: NavItem[] = [
     href: "/shop/inventory",
     icon: Store,
     permissionKey: "inventory",
+    subItems: [
+      {
+        title: "Stock Catalog",
+        href: "/shop/inventory",
+        icon: Package,
+      },
+      {
+        title: "Stock Transfers",
+        href: "/shop/inventory/transfers",
+        icon: ArrowLeftRight,
+      },
+    ],
   },
   {
     title: "Sales",
@@ -148,6 +164,7 @@ export function Sidebar({
   onToggleCollapse,
   permissions,
   role,
+  pendingTransferCount = 0,
 }: SidebarProps) {
   const pathname = usePathname();
   const [isPending, startTransition] = useTransition();
@@ -157,9 +174,21 @@ export function Sidebar({
     return permissions[key] !== false;
   };
 
-  // Filter visible items according to permissions
+  // Filter visible items according to permissions & attach live badges
   const visibleNavItems = mainNavItems
     .map((item) => {
+      if (item.title === "Inventory" && item.subItems) {
+        if (!isModuleAllowed("inventory")) return null;
+        return {
+          ...item,
+          subItems: item.subItems.map((sub) =>
+            sub.href === "/shop/inventory/transfers" && pendingTransferCount > 0
+              ? { ...sub, badgeCount: pendingTransferCount }
+              : sub
+          ),
+        };
+      }
+
       if (item.title === "Sales" && item.subItems) {
         const allowedSubItems = item.subItems.filter((sub) => {
           if (sub.title === "Orders") return isModuleAllowed("sales");
@@ -184,73 +213,74 @@ export function Sidebar({
     })
     .filter(Boolean) as NavItem[];
 
+  const isInventoryRoute = pathname.startsWith("/shop/inventory");
   const isSalesRoute =
     pathname.startsWith("/shop/orders") ||
     pathname.startsWith("/shop/invoices") ||
     pathname.startsWith("/shop/returns");
-
   const isPurchasesRoute =
     pathname.startsWith("/shop/purchases") ||
     pathname.startsWith("/shop/vendors");
 
-  const [salesDropdownOpen, setSalesDropdownOpen] = useState(isSalesRoute);
-  const [purchasesDropdownOpen, setPurchasesDropdownOpen] = useState(isPurchasesRoute);
-  const [isSalesHovered, setIsSalesHovered] = useState(false);
-  const [isPurchasesHovered, setIsPurchasesHovered] = useState(false);
-  const [collapsedSalesHovered, setCollapsedSalesHovered] = useState(false);
-  const [collapsedPurchasesHovered, setCollapsedPurchasesHovered] = useState(false);
-  
-  const salesHoverTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const purchasesHoverTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    if (isSalesRoute) {
-      setSalesDropdownOpen(true);
-    }
-  }, [isSalesRoute]);
-
-  useEffect(() => {
-    if (isPurchasesRoute) {
-      setPurchasesDropdownOpen(true);
-    }
-  }, [isPurchasesRoute]);
-
-  const handleSalesMouseEnter = () => {
-    if (salesHoverTimerRef.current) {
-      clearTimeout(salesHoverTimerRef.current);
-      salesHoverTimerRef.current = null;
-    }
-    setIsSalesHovered(true);
-    setCollapsedSalesHovered(true);
+  const routeActiveMap: Record<string, boolean> = {
+    Inventory: isInventoryRoute,
+    Sales: isSalesRoute,
+    Purchases: isPurchasesRoute,
   };
 
-  const handleSalesMouseLeave = () => {
-    if (salesHoverTimerRef.current) {
-      clearTimeout(salesHoverTimerRef.current);
+  const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({
+    Inventory: isInventoryRoute,
+    Sales: isSalesRoute,
+    Purchases: isPurchasesRoute,
+  });
+  const [hoveredDropdown, setHoveredDropdown] = useState<string | null>(null);
+  const [collapsedHoveredDropdown, setCollapsedHoveredDropdown] = useState<string | null>(null);
+  const hoverTimersRef = useRef<Record<string, NodeJS.Timeout>>({});
+
+  useEffect(() => {
+    setOpenDropdowns((prev) => ({
+      ...prev,
+      Inventory: prev.Inventory || isInventoryRoute,
+      Sales: prev.Sales || isSalesRoute,
+      Purchases: prev.Purchases || isPurchasesRoute,
+    }));
+  }, [isInventoryRoute, isSalesRoute, isPurchasesRoute]);
+
+  const handleGroupMouseEnter = (key: string) => {
+    if (hoverTimersRef.current[key]) {
+      clearTimeout(hoverTimersRef.current[key]);
+      delete hoverTimersRef.current[key];
     }
-    salesHoverTimerRef.current = setTimeout(() => {
-      setIsSalesHovered(false);
-      setCollapsedSalesHovered(false);
+    setHoveredDropdown(key);
+    setCollapsedHoveredDropdown(key);
+  };
+
+  const handleGroupMouseLeave = (key: string) => {
+    if (hoverTimersRef.current[key]) {
+      clearTimeout(hoverTimersRef.current[key]);
+    }
+    hoverTimersRef.current[key] = setTimeout(() => {
+      setHoveredDropdown((prev) => (prev === key ? null : prev));
+      setCollapsedHoveredDropdown((prev) => (prev === key ? null : prev));
     }, 200);
   };
 
-  const handlePurchasesMouseEnter = () => {
-    if (purchasesHoverTimerRef.current) {
-      clearTimeout(purchasesHoverTimerRef.current);
-      purchasesHoverTimerRef.current = null;
+  const isSubNavActive = (subHref: string) => {
+    if (subHref === "/shop/orders") {
+      return pathname.startsWith("/shop/orders") || pathname.startsWith("/shop/invoices");
     }
-    setIsPurchasesHovered(true);
-    setCollapsedPurchasesHovered(true);
-  };
-
-  const handlePurchasesMouseLeave = () => {
-    if (purchasesHoverTimerRef.current) {
-      clearTimeout(purchasesHoverTimerRef.current);
+    if (subHref === "/shop/inventory") {
+      return pathname === "/shop/inventory" || (pathname.startsWith("/shop/inventory/") && !pathname.startsWith("/shop/inventory/transfers"));
     }
-    purchasesHoverTimerRef.current = setTimeout(() => {
-      setIsPurchasesHovered(false);
-      setCollapsedPurchasesHovered(false);
-    }, 200);
+    if (subHref === "/shop/purchases") {
+      return (
+        pathname === "/shop/purchases" ||
+        (pathname.startsWith("/shop/purchases/") &&
+          !pathname.startsWith("/shop/purchases/new") &&
+          !pathname.startsWith("/shop/purchases/vendors"))
+      );
+    }
+    return pathname.startsWith(subHref);
   };
 
   const formattedAddress = shopAddress
@@ -330,34 +360,28 @@ export function Sidebar({
       )}>
         {visibleNavItems.map((item) => {
           if (item.subItems) {
-            const isPurchases = item.title === "Purchases";
-            const isSales = item.title === "Sales";
-
-            const hasActiveChild = item.subItems.some((sub) =>
-              sub.href === "/shop/orders"
-                ? pathname.startsWith("/shop/orders") || pathname.startsWith("/shop/invoices")
-                : pathname.startsWith(sub.href)
+            const hasActiveChild = item.subItems.some((sub) => isSubNavActive(sub.href));
+            const isItemRouteActive = Boolean(routeActiveMap[item.title]);
+            const isHovered = hoveredDropdown === item.title;
+            const isCollapsedHovered = collapsedHoveredDropdown === item.title;
+            const totalBadges = item.subItems.reduce(
+              (acc, sub) => acc + (sub.badgeCount || 0),
+              0
             );
-
-            const isItemRouteActive = isPurchases ? isPurchasesRoute : isSalesRoute;
-            const isHovered = isPurchases ? isPurchasesHovered : isSalesHovered;
-            const isCollapsedHovered = isPurchases ? collapsedPurchasesHovered : collapsedSalesHovered;
-            const handleMouseEnter = isPurchases ? handlePurchasesMouseEnter : handleSalesMouseEnter;
-            const handleMouseLeave = isPurchases ? handlePurchasesMouseLeave : handleSalesMouseLeave;
 
             if (isCollapsed) {
               return (
                 <div
                   key={item.title}
                   className="relative"
-                  onMouseEnter={handleMouseEnter}
-                  onMouseLeave={handleMouseLeave}
+                  onMouseEnter={() => handleGroupMouseEnter(item.title)}
+                  onMouseLeave={() => handleGroupMouseLeave(item.title)}
                 >
                   <Link
                     href={item.href}
                     title={item.title}
                     className={cn(
-                      "group flex items-center rounded-xl py-2.5 text-sm font-semibold transition-all duration-150 justify-center px-0",
+                      "group relative flex items-center rounded-xl py-2.5 text-sm font-semibold transition-all duration-150 justify-center px-0",
                       hasActiveChild || isItemRouteActive
                         ? "bg-[#2563eb] text-white shadow-md shadow-blue-500/20 font-bold"
                         : "text-slate-600 hover:bg-slate-200/50 hover:text-slate-900"
@@ -371,14 +395,17 @@ export function Sidebar({
                           : "text-slate-400 group-hover:text-slate-700"
                       )}
                     />
+                    {totalBadges > 0 && (
+                      <span className="absolute top-1.5 right-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white" />
+                    )}
                   </Link>
 
                   {/* Floating popover on hover in collapsed mode */}
                   {isCollapsedHovered && (
                     <div
-                      className="absolute left-full top-0 ml-2.5 z-50 w-48 rounded-xl bg-white p-1.5 shadow-xl border border-slate-200/80 animate-in fade-in-50 zoom-in-95 duration-150"
-                      onMouseEnter={handleMouseEnter}
-                      onMouseLeave={handleMouseLeave}
+                      className="absolute left-full top-0 ml-2.5 z-50 w-52 rounded-xl bg-white p-1.5 shadow-xl border border-slate-200/80 animate-in fade-in-50 zoom-in-95 duration-150"
+                      onMouseEnter={() => handleGroupMouseEnter(item.title)}
+                      onMouseLeave={() => handleGroupMouseLeave(item.title)}
                     >
                       <div className="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 flex items-center justify-between">
                         <span>{item.title}</span>
@@ -386,31 +413,32 @@ export function Sidebar({
                       </div>
                       <div className="space-y-1">
                         {item.subItems.map((sub) => {
-                          const isSubActive =
-                            sub.href === "/shop/orders"
-                              ? pathname.startsWith("/shop/orders") || pathname.startsWith("/shop/invoices")
-                              : sub.href === "/shop/purchases"
-                              ? pathname === "/shop/purchases" || (pathname.startsWith("/shop/purchases/") && !pathname.startsWith("/shop/purchases/new") && !pathname.startsWith("/shop/purchases/vendors"))
-                              : pathname.startsWith(sub.href);
-
+                          const active = isSubNavActive(sub.href);
                           return (
                             <Link
                               key={sub.href}
                               href={sub.href}
                               className={cn(
-                                "flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150",
-                                isSubActive
+                                "flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150",
+                                active
                                   ? "bg-blue-50 text-[#2563eb] font-extrabold border border-blue-100 shadow-2xs"
                                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                               )}
                             >
-                              <sub.icon
-                                className={cn(
-                                  "h-3.5 w-3.5 shrink-0",
-                                  isSubActive ? "text-[#2563eb]" : "text-slate-400"
-                                )}
-                              />
-                              <span>{sub.title}</span>
+                              <span className="flex items-center gap-2 min-w-0">
+                                <sub.icon
+                                  className={cn(
+                                    "h-3.5 w-3.5 shrink-0",
+                                    active ? "text-[#2563eb]" : "text-slate-400"
+                                  )}
+                                />
+                                <span className="truncate">{sub.title}</span>
+                              </span>
+                              {sub.badgeCount && sub.badgeCount > 0 ? (
+                                <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold">
+                                  {sub.badgeCount}
+                                </span>
+                              ) : null}
                             </Link>
                           );
                         })}
@@ -421,26 +449,24 @@ export function Sidebar({
               );
             }
 
-            const isSubMenuOpen = isPurchases
-              ? (purchasesDropdownOpen || isPurchasesHovered || isPurchasesRoute)
-              : (salesDropdownOpen || isSalesHovered || isSalesRoute);
+            const isSubMenuOpen =
+              Boolean(openDropdowns[item.title]) || isHovered || isItemRouteActive;
 
             return (
               <div
                 key={item.title}
                 className="space-y-1"
-                onMouseEnter={handleMouseEnter}
-                onMouseLeave={handleMouseLeave}
+                onMouseEnter={() => handleGroupMouseEnter(item.title)}
+                onMouseLeave={() => handleGroupMouseLeave(item.title)}
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    if (isPurchases) {
-                      setPurchasesDropdownOpen((prev) => !prev);
-                    } else {
-                      setSalesDropdownOpen((prev) => !prev);
-                    }
-                  }}
+                  onClick={() =>
+                    setOpenDropdowns((prev) => ({
+                      ...prev,
+                      [item.title]: !prev[item.title],
+                    }))
+                  }
                   className={cn(
                     "w-full group flex items-center justify-between rounded-xl py-2.5 px-3.5 text-sm font-semibold transition-all duration-150 cursor-pointer border-none bg-transparent",
                     (hasActiveChild || isItemRouteActive) && !isSubMenuOpen
@@ -459,43 +485,51 @@ export function Sidebar({
                     />
                     <span>{item.title}</span>
                   </div>
-                  <ChevronDown
-                    className={cn(
-                      "h-4 w-4 text-slate-400 transition-transform duration-200",
-                      isSubMenuOpen ? "rotate-180 text-slate-600" : ""
+                  <div className="flex items-center gap-1.5">
+                    {totalBadges > 0 && (
+                      <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold">
+                        {totalBadges}
+                      </span>
                     )}
-                  />
+                    <ChevronDown
+                      className={cn(
+                        "h-4 w-4 text-slate-400 transition-transform duration-200",
+                        isSubMenuOpen ? "rotate-180 text-slate-600" : ""
+                      )}
+                    />
+                  </div>
                 </button>
 
                 {/* Sub-items dropdown */}
                 {isSubMenuOpen && (
                   <div className="pl-4 pr-1 py-1 space-y-1 animate-in slide-in-from-top-1 duration-150">
                     {item.subItems.map((sub) => {
-                      const isSubActive =
-                        sub.href === "/shop/orders"
-                          ? pathname.startsWith("/shop/orders") || pathname.startsWith("/shop/invoices")
-                          : sub.href === "/shop/purchases"
-                          ? pathname === "/shop/purchases" || (pathname.startsWith("/shop/purchases/") && !pathname.startsWith("/shop/purchases/new") && !pathname.startsWith("/shop/purchases/vendors"))
-                          : pathname.startsWith(sub.href);
-
+                      const active = isSubNavActive(sub.href);
                       return (
                         <Link
                           key={sub.href}
                           href={sub.href}
                           className={cn(
-                            "flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-150",
-                            isSubActive
+                            "flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-150",
+                            active
                               ? "bg-blue-50 text-[#2563eb] font-extrabold border border-blue-100 shadow-2xs"
                               : "text-slate-500 hover:bg-slate-200/40 hover:text-slate-800"
                           )}
                         >
-                          <sub.icon
-                            className={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              isSubActive ? "text-[#2563eb]" : "text-slate-400"
-                            )}
-                          />
-                          <span>{sub.title}</span>
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <sub.icon
+                              className={cn(
+                                "h-3.5 w-3.5 shrink-0",
+                                active ? "text-[#2563eb]" : "text-slate-400"
+                              )}
+                            />
+                            <span className="truncate">{sub.title}</span>
+                          </span>
+                          {sub.badgeCount && sub.badgeCount > 0 ? (
+                            <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold animate-pulse">
+                              {sub.badgeCount}
+                            </span>
+                          ) : null}
                         </Link>
                       );
                     })}

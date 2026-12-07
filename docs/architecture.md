@@ -679,3 +679,10 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
    - Removed all legacy `81×12 mm` hardcoding across `LABEL_SPECS["100x15 mm (D-Gum Flap Tag)"]`, `generateOpticalTagTSPL`, `generateBulkOpticalTagsTSPL`, `BarcodeDesignerModal.tsx`, and `PurchaseBulkBarcodeModal.tsx`.
    - `generateBulkOpticalTagsTSPL`, `generateBulkOpticalTagsZPL`, and `resolvePrintPageDimensionsMm` dynamically calculate `SIZE`, dot coordinates (`203` vs `300` DPI), and multi-column (`2-Up`/`3-Up`) pitches across all 12 label presets without altering any existing visual label/barcode HTML format.
    - `lib/barcode-pdf.ts` (`generateBulkBarcodesPdfBytes`, `downloadBulkBarcodesPdf`, `computePdfSheetGridLayout`) powers **Download PDF** in `PurchaseBulkBarcodeModal.tsx`, rendering vector Code 128/Code 39 bars via `jsPDF` locked to 1:1 physical millimeter dimensions across both Continuous Thermal Rolls (1-Up, 2-Up, 3-Up) and A4/A5 multi-page sticker sheets.
+
+---
+
+### 27. Inter-Store Stock Transfer & Two-Phase Receipt Approval Engine (`services/stock-transfer.service.ts`)
+- **Transactional Dispatch (`PENDING`)**: `createStockTransfer` acquires `FOR UPDATE` row locks on source `inventory` rows, captures 1:1 optical companion attributes (`frame_details`, `sunglass_details`, `lens_details`, `contact_lens_details`, `accessory_details`) into `stock_transfer_items.spec_snapshot`, decrements source stock, and inserts `TRANSFER_OUT` rows in `stock_movements`.
+- **Transactional Approval & Restoration**: `approveStockTransfer` guards concurrent double-clicks with `WHERE status = 'PENDING'`, upserts/clones items + optical companion details into the receiving branch, and logs `TRANSFER_IN`. `rejectOrCancelStockTransfer` restores source stock and logs `RETURN`.
+- **Sidebar & Notification Architecture**: `app/(dashboard)/shop/layout.tsx` queries `getPendingIncomingTransferCount` (1.5s timeout-resilient) to show live pending receipt badges on **Inventory -> Stock Transfers** in `Sidebar.tsx` and on the **Stock Received** button inside `StockTransferClient.tsx`.

@@ -38,6 +38,8 @@ export type {
   VendorPayment,
   PurchaseReturn,
   PurchaseReturnItem,
+  StockTransfer,
+  StockTransferItem,
   NewOrganization,
   NewProfile,
   NewShop,
@@ -60,6 +62,8 @@ export type {
   NewVendorPayment,
   NewPurchaseReturn,
   NewPurchaseReturnItem,
+  NewStockTransfer,
+  NewStockTransferItem,
   SocialReviewLinksSettings,
   DocumentTemplatesSettings,
 } from "./database";

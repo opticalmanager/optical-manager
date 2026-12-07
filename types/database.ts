@@ -31,6 +31,8 @@ import type {
   vendorPayments,
   purchaseReturns,
   purchaseReturnItems,
+  stockTransfers,
+  stockTransferItems,
   SocialReviewLinksSettings,
   DocumentTemplatesSettings,
 } from "@/db/schema";
@@ -60,6 +62,8 @@ export type PurchaseOrderItem = InferSelectModel<typeof purchaseOrderItems>;
 export type VendorPayment = InferSelectModel<typeof vendorPayments>;
 export type PurchaseReturn = InferSelectModel<typeof purchaseReturns>;
 export type PurchaseReturnItem = InferSelectModel<typeof purchaseReturnItems>;
+export type StockTransfer = InferSelectModel<typeof stockTransfers>;
+export type StockTransferItem = InferSelectModel<typeof stockTransferItems>;
 
 // --- Insert Types (writing to DB) ---
 export type NewOrganization = InferInsertModel<typeof organizations>;
@@ -84,6 +88,8 @@ export type NewPurchaseOrderItem = InferInsertModel<typeof purchaseOrderItems>;
 export type NewVendorPayment = InferInsertModel<typeof vendorPayments>;
 export type NewPurchaseReturn = InferInsertModel<typeof purchaseReturns>;
 export type NewPurchaseReturnItem = InferInsertModel<typeof purchaseReturnItems>;
+export type NewStockTransfer = InferInsertModel<typeof stockTransfers>;
+export type NewStockTransferItem = InferInsertModel<typeof stockTransferItems>;
 
 export { vendorCategories };
 export type { VendorCategory };

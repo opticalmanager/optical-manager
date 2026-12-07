@@ -1151,3 +1151,17 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Staff choose any preset (`81×12 mm D-Gum`, `100×15 mm D-Gum`, `Vertical 1-Up/2-Up/3-Up`, `50×25 mm`, `38×25 mm`, `40×30 mm`, `50×50 mm`) on Continuous Roll or A4/A5 sheet without hardcoded `81×12 mm` locks.
    - `DesktopPrinterBar` automatically detects the local print bridge on `http://127.0.0.1:47821`. Clicking **Print** dispatches directly to the configured Windows printer with zero print dialogs and exact physical millimeter dimensions (or falls back via `PRINT_PENDING` Supabase Cloud Relay for cross-device counter printing, or standard browser print if the Desktop Assistant is offline).
    - **Download PDF (`PurchaseBulkBarcodeModal`)**: Exports a print-ready vector PDF (`Barcodes_<Invoice>_<W>x<H>mm.pdf` for continuous rolls or `Barcodes_<Invoice>_A4/A5.pdf` for sheets) scaled cleanly 1:1 to physical label millimeters with crisp vector Code 128/Code 39 bars; `BarcodeDesignerModal` retains `.PRN` download alongside silent print.
+
+---
+
+## 18. Inter-Store Stock Transfers & Receipt Approval (`/shop/inventory/transfers`)
+1. **Navigation (`Sidebar` -> `Inventory` Dropdown)**:
+   - Store staff expand **Inventory** in the shop sidebar and select **Stock Catalog** (`/shop/inventory`) or **Stock Transfers** (`/shop/inventory/transfers`, displaying a live badge count whenever incoming transfers await approval).
+2. **Dispatching Stock to Another Branch (`New Transfer`)**:
+   - Select **To Store**, customize optional **Challan No.** (`TRF-YYYY-XXXX`), **Date**, and **Dispatch Note**, then populate items via:
+     - Inline **Column 1 Item Search** (live autocomplete across all categories with SKU, optical specs, and live stock),
+     - Top **Barcode / Tag No. Scanner** (`Enter` increments qty or adds row), or
+     - **Import from Purchase Bill** (pulling in-stock items from an inward purchase invoice).
+   - Clicking **Dispatch Stock Transfer** atomically reserves/deducts stock at the source store (`PENDING`) and makes a printable A4 **Stock Transfer Challan** available under **Sent Transfers**.
+3. **Receiving & Approving Stock (`Stock Received`)**:
+   - The destination branch sees an alert badge on the **Stock Received** button (and Sidebar) -> clicks **Stock Received** -> opens the pending challan -> inspects every optical item & specification -> clicks **Approve & Add to Inventory** to add all transferred items into the branch catalog (or **Reject & Return** with a reason to restore stock to the sender).

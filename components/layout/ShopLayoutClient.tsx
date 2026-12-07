@@ -12,9 +12,16 @@ interface ShopLayoutClientProps {
   user: any;
   shop: any;
   organizationName?: string;
+  pendingTransferCount?: number;
 }
 
-export function ShopLayoutClient({ children, user, shop, organizationName }: ShopLayoutClientProps) {
+export function ShopLayoutClient({
+  children,
+  user,
+  shop,
+  organizationName,
+  pendingTransferCount = 0,
+}: ShopLayoutClientProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const pathname = usePathname();
@@ -90,6 +97,7 @@ export function ShopLayoutClient({ children, user, shop, organizationName }: Sho
             onToggleCollapse={handleToggleCollapse}
             permissions={user?.permissions}
             role={user?.role}
+            pendingTransferCount={pendingTransferCount}
           />
         </div>
 
@@ -111,6 +119,7 @@ export function ShopLayoutClient({ children, user, shop, organizationName }: Sho
                 onClose={() => setIsSidebarOpen(false)}
                 permissions={user?.permissions}
                 role={user?.role}
+                pendingTransferCount={pendingTransferCount}
               />
             </div>
           </div>

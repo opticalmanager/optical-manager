@@ -864,7 +864,14 @@ export async function recordStockMovement(
     inventoryId: string;
     shopId: string;
     organizationId: string;
-    movementType: "STOCK_IN" | "SOLD" | "ADJUSTMENT" | "RETURN" | "INITIAL";
+    movementType:
+      | "STOCK_IN"
+      | "SOLD"
+      | "ADJUSTMENT"
+      | "RETURN"
+      | "INITIAL"
+      | "TRANSFER_OUT"
+      | "TRANSFER_IN";
     quantityChange: number;
     balanceAfter: number;
     referenceType?: string | null;

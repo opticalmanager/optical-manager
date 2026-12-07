@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/services/auth.service";
 import { getShopById } from "@/services/shop.service";
 import { getOrganizationById } from "@/services/organization.service";
+import { getPendingIncomingTransferCount } from "@/services/stock-transfer.service";
 import { ShopLayoutClient } from "@/components/layout/ShopLayoutClient";
 import { exitShopConsoleAction } from "@/actions/auth.actions";
 import { Sparkles, ArrowLeft } from "lucide-react";
@@ -73,6 +74,18 @@ export default async function ShopDashboardLayout({
   const effectiveOrganizationName =
     organization?.name || shop?.name || "OPTICAL STORE";
 
+  let pendingTransferCount = 0;
+  if (user.shopId && user.organizationId) {
+    try {
+      pendingTransferCount = await Promise.race([
+        getPendingIncomingTransferCount(user.shopId, user.organizationId),
+        new Promise<number>((resolve) => setTimeout(() => resolve(0), 1500)),
+      ]);
+    } catch {
+      pendingTransferCount = 0;
+    }
+  }
+
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-[#F6F7F9] print:h-auto print:overflow-visible print:bg-white print:block">
       {user.isImpersonating && (
@@ -99,6 +112,7 @@ export default async function ShopDashboardLayout({
         user={user}
         shop={shop}
         organizationName={effectiveOrganizationName}
+        pendingTransferCount={pendingTransferCount}
       >
         {children}
       </ShopLayoutClient>

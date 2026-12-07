@@ -435,3 +435,14 @@ Optical Manager exposes RESTful API endpoints for data exporting, inventory quic
 - **`PATCH /api/ai/scan-bill`**: Tests Gemini API key and model connectivity over REST.
 - **`PUT /api/ai/scan-bill`**: Updates active organization's `organizations.settings.ai` (`geminiApiKey`, `geminiModel`) and revalidates `/owner/settings` and `/shop/purchases/new`.
 
+---
+
+### 10. Inter-Store Stock Transfers Endpoints & Server Actions
+- **`GET /api/inventory/transfer-search?q=...`** (`app/api/inventory/transfer-search/route.ts`): RBAC & tenant-guarded (`hasModulePermission(user, "inventory")` + `resolveAuthorizedShop`) inventory autocomplete and barcode/SKU exact-match search returning enriched optical spec summaries (`specSummary`).
+- **Server Actions (`actions/stock-transfer.actions.ts`)**:
+  - `getStockTransferWorkspaceAction()`: Returns active store, active sibling branches, next sequential `TRF-YYYY-XXXX` challan number, completed purchase bills for import, incoming/outgoing transfers, and `pendingIncomingCount`.
+  - `loadPurchaseItemsForTransferAction(purchaseOrderId)`: Resolves in-stock inventory items from a source purchase bill.
+  - `createStockTransferAction(payload)`: Runs transactional `FOR UPDATE` stock lock, decrements source quantities, records `TRANSFER_OUT` movements, and dispatches a `PENDING` challan.
+  - `approveStockTransferAction(transferId)`: Transitions `PENDING -> APPROVED` atomically, clones/increments destination `inventory` + companion detail tables (`frame_details`, `sunglass_details`, `lens_details`, `contact_lens_details`, `accessory_details`), and records `TRANSFER_IN`.
+  - `rejectStockTransferAction(transferId, reason)` & `cancelStockTransferAction(transferId)`: Transitions `PENDING -> REJECTED | CANCELLED` and restores exact stock back to the source store with `RETURN` audit entries.
+
