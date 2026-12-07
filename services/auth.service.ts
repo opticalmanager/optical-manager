@@ -206,7 +206,7 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
             if (shop) {
               // Retain native role, but set active shop context ID
               shopIdOverride = shop.id;
-              if (profile.role === "SUPER_ADMIN" && !profile.organizationId) {
+              if (profile.role === "SUPER_ADMIN") {
                 profile.organizationId = shop.organizationId;
               }
               isImpersonating = true;

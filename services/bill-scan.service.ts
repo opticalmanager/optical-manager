@@ -132,8 +132,88 @@ export function normalizeCategory(rawCat?: string | null): ExtractedBillItem["ca
 }
 
 /**
+ * Recovers top-level invoice header metadata and all complete line-item objects
+ * when a large Gemini JSON response is truncated mid-array near output limits.
+ */
+function recoverTruncatedBillJson(raw: string): Record<string, any> | null {
+  const itemsMatch = raw.match(/"(?:items|lineItems|products)"\s*:\s*\[/);
+  const searchStart = itemsMatch
+    ? (itemsMatch.index ?? 0) + itemsMatch[0].length
+    : raw.trimStart().startsWith("[")
+      ? raw.indexOf("[") + 1
+      : -1;
+
+  if (searchStart <= 0) return null;
+
+  const items: any[] = [];
+  let inString = false;
+  let escapeNext = false;
+  let depth = 0;
+  let objStart = -1;
+
+  for (let i = searchStart; i < raw.length; i++) {
+    const ch = raw[i];
+
+    if (escapeNext) {
+      escapeNext = false;
+      continue;
+    }
+    if (ch === "\\" && inString) {
+      escapeNext = true;
+      continue;
+    }
+    if (ch === "\"") {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+
+    if (ch === "{") {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && objStart !== -1) {
+          const slice = raw.slice(objStart, i + 1).replace(/,\s*([}\]])/g, "$1");
+          try {
+            const parsedItem = JSON.parse(slice);
+            if (parsedItem && typeof parsedItem === "object") {
+              items.push(parsedItem);
+            }
+          } catch (_) {
+            // Skip malformed trailing object slice
+          }
+          objStart = -1;
+        }
+      }
+    } else if (ch === "]" && depth === 0) {
+      break;
+    }
+  }
+
+  if (items.length === 0) return null;
+
+  const headerSlice = itemsMatch ? raw.slice(0, itemsMatch.index) : "";
+  const extractStrField = (key: string) => {
+    const m = headerSlice.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));
+    return m ? m[1] : undefined;
+  };
+
+  return {
+    vendorName: extractStrField("vendorName"),
+    vendorGstin: extractStrField("vendorGstin"),
+    invoiceNumber: extractStrField("invoiceNumber"),
+    invoiceDate: extractStrField("invoiceDate"),
+    taxType: extractStrField("taxType"),
+    notes: extractStrField("notes"),
+    items,
+  };
+}
+
+/**
  * Robust JSON extractor from Gemini responses, handling markdown code fences,
- * preamble commentary, trailing commas, and arrays.
+ * preamble commentary, trailing commas, truncated item arrays, and root arrays.
  */
 export function extractJsonFromText(text: string): any {
   if (!text || !text.trim()) return {};
@@ -183,6 +263,12 @@ export function extractJsonFromText(text: string): any {
       return JSON.parse(noTrailingCommas.slice(fb, lb + 1));
     }
   } catch (_) {}
+
+  // 5. Salvage completed item objects when response truncates mid-items array
+  const recovered = recoverTruncatedBillJson(cleanedFences);
+  if (recovered) {
+    return recovered;
+  }
 
   return {};
 }
@@ -439,6 +525,8 @@ export async function extractBillData(params: {
       resolvedMimeType === "text/pdf"
     ) {
       resolvedMimeType = "application/pdf";
+    } else if (resolvedMimeType === "image/heif") {
+      resolvedMimeType = "image/heic";
     }
 
     // Universal Magic Byte Sniffing (ensures detection even if browser sent empty or octet-stream MIME)
@@ -454,6 +542,9 @@ export async function extractBillData(params: {
     } else if (cleanBase64.startsWith("UklGR")) {
       // WEBP RIFF magic bytes
       resolvedMimeType = "image/webp";
+    } else if (/^(?:AAA|AAAA)[A-Za-z0-9+/]+ZnR5c(?:GhlaWM|GhlaXg|G1pZjE|aGVpYw)/.test(cleanBase64.slice(0, 40))) {
+      // ISO BMFF ftyp heic/heix/mif1 header
+      resolvedMimeType = "image/heic";
     }
 
     // Fallback if still generic octet-stream or empty
@@ -472,12 +563,14 @@ export async function extractBillData(params: {
       "image/jpeg",
       "image/png",
       "image/webp",
+      "image/heic",
+      "image/heif",
       "application/pdf",
     ];
     if (!supportedMimeTypes.includes(resolvedMimeType)) {
       return {
         success: false,
-        error: `Unsupported file format: ${mimeType || "unknown"}. Please upload a JPG, PNG, WEBP image or a PDF invoice.`,
+        error: `Unsupported file format: ${mimeType || "unknown"}. Please upload a JPG, PNG, WEBP, HEIC image or a PDF invoice.`,
       };
     }
 
@@ -555,18 +648,33 @@ CRITICAL RULES:
     const candidateFallbackModels = [
       rawPrimary,
       ...stableModels,
-    ].filter(
-      (m, i, arr) =>
-        Boolean(m) && !RETIRED_MODELS.includes(m) && arr.indexOf(m) === i
-    );
+    ]
+      .filter(
+        (m, i, arr) =>
+          Boolean(m) && !RETIRED_MODELS.includes(m) && arr.indexOf(m) === i
+      )
+      .slice(0, 3);
 
     let responseText: string | null = null;
     const attemptedErrors: { model: string; error: string }[] = [];
 
-    // Allocate 60s for multi-page/dense PDF invoices and 35s for camera photos
-    const timeoutMs = resolvedMimeType === "application/pdf" ? 60000 : 35000;
+    // Guard total duration under AWS Amplify's 28-30s SSR gateway ceiling so we
+    // always return structured JSON diagnosis instead of hitting a silent 504.
+    const TOTAL_DEADLINE_MS = 26000;
+    const scanStartedAt = Date.now();
+    const perModelCapMs = resolvedMimeType === "application/pdf" ? 21000 : 17000;
+    let quotaHits = 0;
 
     for (const modelName of candidateFallbackModels) {
+      const elapsedMs = Date.now() - scanStartedAt;
+      const remainingBudgetMs = TOTAL_DEADLINE_MS - elapsedMs;
+      if (remainingBudgetMs < 3500) {
+        break;
+      }
+
+      const timeoutMs = Math.min(perModelCapMs, remainingBudgetMs);
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+
       try {
         const model = genAI.getGenerativeModel({
           model: modelName,
@@ -587,19 +695,19 @@ CRITICAL RULES:
           prompt,
         ]);
 
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(
             () =>
               reject(
                 new Error(
-                  `Timeout: Model "${modelName}" took longer than ${
+                  `Timeout: Model "${modelName}" took longer than ${Math.ceil(
                     timeoutMs / 1000
-                  }s`
+                  )}s`
                 )
               ),
             timeoutMs
-          )
-        );
+          );
+        });
 
         const result = await Promise.race([generatePromise, timeoutPromise]);
 
@@ -612,15 +720,30 @@ CRITICAL RULES:
         const errMsg = err?.message || String(err);
         attemptedErrors.push({ model: modelName, error: errMsg });
         console.warn(
-          `Gemini model "${modelName}" failed: ${errMsg}. Trying fallback if available...`
+          `Gemini model "${modelName}" failed: ${errMsg}. Trying fallback if budget allows...`
         );
 
-        // If the error is an invalid API key, no other model will work with this key
+        // Fatal key/permission/payload errors cannot succeed on fallback models
         if (
           errMsg.includes("API key not valid") ||
-          errMsg.includes("API_KEY_INVALID")
+          errMsg.includes("API_KEY_INVALID") ||
+          errMsg.includes("denied access") ||
+          errMsg.includes("PERMISSION_DENIED") ||
+          errMsg.includes("403") ||
+          errMsg.includes("Unable to process input image") ||
+          errMsg.includes("INVALID_ARGUMENT")
         ) {
           break;
+        }
+
+        // Allow at most 1 alternate model attempt on quota errors (limits can differ per model)
+        if (
+          errMsg.includes("429") ||
+          errMsg.includes("RESOURCE_EXHAUSTED") ||
+          errMsg.includes("quota")
+        ) {
+          quotaHits++;
+          if (quotaHits >= 2) break;
         }
 
         // On 503 high demand spikes, add a brief 100ms delay before advancing to the next model
@@ -630,6 +753,10 @@ CRITICAL RULES:
           errMsg.includes("Service Unavailable")
         ) {
           await new Promise((r) => setTimeout(r, 100));
+        }
+      } finally {
+        if (timeoutHandle) {
+          clearTimeout(timeoutHandle);
         }
       }
     }
@@ -964,11 +1091,23 @@ CRITICAL RULES:
 
     const resultData: ExtractedBillData = {
       vendorName: finalVendorName,
-      vendorGstin: parsed.vendorGstin?.trim(),
+      vendorGstin:
+        typeof parsed.vendorGstin === "string"
+          ? parsed.vendorGstin.trim()
+          : parsed.vendorGstin != null
+            ? String(parsed.vendorGstin).trim()
+            : undefined,
       matchedVendorId,
       isNewVendor,
-      invoiceNumber: parsed.invoiceNumber?.trim() || "",
-      invoiceDate: normalizeIndianDate(parsed.invoiceDate),
+      invoiceNumber:
+        typeof parsed.invoiceNumber === "string"
+          ? parsed.invoiceNumber.trim()
+          : parsed.invoiceNumber != null
+            ? String(parsed.invoiceNumber).trim()
+            : "",
+      invoiceDate: normalizeIndianDate(
+        parsed.invoiceDate != null ? String(parsed.invoiceDate) : undefined
+      ),
       taxType,
       taxRule: "EXCLUDE",
       items: processedItems,
@@ -976,7 +1115,12 @@ CRITICAL RULES:
       totalAmount: Number(calculatedTotalAmount.toFixed(2)),
       totalGst: Number(calculatedTotalGst.toFixed(2)),
       confidence: processedItems.length > 0 ? "high" : "low",
-      notes: parsed.notes?.trim(),
+      notes:
+        typeof parsed.notes === "string"
+          ? parsed.notes.trim()
+          : parsed.notes != null
+            ? String(parsed.notes).trim()
+            : undefined,
     };
 
     if (processedItems.length === 0) {

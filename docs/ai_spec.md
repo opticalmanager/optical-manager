@@ -58,15 +58,15 @@ As defined in `AGENTS.md`, all UI development must adhere to enterprise SaaS des
      - `gemini-3.7-flash` (Next-Gen Flash OCR)
      - `gemini-3.5-flash` (Standard flash fallback)
    - Stale/retired models (`gemini-2.5-flash`, `gemini-2.0-flash`, `gemini-1.5-flash`, `gemini-1.5-pro`, `gemini-1.0-pro`, `gemini-2.5-flash-lite`, `gemini-2.5-pro`) are sanitized and auto-migrated to `gemini-3.5-flash-lite`.
-   - **Universal Pre-Validation MIME Normalization & Magic Byte Sniffing**: Cleans base64 headers, trims whitespace/newlines, and normalizes browser MIME variants (`image/jpg`, `image/pjpeg`, `application/x-pdf`, `applications/vnd.pdf`) before validation. Employs binary magic byte sniffing (`JVBERi0` for `%PDF-`, `/9j/` for JPEG, `iVBORw0KGgo` for PNG, `UklGR` for WEBP), guaranteeing successful processing even when browsers or mobile file pickers supply missing or generic `application/octet-stream` MIME types.
+   - **Universal Pre-Validation MIME Normalization & Magic Byte Sniffing**: Cleans base64 headers, trims whitespace/newlines, and normalizes browser MIME variants (`image/jpg`, `image/pjpeg`, `image/heif`, `application/x-pdf`, `applications/vnd.pdf`) before validation. Employs binary magic byte sniffing (`JVBERi0` for `%PDF-`, `/9j/` for JPEG, `iVBORw0KGgo` for PNG, `UklGR` for WEBP, ISO BMFF `ftyp` HEIC/HEIF), guaranteeing successful processing even when browsers or mobile file pickers supply missing or generic `application/octet-stream` MIME types.
    - **Orientation-Agnostic OCR**: Automatically detects rotated, portrait, landscape, or skewed document photos without requiring manual re-orientation.
-   - **Adaptive Timeout Protection**: Employs a 60-second `Promise.race` timeout for multi-page/dense PDF invoices (preventing premature aborts on 30+ item wholesale bills) and 35 seconds for camera photos.
-   - **Output Token Ceiling**: Configures `maxOutputTokens: 16384` to prevent JSON truncation mid-response on large invoice inventories.
+   - **Shared Serverless Deadline Budget**: Enforces a 26-second total extraction deadline (`Math.min(21s/17s per model, remainingBudget)`) across at most 3 prioritized models, guaranteeing structured JSON diagnosis inside AWS Amplify's 28-30s API Gateway ceiling instead of silent HTTP 504 gateway timeouts, with immediate bailout on invalid keys (`401`/`403`) or malformed input payloads (`400 INVALID_ARGUMENT`).
+   - **Output Token Ceiling & Truncation Recovery**: Configures `maxOutputTokens: 16384` and includes a brace/escape state-machine parser (`recoverTruncatedBillJson`) inside `extractJsonFromText` to salvage header fields and all complete line items if a very large multi-page invoice truncates mid-array.
    - **Transient 503 Spike Backoff**: Applies a 100ms delay retry upon encountering Google endpoint 503 high-demand surges before cascading to the next fallback candidate.
-   - **Large Payload Ingestion**: `next.config.ts` configures `serverActions.bodySizeLimit: "15mb"`, ensuring multi-page PDFs and high-resolution camera captures bypass default 1MB limits without HTTP 413 errors.
-   - **Resilient JSON & Numerical Parser**: Extracts outermost JSON structures and scrubs currency signs, percentage characters, and commas (e.g. `₹ 1,200.50`), preventing `NaN` math corruptions.
+   - **Multipart Binary Upload & Payload Guardrails**: `BillScanDrawer.tsx` uploads binary `File` payloads via `multipart/form-data` (avoiding +33% JSON base64 overhead), enforces a 10MB raw file cap and 42s client `AbortController` timeout, and surfaces clear actionable errors on HTTP `413` / `504` / `502` responses. `next.config.ts` retains `serverActions.bodySizeLimit: "15mb"`.
+   - **Resilient JSON & Numerical Parser**: Extracts outermost JSON structures, recovers truncated multi-item arrays, safely coerces numeric invoice numbers to strings, and scrubs currency signs, percentage characters, and commas (e.g. `₹ 1,200.50`), preventing `NaN` or `.trim()` runtime crashes.
    - **Batch Rate-Limit Throttling**: Automatically introduces a 400ms pause between sequential batch uploads in `BillScanDrawer.tsx` to maintain safety margins under Google Gemini RPM quotas.
-   - Supports JPG, PNG, WEBP images and multi-page PDF supplier bills.
+   - Supports JPG, PNG, WEBP, HEIC/HEIF images and PDF supplier bills.
    - Enforces structured JSON output via `generationConfig: { responseMimeType: "application/json" }`.
 
 2. **Zero-Math Hallucination Engine & Tax-Exclusive Rate Handling**:
@@ -83,13 +83,13 @@ As defined in `AGENTS.md`, all UI development must adhere to enterprise SaaS des
      - **Clean Product Code**: Strips HSN code misidentifications and synthesizes structured codes for immediate barcode generation.
 
 4. **Client-Side Image Optimization & Dynamic Feedback**:
-   - High-resolution mobile camera captures (8–15MB) are downscaled using an off-screen HTML5 canvas to a max dimension of 1800px at 85% JPEG quality before base64 encoding, with automatic fallback to `FileReader`.
-   - Shrinks network payloads from ~10MB to <300KB, dropping network upload latency by up to 70%.
+   - High-resolution mobile camera captures are downscaled using an off-screen HTML5 canvas (`MAX_DIM = 1600px`) and `canvas.toBlob("image/jpeg", 0.84)` (dropping to `0.70` if >1.2MB) before `multipart/form-data` binary upload, with automatic raw file fallback for formats like HEIC.
    - Live multi-stage progress messages keep the user informed during OCR processing.
 
-5. **Per-Account Credentials Isolation & Pure Utility Architecture**:
+5. **Per-Account Credentials Isolation & REST-First Transport**:
    - Each tenant organization stores its private `geminiApiKey` and `geminiModel` in `organizations.settings.ai`.
-   - Keys are managed and tested via `actions/ai-settings.actions.ts`.
+   - `BillScanDrawer.tsx` communicates exclusively via REST `/api/ai/scan-bill` (`GET` status, `POST` scan, `PATCH` connection test, `PUT` save credentials), completely avoiding Next.js Server Action hash mismatch failures across SSR deployments; `actions/ai-settings.actions.ts` remains active for `/owner/settings`.
+   - `getCurrentUser()` in `services/auth.service.ts` ensures `SUPER_ADMIN` shop impersonation always resolves the impersonated shop's `organizationId` so tenant AI keys load cleanly.
    - Fallback to `process.env.GEMINI_API_KEY` for development and platform testing.
    - Synchronous string sanitization (`sanitizeGeminiApiKey`) and model resolution (`resolveGeminiModel`) are isolated in `utils/ai.utils.ts` without `"use server"` directives, ensuring zero Turbopack Server Action Ecmascript compilation errors across server boundaries.
 

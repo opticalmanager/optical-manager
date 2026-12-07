@@ -427,3 +427,11 @@ Optical Manager exposes RESTful API endpoints for data exporting, inventory quic
   - `checkDesktopAssistantStatusAction(shopId)`: Returns heartbeat readiness alongside configured `printerReady`, `defaultPrinterName`, and `printerEngineMode` metadata.
   - **Local Desktop Loopback API (`http://127.0.0.1:47821`)**: Exposes `GET /health`, `GET /printers`, `POST /print`, and `POST /test-print` directly from `optical-manager-desktop-wa` with CORS and `Access-Control-Allow-Private-Network: true` support.
 
+---
+
+### 9. AI Bill OCR & Settings REST Endpoints (`app/api/ai/scan-bill/route.ts`)
+- **`GET /api/ai/scan-bill`**: Returns `{ success, isConfigured, model, maskedKey }` for the active organization over REST without Server Action hash sensitivity.
+- **`POST /api/ai/scan-bill`**: Accepts `multipart/form-data` (`file`, `mimeType`) or JSON `base64Data` (max 10MB raw / 14MB base64), validates MIME/magic bytes (`JPG`, `PNG`, `WEBP`, `HEIC`/`HEIF`, `PDF`), runs `extractBillData` under a 26s shared serverless deadline across up to 3 prioritized Gemini models, recovers truncated multi-item JSON arrays if needed, and returns structured vendor/invoice/item extraction (`401`, `400`, `413`, `415`, `429`, `503`, `504` status mapping).
+- **`PATCH /api/ai/scan-bill`**: Tests Gemini API key and model connectivity over REST.
+- **`PUT /api/ai/scan-bill`**: Updates active organization's `organizations.settings.ai` (`geminiApiKey`, `geminiModel`) and revalidates `/owner/settings` and `/shop/purchases/new`.
+

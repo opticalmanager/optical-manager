@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useTransition } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   X,
   Sparkles,
@@ -22,14 +22,20 @@ import {
   FileUp,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  getOrganizationAiStatusAction,
-  updateOrganizationAiSettingsAction,
-  testGeminiApiKeyAction,
-} from "@/actions/ai-settings.actions";
 import type { ExtractedBillData, ExtractedBillItem } from "@/types/bill-scan";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+function inferBillMimeType(file: File): string {
+  if (file.type) return file.type;
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".heic")) return "image/heic";
+  if (lower.endsWith(".heif")) return "image/heif";
+  return "image/jpeg";
+}
 
 export interface QueuedBillFile {
   id: string;
@@ -155,32 +161,65 @@ export function BillScanDrawer({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const addMoreInputRef = useRef<HTMLInputElement>(null);
-  const [isPending, startTransition] = useTransition();
+  const queuedFilesRef = useRef<QueuedBillFile[]>([]);
+
+  useEffect(() => {
+    queuedFilesRef.current = queuedFiles;
+  }, [queuedFiles]);
 
   // Reset or initialize when drawer opens/closes
   useEffect(() => {
+    let active = true;
+
     if (isOpen) {
-      getOrganizationAiStatusAction().then((status) => {
-        setConfiguredAiStatus(status);
-        if (!status.isConfigured) {
-          setStep("setup_key");
-        } else {
-          if (step === "setup_key") setStep("upload");
+      (async () => {
+        try {
+          const response = await fetch("/api/ai/scan-bill", {
+            method: "GET",
+            cache: "no-store",
+          });
+          const status = await response.json();
+          if (!active) return;
+
+          if (response.ok && typeof status?.isConfigured === "boolean") {
+            setConfiguredAiStatus({
+              isConfigured: status.isConfigured,
+              model: status.model || "gemini-3.5-flash-lite",
+              maskedKey: status.maskedKey,
+            });
+            if (!status.isConfigured) {
+              setStep("setup_key");
+            } else {
+              setStep((prev) => (prev === "setup_key" ? "upload" : prev));
+            }
+            if (status.model) {
+              const validModels = [
+                "gemini-3.5-flash-lite",
+                "gemini-3.8-flash",
+                "gemini-3.6-flash",
+                "gemini-3.7-flash",
+                "gemini-3.5-flash",
+              ];
+              setModelInput(
+                validModels.includes(status.model)
+                  ? status.model
+                  : "gemini-3.5-flash-lite"
+              );
+            }
+          } else if (status?.error) {
+            setErrorMessage(status.error);
+          }
+        } catch (err: any) {
+          if (!active) return;
+          console.error("Failed to fetch AI configuration status:", err);
+          setErrorMessage(
+            "Unable to verify AI configuration status. Please refresh or check your connection."
+          );
         }
-        if (status.model) {
-          const validModels = [
-            "gemini-3.5-flash-lite",
-            "gemini-3.8-flash",
-            "gemini-3.6-flash",
-            "gemini-3.7-flash",
-            "gemini-3.5-flash",
-          ];
-          setModelInput(validModels.includes(status.model) ? status.model : "gemini-3.5-flash-lite");
-        }
-      });
+      })();
     } else {
       // Clean up object URLs when closing
-      queuedFiles.forEach((qf) => {
+      queuedFilesRef.current.forEach((qf) => {
         if (qf.previewUrl?.startsWith("blob:")) {
           URL.revokeObjectURL(qf.previewUrl);
         }
@@ -192,6 +231,10 @@ export function BillScanDrawer({
       setActiveScanIndex(-1);
       setKeyTestStatus(null);
     }
+
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   // Dynamic status progression during scanning for reassuring feedback
@@ -217,30 +260,33 @@ export function BillScanDrawer({
     return () => clearInterval(timer);
   }, [step]);
 
-  // Downsample large images client-side to minimize upload latency (<300KB)
-  async function downscaleImageFile(sourceFile: File): Promise<string> {
+  // Prepare file for multipart/form-data upload; compress raster images to stay lightweight
+  async function prepareBillUpload(
+    sourceFile: File
+  ): Promise<{ uploadFile: File; mimeType: string }> {
     const isPdf =
       sourceFile.type === "application/pdf" ||
       sourceFile.type.includes("pdf") ||
       sourceFile.name.toLowerCase().endsWith(".pdf");
 
     if (isPdf) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(sourceFile);
-      });
+      return { uploadFile: sourceFile, mimeType: "application/pdf" };
     }
 
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
+      const fallback = () =>
+        resolve({
+          uploadFile: sourceFile,
+          mimeType: inferBillMimeType(sourceFile),
+        });
+
       const img = new Image();
       const objectUrl = URL.createObjectURL(sourceFile);
       img.src = objectUrl;
 
-      img.onload = () => {
+      img.onload = async () => {
         URL.revokeObjectURL(objectUrl);
-        const MAX_DIM = 1800; // Optimal for OCR while small in payload
+        const MAX_DIM = 1600;
         let { width, height } = img;
 
         if (width > MAX_DIM || height > MAX_DIM) {
@@ -258,32 +304,41 @@ export function BillScanDrawer({
         canvas.height = height;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.onerror = reject;
-          reader.readAsDataURL(sourceFile);
+          fallback();
           return;
         }
 
         try {
           ctx.drawImage(img, 0, 0, width, height);
-          // 85% JPEG provides crisp text with minimal payload
-          const base64DataUrl = canvas.toDataURL("image/jpeg", 0.85);
-          resolve(base64DataUrl);
+          const toJpegBlob = (quality: number) =>
+            new Promise<Blob | null>((res) =>
+              canvas.toBlob((blob) => res(blob), "image/jpeg", quality)
+            );
+
+          let blob = await toJpegBlob(0.84);
+          if (blob && blob.size > 1.2 * 1024 * 1024) {
+            const smaller = await toJpegBlob(0.7);
+            if (smaller) blob = smaller;
+          }
+
+          if (!blob) {
+            fallback();
+            return;
+          }
+
+          const baseName = sourceFile.name.replace(/\.[^.]+$/, "") || "bill";
+          const compressedFile = new File([blob], `${baseName}.jpg`, {
+            type: "image/jpeg",
+          });
+          resolve({ uploadFile: compressedFile, mimeType: "image/jpeg" });
         } catch (_) {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.onerror = reject;
-          reader.readAsDataURL(sourceFile);
+          fallback();
         }
       };
 
       img.onerror = () => {
         URL.revokeObjectURL(objectUrl);
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => reject(new Error("Failed to read image file."));
-        reader.readAsDataURL(sourceFile);
+        fallback();
       };
     });
   }
@@ -300,14 +355,14 @@ export function BillScanDrawer({
         f.name.toLowerCase().endsWith(".pdf");
       const isImage =
         f.type.startsWith("image/") ||
-        /\.(jpe?g|png|webp)$/i.test(f.name);
+        /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name);
 
       if (!isPdf && !isImage) {
         rejectedNames.push(`${f.name} (unsupported format)`);
         return;
       }
-      if (f.size > 15 * 1024 * 1024) {
-        rejectedNames.push(`${f.name} (> 15MB)`);
+      if (f.size > 10 * 1024 * 1024) {
+        rejectedNames.push(`${f.name} (> 10MB limit)`);
         return;
       }
 
@@ -422,34 +477,40 @@ export function BillScanDrawer({
       setQueuedFiles([...currentQueue]);
 
       try {
-        // 1. Client-side downscale/compression for fast upload
-        const base64DataUrl = await downscaleImageFile(item.file);
-        const isPdf =
-          item.file.type === "application/pdf" ||
-          item.file.type.includes("pdf") ||
-          item.file.name.toLowerCase().endsWith(".pdf");
-        // Canvas compression converts images to image/jpeg; PDFs remain application/pdf
-        const mimeType = isPdf ? "application/pdf" : "image/jpeg";
+        // 1. Compress raster images client-side & upload binary via multipart/form-data (avoids +33% base64 JSON bloat)
+        const { uploadFile, mimeType } = await prepareBillUpload(item.file);
+        const formData = new FormData();
+        formData.append("file", uploadFile, uploadFile.name);
+        formData.append("mimeType", mimeType);
 
-        // 2. Call dedicated REST API route (isolated from Server Action bundling)
-        const response = await fetch("/api/ai/scan-bill", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            base64Data: base64DataUrl,
-            mimeType,
-          }),
-        });
+        // 2. Call dedicated REST API route with client-side abort timeout
+        const controller = new AbortController();
+        const requestTimer = setTimeout(() => controller.abort(), 42000);
+        let response: Response;
+        try {
+          response = await fetch("/api/ai/scan-bill", {
+            method: "POST",
+            body: formData,
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(requestTimer);
+        }
 
         let result: any = null;
         try {
           result = await response.json();
         } catch {
+          const sizeMb = (uploadFile.size / (1024 * 1024)).toFixed(1);
+          const friendlyStatusError =
+            response.status === 413
+              ? `File "${item.file.name}" (${sizeMb} MB) exceeds the cloud upload limit (~4.5 MB). Please split pages or scan photos instead.`
+              : response.status === 502 || response.status === 504
+                ? `Server timed out while reading "${item.file.name}". Please upload individual page photos or a smaller single-page PDF.`
+                : `Server responded with HTTP ${response.status} (${response.statusText || "Error"}).`;
           result = {
             success: false,
-            error: `Server responded with HTTP ${response.status} (${response.statusText || "Error"}).`,
+            error: friendlyStatusError,
           };
         }
 
@@ -493,12 +554,17 @@ export function BillScanDrawer({
         successfulResults.push({ file: item.file, data: billData });
       } catch (fileErr: any) {
         console.error(`Error processing file ${item.file.name}:`, fileErr);
+        const isAbort =
+          fileErr?.name === "AbortError" ||
+          String(fileErr?.message || "").toLowerCase().includes("aborted");
         currentQueue = currentQueue.map((f) =>
           f.id === item.id
             ? {
                 ...f,
                 status: "error",
-                error: fileErr?.message || "Connection error. Please try again.",
+                error: isAbort
+                  ? `Request timed out while scanning "${item.file.name}". Please retry or split multi-page PDFs.`
+                  : fileErr?.message || "Connection error. Please try again.",
               }
             : f
         );
@@ -543,17 +609,27 @@ export function BillScanDrawer({
     setIsTestingKey(true);
     setKeyTestStatus(null);
     try {
-      // If apiKeyInput is empty, testGeminiApiKeyAction will test the organization's saved key
-      const res = await testGeminiApiKeyAction(apiKeyInput, modelInput);
+      const response = await fetch("/api/ai/scan-bill", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          apiKey: apiKeyInput,
+          model: modelInput,
+        }),
+      });
+      const res = await response.json().catch(() => ({
+        success: false,
+        message: `HTTP ${response.status} error during connection test.`,
+      }));
       setKeyTestStatus({
         tested: true,
-        success: res.success,
-        message: res.message,
+        success: Boolean(res.success),
+        message: res.message || "Connection test completed.",
       });
       if (res.success) {
         toast.success(res.message);
       } else {
-        toast.error(res.message);
+        toast.error(res.message || "Connection test failed.");
       }
     } catch (e: any) {
       setKeyTestStatus({
@@ -572,15 +648,21 @@ export function BillScanDrawer({
       if (configuredAiStatus?.isConfigured) {
         setIsSavingKey(true);
         try {
-          const res = await updateOrganizationAiSettingsAction({
-            geminiModel: modelInput,
+          const response = await fetch("/api/ai/scan-bill", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ geminiModel: modelInput }),
           });
-          if (res.success) {
+          const res = await response.json().catch(() => ({
+            success: false,
+            message: "Failed to update AI configuration.",
+          }));
+          if (response.ok && res.success) {
             toast.success("AI model updated successfully!");
             setConfiguredAiStatus((prev) => prev ? { ...prev, model: modelInput } : prev);
             setStep("upload");
           } else {
-            toast.error(res.message);
+            toast.error(res.message || "Failed to update AI configuration.");
           }
         } catch {
           toast.error("Failed to update AI configuration.");
@@ -594,11 +676,19 @@ export function BillScanDrawer({
     }
     setIsSavingKey(true);
     try {
-      const res = await updateOrganizationAiSettingsAction({
-        geminiApiKey: apiKeyInput.trim(),
-        geminiModel: modelInput,
+      const response = await fetch("/api/ai/scan-bill", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          geminiApiKey: apiKeyInput.trim(),
+          geminiModel: modelInput,
+        }),
       });
-      if (res.success) {
+      const res = await response.json().catch(() => ({
+        success: false,
+        message: "Failed to save AI configuration.",
+      }));
+      if (response.ok && res.success) {
         toast.success("AI configured successfully! You can now scan bills.");
         setConfiguredAiStatus({
           isConfigured: true,
@@ -607,7 +697,7 @@ export function BillScanDrawer({
         });
         setStep("upload");
       } else {
-        toast.error(res.message);
+        toast.error(res.message || "Failed to save AI configuration.");
       }
     } catch (e: any) {
       toast.error("Failed to save AI configuration.");
@@ -669,7 +759,7 @@ export function BillScanDrawer({
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"
+          accept="image/*,application/pdf,image/heic,image/heif,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif"
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {
               addFilesToQueue(e.target.files);
@@ -682,7 +772,7 @@ export function BillScanDrawer({
           ref={addMoreInputRef}
           type="file"
           multiple
-          accept="image/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"
+          accept="image/*,application/pdf,image/heic,image/heif,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif"
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {
               addFilesToQueue(e.target.files);
@@ -931,7 +1021,7 @@ export function BillScanDrawer({
                         Upload or drag &amp; drop vendor invoices
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Select one or more photos (JPG, PNG, WEBP) or PDF bills up to 15MB each
+                        Select one or more photos (JPG, PNG, WEBP, HEIC) or PDF bills up to 10MB each
                       </p>
                     </div>
                     <div className="flex items-center gap-2 pt-1">
