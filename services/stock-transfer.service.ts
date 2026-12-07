@@ -692,21 +692,24 @@ export async function createStockTransfer(input: {
     transferNo = await getNextTransferChallanNumber(input.organizationId);
   }
 
-  return db.transaction(async (tx) => {
-    const sourceIds = consolidated.map((c) => c.sourceInventoryId);
+  try {
+    return await db.transaction(async (tx) => {
+      const sourceIds = consolidated.map((c) => c.sourceInventoryId);
 
-    // Row-level lock preventing concurrent over-transfer or double-sell races
-    const lockedRows = await tx
-      .select()
-      .from(inventory)
-      .where(
-        and(
-          eq(inventory.shopId, input.fromShopId),
-          eq(inventory.organizationId, input.organizationId),
-          inArray(inventory.id, sourceIds)
+      // Deterministic lock ordering prevents deadlocks under concurrent multi-branch dispatches
+      const lockedRows = await tx
+        .select()
+        .from(inventory)
+        .where(
+          and(
+            eq(inventory.shopId, input.fromShopId),
+            eq(inventory.organizationId, input.organizationId),
+            eq(inventory.isActive, true),
+            inArray(inventory.id, sourceIds)
+          )
         )
-      )
-      .for("update");
+        .orderBy(asc(inventory.id))
+        .for("update");
 
     const availableMap = new Map(
       lockedRows.map((r) => [r.id, { name: r.name, quantity: r.quantity }])
@@ -848,6 +851,17 @@ export async function createStockTransfer(input: {
       totalQuantity,
     };
   });
+  } catch (err: any) {
+    if (
+      err?.code === "23505" ||
+      String(err?.message || "").includes("stock_transfers_org_number_idx")
+    ) {
+      throw new Error(
+        `Transfer Challan "${transferNo}" already exists in your organization. Please use a unique Challan No.`
+      );
+    }
+    throw err;
+  }
 }
 
 async function resolveUniqueDestinationProductCode(
@@ -983,6 +997,32 @@ export async function approveStockTransfer(input: {
       .from(stockTransferItems)
       .where(eq(stockTransferItems.transferId, locked.id));
 
+    const srcInvIds = items
+      .map((it) => it.sourceInventoryId)
+      .filter((id): id is string => Boolean(id));
+    const srcMetaMap = new Map<
+      string,
+      { vendorId: string | null; vendorName: string | null; imageUrl: string | null }
+    >();
+    if (srcInvIds.length > 0) {
+      const srcRows = await tx
+        .select({
+          id: inventory.id,
+          vendorId: inventory.vendorId,
+          vendorName: inventory.vendorName,
+          imageUrl: inventory.imageUrl,
+        })
+        .from(inventory)
+        .where(inArray(inventory.id, srcInvIds));
+      for (const r of srcRows) {
+        srcMetaMap.set(r.id, {
+          vendorId: r.vendorId,
+          vendorName: r.vendorName,
+          imageUrl: r.imageUrl,
+        });
+      }
+    }
+
     for (const item of items) {
       let existingDest: typeof inventory.$inferSelect | undefined;
       let resolvedProductCode = item.productCode;
@@ -1058,6 +1098,14 @@ export async function approveStockTransfer(input: {
         destInventoryId = updatedDest.id;
         balanceAfter = updatedDest.quantity;
       } else {
+        const srcMeta = item.sourceInventoryId
+          ? srcMetaMap.get(item.sourceInventoryId)
+          : undefined;
+        const resolvedSku =
+          resolvedProductCode && resolvedProductCode !== item.productCode
+            ? resolvedProductCode
+            : item.sku || resolvedProductCode;
+
         const [createdDest] = await tx
           .insert(inventory)
           .values({
@@ -1069,7 +1117,7 @@ export async function approveStockTransfer(input: {
             category: item.category,
             brand: item.brand,
             model: item.model,
-            sku: item.sku || resolvedProductCode,
+            sku: resolvedSku,
             costPrice: item.costPrice,
             price: item.sellingPrice,
             quantity: item.quantity,
@@ -1079,6 +1127,9 @@ export async function approveStockTransfer(input: {
             cgstPercent: item.cgstPercent,
             sgstPercent: item.sgstPercent,
             igstPercent: item.igstPercent,
+            vendorId: srcMeta?.vendorId ?? null,
+            vendorName: srcMeta?.vendorName ?? null,
+            imageUrl: srcMeta?.imageUrl ?? null,
             batchNumber: item.batchNumber,
             expiryDate: item.expiryDate,
             requiresExpiryTracking: item.requiresExpiryTracking,
@@ -1174,6 +1225,32 @@ export async function rejectOrCancelStockTransfer(input: {
       .select()
       .from(stockTransferItems)
       .where(eq(stockTransferItems.transferId, locked.id));
+
+    const srcInvIds = items
+      .map((it) => it.sourceInventoryId)
+      .filter((id): id is string => Boolean(id));
+    const srcMetaMap = new Map<
+      string,
+      { vendorId: string | null; vendorName: string | null; imageUrl: string | null }
+    >();
+    if (srcInvIds.length > 0) {
+      const srcRows = await tx
+        .select({
+          id: inventory.id,
+          vendorId: inventory.vendorId,
+          vendorName: inventory.vendorName,
+          imageUrl: inventory.imageUrl,
+        })
+        .from(inventory)
+        .where(inArray(inventory.id, srcInvIds));
+      for (const r of srcRows) {
+        srcMetaMap.set(r.id, {
+          vendorId: r.vendorId,
+          vendorName: r.vendorName,
+          imageUrl: r.imageUrl,
+        });
+      }
+    }
 
     for (const item of items) {
       if (!item.sourceInventoryId) continue;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   X,
   CheckCircle2,
@@ -56,6 +56,22 @@ export function TransferChallanModal({
 }: TransferChallanModalProps) {
   const [showRejectBox, setShowRejectBox] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+
+  useEffect(() => {
+    setShowRejectBox(false);
+    setRejectReason("");
+  }, [transfer?.id]);
+
+  useEffect(() => {
+    if (!transfer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isProcessing) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [transfer, isProcessing, onClose]);
 
   if (!transfer) return null;
 

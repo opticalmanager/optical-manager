@@ -213,6 +213,20 @@ describe("Inter-Store Stock Transfer Database Transactions", () => {
     const pendingCount = await getPendingIncomingTransferCount(shopB.id, org.id);
     assert.equal(pendingCount, 1);
 
+    // Duplicate Challan No. in same org must return friendly validation error
+    await assert.rejects(
+      () =>
+        createStockTransfer({
+          organizationId: org.id,
+          fromShopId: shopA.id,
+          toShopId: shopB.id,
+          transferDate: "2026-12-07",
+          transferNumber: `TRF-T-${suffix}-1`,
+          items: [{ sourceInventoryId: srcInv.id, quantity: 1 }],
+        }),
+      /already exists/i
+    );
+
     // 4. Approve at Shop B -> creates inventory + copies frameDetails
     const approved = await approveStockTransfer({
       transferId: t1.id,

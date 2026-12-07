@@ -200,9 +200,31 @@ export function StockTransferClient({
   const [isLoadingDetailId, setIsLoadingDetailId] = useState<string | null>(null);
   const [isModalProcessing, setIsModalProcessing] = useState(false);
 
+  const prevShopIdRef = useRef<string | null>(initialData.activeShop?.id || null);
+
   useEffect(() => {
     setIsMounted(true);
   }, []);
+
+  // Keep workspace synced after router.refresh() or Owner active branch switches
+  useEffect(() => {
+    setWorkspace(initialData);
+    setTransferNumber(initialData.nextChallanNumber);
+    const nextShopId = initialData.activeShop?.id || null;
+    if (prevShopIdRef.current !== nextShopId) {
+      prevShopIdRef.current = nextShopId;
+      setRows([createBlankTransferRow()]);
+      setSourcePurchaseOrderId("");
+      setDispatchNotes("");
+      setSelectedDetail(null);
+    }
+    if (
+      initialData.destinationShops.length > 0 &&
+      !initialData.destinationShops.some((s) => s.id === toShopId)
+    ) {
+      setToShopId(initialData.destinationShops[0].id);
+    }
+  }, [initialData, toShopId]);
 
   // Refresh workspace cleanly after mutations so counts, challan numbers, and sidebar badges stay synced
   const refreshWorkspace = async () => {
@@ -274,6 +296,20 @@ export function StockTransferClient({
     });
   };
 
+  const focusRowSearchInput = (targetIndex: number) => {
+    if (typeof window === "undefined") return;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const el = document.querySelector(
+          `input[data-transfer-search-index="${targetIndex}"]`
+        ) as HTMLInputElement | null;
+        if (el) {
+          el.focus();
+        }
+      });
+    });
+  };
+
   const addOrIncrementInventoryItem = (
     product: TransferableInventoryItem,
     qtyToAdd = 1,
@@ -294,15 +330,18 @@ export function StockTransferClient({
             `Max available stock for "${product.name}" is ${product.quantity} units.`
           );
         }
-        const updated = prev.map((r, i) =>
-          i === existingIdx
-            ? {
-                ...r,
-                availableQty: product.quantity,
-                quantity: Math.min(product.quantity, nextQty),
-              }
-            : r
-        );
+        const updated = prev
+          .map((r, i) =>
+            i === existingIdx
+              ? {
+                  ...r,
+                  availableQty: product.quantity,
+                  quantity: Math.min(product.quantity, nextQty),
+                }
+              : r
+          )
+          // Remove redundant draft text from the row where the duplicate scan/search occurred
+          .filter((_, i) => targetRowIndex === undefined || i !== targetRowIndex);
         return ensureTrailingBlank(updated);
       }
 
@@ -392,7 +431,15 @@ export function StockTransferClient({
     setDropdownTarget(null);
     setHighlightedIdx(0);
 
+    const isMergingDuplicate = rows.some(
+      (r, idx) => r.inventoryId === product.id && idx !== index
+    );
     addOrIncrementInventoryItem(product, 1, index);
+    if (isMergingDuplicate) {
+      focusRowSearchInput(index);
+    } else if (index === rows.length - 1) {
+      focusRowSearchInput(index + 1);
+    }
   };
 
   const handleRowKeyDown = async (
@@ -537,10 +584,13 @@ export function StockTransferClient({
     }
   };
 
-  const handleUpdateQty = (index: number, nextRaw: number) => {
+  const handleUpdateQty = (index: number, nextRaw: number, allowTemporaryEmpty = false) => {
     setRows((prev) =>
       prev.map((r, i) => {
         if (i !== index) return r;
+        if (allowTemporaryEmpty && nextRaw === 0) {
+          return { ...r, quantity: 0 };
+        }
         const clamped = Math.max(1, Math.min(r.availableQty || 1, Math.floor(nextRaw || 1)));
         if (nextRaw > r.availableQty && r.availableQty > 0) {
           toast.warning(`Max available stock is ${r.availableQty} units.`);
@@ -1151,7 +1201,7 @@ export function StockTransferClient({
                                 <input
                                   type="text"
                                   inputMode="numeric"
-                                  value={row.quantity}
+                                  value={row.quantity === 0 ? "" : row.quantity}
                                   onKeyDown={(e) => {
                                     if (
                                       !/[0-9]|Backspace|Delete|ArrowLeft|ArrowRight|Tab/.test(
@@ -1162,11 +1212,18 @@ export function StockTransferClient({
                                     }
                                   }}
                                   onChange={(e) => {
-                                    const num = parseInt(
-                                      e.target.value.replace(/\D/g, ""),
-                                      10
-                                    );
+                                    const clean = e.target.value.replace(/\D/g, "");
+                                    if (clean === "") {
+                                      handleUpdateQty(index, 0, true);
+                                      return;
+                                    }
+                                    const num = parseInt(clean, 10);
                                     handleUpdateQty(index, isNaN(num) ? 1 : num);
+                                  }}
+                                  onBlur={() => {
+                                    if (row.quantity <= 0) {
+                                      handleUpdateQty(index, 1);
+                                    }
                                   }}
                                   className="w-10 h-7 text-center text-xs font-extrabold text-slate-900 bg-white border-x border-slate-200 focus:outline-none"
                                 />
