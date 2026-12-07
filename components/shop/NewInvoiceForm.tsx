@@ -365,7 +365,7 @@ function recalculateInvoiceLineItem(
   fields: Partial<LineItem>,
   taxRule: "EXCLUDE" | "INCLUDE",
   isInterState: boolean,
-  categoriesList: any[]
+  categoriesList: { name: string; code?: string | null; cgstPercent?: string | number | null; sgstPercent?: string | number | null; igstPercent?: string | number | null }[]
 ): LineItem {
   const merged: LineItem = { ...item, ...fields };
 
