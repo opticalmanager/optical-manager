@@ -40,11 +40,10 @@ import {
   DEFAULT_PAPER_SIZE,
   getDefaultStoreHeader,
   formatStoreHeaderForLabel,
-  generateBulkOpticalTagsTSPL,
-  downloadTSPLPrnFile,
   resolvePrintPageDimensionsMm,
 } from "@/utils/barcode.utils";
 import { dispatchBarcodePrintJob } from "@/lib/desktop-print";
+import { downloadBulkBarcodesPdf } from "@/lib/barcode-pdf";
 import { DesktopPrinterBar, type DesktopPrinterSelection } from "@/components/shop/DesktopPrinterBar";
 import { getActiveOrganizationNameAction } from "@/actions/organization.actions";
 
@@ -84,6 +83,7 @@ export function PurchaseBulkBarcodeModal({
     dpi: 203,
   });
   const [isPrinting, setIsPrinting] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   // Hydrate preferences automatically from localStorage on client mount
   useEffect(() => {
@@ -281,11 +281,8 @@ export function PurchaseBulkBarcodeModal({
     });
   };
 
-  // Dispatch batch print via Desktop Print Bridge (fallback to browser print)
-  const handleExecutePrint = async () => {
-    if (isPrinting) return;
+  const buildQueuedBarcodeItems = (): Array<{ item: BarcodeItem; quantity: number }> => {
     const itemsToPrint: Array<{ item: BarcodeItem; quantity: number }> = [];
-
     initialProducts.forEach((p, idx) => {
       const key = getProductKey(p, idx);
       const q = productQuantities[key] || 0;
@@ -308,6 +305,13 @@ export function PurchaseBulkBarcodeModal({
         });
       }
     });
+    return itemsToPrint;
+  };
+
+  // Dispatch batch print via Desktop Print Bridge (fallback to browser print)
+  const handleExecutePrint = async () => {
+    if (isPrinting) return;
+    const itemsToPrint = buildQueuedBarcodeItems();
 
     if (itemsToPrint.length === 0 || totalLabels === 0) {
       toast.error("Please set at least 1 label quantity to print.");
@@ -356,51 +360,44 @@ export function PurchaseBulkBarcodeModal({
     }
   };
 
-  const handleDownloadBulkTSPL = () => {
-    const itemsToPrint: Array<{ item: BarcodeItem; quantity: number }> = [];
-
-    initialProducts.forEach((p, idx) => {
-      const key = getProductKey(p, idx);
-      const q = productQuantities[key] || 0;
-      if (q > 0) {
-        const fallbackSku = p.category
-          ? `${p.category.slice(0, 3).toUpperCase()}-GEN-00001`
-          : "FRM-GEN-00001";
-        itemsToPrint.push({
-          item: {
-            id: p.id || key,
-            name: p.name,
-            category: p.category || "FRAME",
-            brand: null,
-            model: null,
-            sku: p.sku || fallbackSku,
-            productCode: p.productCode || p.sku || null,
-            price: p.price,
-          },
-          quantity: q,
-        });
-      }
-    });
+  const handleDownloadPdf = async () => {
+    if (isDownloadingPdf) return;
+    const itemsToPrint = buildQueuedBarcodeItems();
 
     if (itemsToPrint.length === 0 || totalLabels === 0) {
-      toast.error("Please set at least 1 label quantity to print.");
+      toast.error("Please set at least 1 label quantity to export PDF.");
       return;
     }
 
-    const tspl = generateBulkOpticalTagsTSPL(itemsToPrint, {
-      spec: currentSpec,
-      dGumConfig: currentSpec.dGumConfig,
-      dpi: desktopPrinter.dpi,
-      rotation,
-      shopName: formatStoreHeaderForLabel(customHeader, 15),
-      customHeader: formatStoreHeaderForLabel(customHeader, 15),
-      currencySymbol: "Rs. ",
-    });
+    setIsDownloadingPdf(true);
+    try {
+      const dims = resolvePrintPageDimensionsMm(currentSpec, paperSize, currentSpec.dGumConfig);
+      const safeInv = (invoiceNumber || "batch").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const fileName =
+        paperSize === "continuous"
+          ? `Barcodes_${safeInv}_${dims.width}x${dims.height}mm.pdf`
+          : `Barcodes_${safeInv}_${paperSize.toUpperCase()}.pdf`;
 
-    const dims = resolvePrintPageDimensionsMm(currentSpec, "continuous", currentSpec.dGumConfig);
-    const safeInv = (invoiceNumber || "batch").replace(/[^a-zA-Z0-9_-]/g, "_");
-    downloadTSPLPrnFile(tspl, `tsc_bulk_${safeInv}_${dims.width}x${dims.height}mm.prn`);
-    toast.success(`Downloaded native TSPL .PRN (${dims.width}×${dims.height} mm) for ${totalLabels} labels!`);
+      const { pageCount, labelCount } = await downloadBulkBarcodesPdf(itemsToPrint, currentSpec, {
+        paperSize,
+        dGumConfig: currentSpec.dGumConfig,
+        rotation,
+        customHeader: formatStoreHeaderForLabel(customHeader, 22),
+        currencySymbol: "Rs. ",
+        fileName,
+      });
+
+      toast.success(
+        `Downloaded printable PDF (${labelCount} labels across ${pageCount} ${
+          paperSize === "continuous" ? `${dims.width}×${dims.height} mm` : paperSize.toUpperCase()
+        } page${pageCount === 1 ? "" : "s"}).`
+      );
+    } catch (err: any) {
+      console.error("Failed to generate barcode PDF:", err);
+      toast.error(err?.message || "Failed to generate printable barcode PDF.");
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   // Format currency
@@ -1670,13 +1667,13 @@ export function PurchaseBulkBarcodeModal({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={totalLabels === 0}
-              onClick={handleDownloadBulkTSPL}
+              disabled={totalLabels === 0 || isDownloadingPdf}
+              onClick={handleDownloadPdf}
               className="h-8.5 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title="Download direct TSPL .PRN file for thermal label printers"
+              title="Download print-ready vector PDF calibrated to the selected label layout and paper format"
             >
-              <Download className="h-3.5 w-3.5 text-emerald-600" />
-              <span>Direct Thermal (.PRN)</span>
+              <Download className="h-3.5 w-3.5 text-blue-600" />
+              <span>{isDownloadingPdf ? "Generating PDF..." : "Download PDF"}</span>
             </button>
 
             <button

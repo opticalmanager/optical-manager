@@ -9,6 +9,10 @@ import {
   resolvePrintPageDimensionsMm,
   buildBulkLabelsHtml,
 } from "../utils/barcode.utils";
+import {
+  generateBulkBarcodesPdfBytes,
+  computePdfSheetGridLayout,
+} from "../lib/barcode-pdf";
 
 const sampleItem = {
   id: "item-1",
@@ -144,4 +148,59 @@ test("Existing HTML label format remains intact for 81x12 D-Gum & 50x25 box labe
   );
   assert.ok(htmlBox.includes("size: 50mm 25mm;"));
   assert.ok(htmlBox.includes(sampleItem.sku));
+});
+
+test("computePdfSheetGridLayout guarantees fit without vertical overflow on A4 and A5", () => {
+  for (const preset of Object.keys(LABEL_SPECS) as Array<keyof typeof LABEL_SPECS>) {
+    const spec = LABEL_SPECS[preset];
+    for (const paper of ["a4", "a5"] as const) {
+      const grid = computePdfSheetGridLayout(spec, paper);
+      assert.ok(grid.cols >= 1 && grid.rows >= 1);
+      assert.equal(grid.labelsPerPage, grid.cols * grid.rows);
+      const maxUsedHeight =
+        grid.startYMm + grid.rows * spec.heightMm + (grid.rows - 1) * grid.rowGapMm;
+      assert.ok(
+        maxUsedHeight <= grid.pageHeightMm,
+        `${preset} on ${paper} exceeded page height: ${maxUsedHeight} > ${grid.pageHeightMm}`
+      );
+      const maxUsedWidth =
+        grid.startXMm + grid.cols * spec.widthMm + (grid.cols - 1) * grid.colGapMm;
+      assert.ok(
+        maxUsedWidth <= grid.pageWidthMm,
+        `${preset} on ${paper} exceeded page width: ${maxUsedWidth} > ${grid.pageWidthMm}`
+      );
+    }
+  }
+});
+
+test("generateBulkBarcodesPdfBytes generates valid physical-mm PDFs for continuous rolls and A4/A5 sheets", async () => {
+  const continuousPdf = await generateBulkBarcodesPdfBytes(
+    [{ item: sampleItem, quantity: 3 }],
+    LABEL_SPECS["81x12 mm (D-Gum Flap Tag)"],
+    { paperSize: "continuous", customHeader: "PUNJAB OPTICALS" }
+  );
+  assert.equal(continuousPdf.pageCount, 3);
+  assert.equal(continuousPdf.labelCount, 3);
+  assert.equal(continuousPdf.pageWidthMm, 81);
+  assert.equal(continuousPdf.pageHeightMm, 12);
+  const header81 = Buffer.from(continuousPdf.bytes).subarray(0, 8).toString("ascii");
+  assert.ok(header81.startsWith("%PDF-"));
+
+  const multiUpPdf = await generateBulkBarcodesPdfBytes(
+    [{ item: sampleItem, quantity: 5 }],
+    LABEL_SPECS["100x15 mm (Vertical 3-Up)"],
+    { paperSize: "continuous", rotation: 180 }
+  );
+  assert.equal(multiUpPdf.pageCount, 2); // 5 labels at 3-across = 2 cuts/pages
+  assert.equal(multiUpPdf.pageWidthMm, 50);
+  assert.equal(multiUpPdf.pageHeightMm, 100);
+
+  const a4Pdf = await generateBulkBarcodesPdfBytes(
+    [{ item: sampleItem, quantity: 35 }],
+    LABEL_SPECS["50x25 mm (Standard)"],
+    { paperSize: "a4", symbology: "code39" }
+  );
+  assert.equal(a4Pdf.pageCount, 2); // 30 per A4 page -> 2 pages for 35 labels
+  assert.equal(a4Pdf.pageWidthMm, 210);
+  assert.equal(a4Pdf.pageHeightMm, 297);
 });
