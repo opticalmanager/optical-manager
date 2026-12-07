@@ -406,16 +406,19 @@ function recalculateInvoiceLineItem(
   }
   merged.pricingMode = mode;
 
-  // 1. Direct rowTotal entry OR inclusive mode driven by rowTotal
-  if (
+  // 1. Direct rowTotal entry OR inclusive mode driven by existing non-zero rowTotal
+  const hasExistingPrice = (merged.unitPrice || 0) > 0 || (merged.sellingPrice || 0) > 0;
+  const shouldReverseFromRowTotal =
     isDirectRowTotalEdit ||
     (mode === "inclusive" &&
       taxRule === "EXCLUDE" &&
+      ((merged.rowTotal || 0) > 0 || !hasExistingPrice) &&
       (fields.category !== undefined ||
         fields.cgstPercent !== undefined ||
         fields.sgstPercent !== undefined ||
-        fields.igstPercent !== undefined))
-  ) {
+        fields.igstPercent !== undefined));
+
+  if (shouldReverseFromRowTotal) {
     const targetTotal =
       fields.rowTotal !== undefined ? Math.max(0, fields.rowTotal || 0) : Math.max(0, merged.rowTotal || 0);
 
@@ -954,9 +957,16 @@ export function NewInvoiceForm({
     if (categoriesList && categoriesList.length > 0) {
       setLineItems((prev) =>
         prev.map((item) => {
-          // If this row is a clean placeholder row (no product selected, no description typed, no price entered),
+          // If this row is a clean placeholder row (no product selected, no description typed, no price/total entered),
           // update its category and GST rates to reflect the active settings for the default category!
-          if (!item.inventoryId && !item.description && !item.searchQuery && (!item.unitPrice || item.unitPrice === 0)) {
+          if (
+            !item.inventoryId &&
+            !item.description &&
+            !item.searchQuery &&
+            (!item.unitPrice || item.unitPrice === 0) &&
+            (!item.sellingPrice || item.sellingPrice === 0) &&
+            (!item.rowTotal || item.rowTotal === 0)
+          ) {
             const defaultCat = findMatchingCategory("Frames", categoriesList) || categoriesList[0];
             const rates = resolveItemGstRates(null, defaultCat.name, categoriesList, isInterState);
             return {
@@ -1652,21 +1662,23 @@ export function NewInvoiceForm({
     setHighlightedProductIndex(0);
 
     // 1. Immediately update local row searchQuery AND description state
-    // For custom non-inventory items, description matches typed query with inventoryId: null
+    // For custom non-inventory items, sync description when it hasn't been independently customized.
     setLineItems((prev) =>
       ensureTrailingBlankRow(
-        prev.map((item, idx) =>
-          idx === index
-            ? {
-                ...item,
-                searchQuery: query,
-                description: query,
-                inventoryId: item.searchQuery === query ? item.inventoryId : null,
-                showSuggestions: query.trim().length > 0,
-                showDropdown: query.trim().length > 0,
-              }
-            : item
-        ),
+        prev.map((item, idx) => {
+          if (idx !== index) return item;
+          const isSameSelectedToken = Boolean(item.inventoryId && item.searchQuery === query);
+          const shouldSyncDesc =
+            !item.inventoryId && (!item.description || item.description === item.searchQuery);
+          return {
+            ...item,
+            searchQuery: query,
+            description: shouldSyncDesc ? query : item.description,
+            inventoryId: isSameSelectedToken ? item.inventoryId : null,
+            showSuggestions: query.trim().length > 0,
+            showDropdown: query.trim().length > 0,
+          };
+        }),
         createBlankLineItem
       )
     );
@@ -1873,12 +1885,14 @@ export function NewInvoiceForm({
   };
 
   const updateLineItem = (index: number, fields: Partial<LineItem>) => {
-    const updated = lineItems.map((item, idx) =>
-      idx === index
-        ? recalculateInvoiceLineItem(item, fields, taxRule, isInterState, categoriesList)
-        : item
-    );
-    setLineItems(ensureTrailingBlankRow(updated, createBlankLineItem));
+    setLineItems((prev) => {
+      const updated = prev.map((item, idx) =>
+        idx === index
+          ? recalculateInvoiceLineItem(item, fields, taxRule, isInterState, categoriesList)
+          : item
+      );
+      return ensureTrailingBlankRow(updated, createBlankLineItem);
+    });
   };
 
   /**
@@ -2166,6 +2180,14 @@ export function NewInvoiceForm({
         }
       }
 
+      // If this row already has a selected inventory product and the dropdown is closed,
+      // pressing Enter should preserve user edits (Qty, Price, Disc, Total) and advance to the next cell.
+      if (row.inventoryId && !isOpen) {
+        setDropdownTarget(null);
+        handleEnterKeyNavigation(e);
+        return;
+      }
+
       // Case 2: Fast scanner/typing before debounce -> run immediate ranked lookup
       const q = (row.searchQuery || "").trim();
       if (q.length > 0) {
@@ -2211,6 +2233,47 @@ export function NewInvoiceForm({
       setDropdownTarget(null);
       handleEnterKeyNavigation(e);
     }
+  };
+
+  /**
+   * Smart Enter handler on the last editable column (Total) of a product row.
+   * Preserves all row fields, commits any pending numeric input value, ensures a trailing
+   * blank row exists, and advances focus cleanly to the next row or payment section.
+   */
+  const handleRowTotalKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    index: number,
+    item: LineItem
+  ) => {
+    if (e.key !== "Enter") return;
+
+    if (e.shiftKey) {
+      return; // Let form Enter-navigation handle Shift+Enter reverse focus
+    }
+
+    const rawVal = e.currentTarget.value.trim();
+    const parsedLiveTotal = rawVal === "" ? 0 : Math.max(0, parseFloat(rawVal) || 0);
+    const hasPendingTotalEdit = rawVal !== "" && parsedLiveTotal !== item.rowTotal;
+
+    if (hasPendingTotalEdit) {
+      updateLineItem(index, { rowTotal: parsedLiveTotal });
+    }
+
+    const effectiveFilled = isLineItemFilled({
+      ...item,
+      rowTotal: hasPendingTotalEdit ? parsedLiveTotal : item.rowTotal,
+    });
+
+    if (effectiveFilled) {
+      e.preventDefault();
+      e.stopPropagation();
+      setLineItems((prev) => ensureTrailingBlankRow(prev, createBlankLineItem));
+      focusRowProductSearchCell(index + 1);
+      return;
+    }
+
+    // Empty trailing blank row: let Enter advance cleanly past the table without altering any row
+    handleEnterKeyNavigation(e);
   };
 
   // Close all row dropdowns when clicking outside
@@ -3476,13 +3539,7 @@ export function NewInvoiceForm({
                             placeholder="0.00"
                             data-row-total-index={index}
                             value={item.rowTotal === 0 ? "" : item.rowTotal}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" && !e.shiftKey && isLineItemFilled(item)) {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                focusRowProductSearchCell(index + 1);
-                              }
-                            }}
+                            onKeyDown={(e) => handleRowTotalKeyDown(e, index, item)}
                             onChange={(e) => {
                               const val = e.target.value;
                               updateLineItem(index, {
@@ -3500,6 +3557,14 @@ export function NewInvoiceForm({
                         <div className="flex items-center justify-center min-h-[40px]">
                           <button
                             type="button"
+                            tabIndex={-1}
+                            data-ignore-enter-nav="true"
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                              }
+                            }}
                             onClick={() => handleRemoveRow(index)}
                             title="Delete item row"
                             className="p-0.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer inline-flex items-center justify-center"

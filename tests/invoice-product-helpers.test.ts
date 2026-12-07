@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   ensureTrailingBlankRow,
   formatInvoiceProductDescription,
+  isLineItemFilled,
   isPairPricedOpticalCategory,
   rankProductSuggestions,
   resolveOpticalSelectionPricing,
@@ -96,4 +99,20 @@ test("3. ranking, description formatting, and trailing blank row invariants stay
   const rows = ensureTrailingBlankRow([{ inventoryId: "x", searchQuery: "A", description: "B" }], blankFactory);
   assert.equal(rows.length, 2);
   assert.equal(rows[1].inventoryId, null);
+});
+
+test("4. isLineItemFilled recognizes sellingPrice/rowTotal and NewInvoiceForm guards last-column Enter", () => {
+  assert.equal(isLineItemFilled({ sellingPrice: 500 }), true);
+  assert.equal(isLineItemFilled({ rowTotal: 1120 }), true);
+  assert.equal(isLineItemFilled({ description: "", searchQuery: "", unitPrice: 0, sellingPrice: 0, rowTotal: 0 }), false);
+
+  const formSrc = fs.readFileSync(
+    path.join(process.cwd(), "components/shop/NewInvoiceForm.tsx"),
+    "utf8"
+  );
+  assert.match(formSrc, /const handleRowTotalKeyDown =/);
+  assert.match(formSrc, /onKeyDown=\{\(e\) => handleRowTotalKeyDown\(e, index, item\)\}/);
+  assert.match(formSrc, /tabIndex=\{-1\}[\s\S]*?data-ignore-enter-nav="true"[\s\S]*?onClick=\{\(\) => handleRemoveRow\(index\)\}/);
+  assert.match(formSrc, /if \(row\.inventoryId && !isOpen\)/);
+  assert.match(formSrc, /const updateLineItem = \(index: number, fields: Partial<LineItem>\) => \{\s*setLineItems\(\(prev\) =>/);
 });

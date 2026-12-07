@@ -178,6 +178,7 @@ export interface MinimalLineItemState {
   description?: string | null;
   searchQuery?: string | null;
   unitPrice?: number | null;
+  sellingPrice?: number | null;
   rowTotal?: number | null;
 }
 
@@ -192,6 +193,7 @@ export function isLineItemFilled(item: MinimalLineItemState | null | undefined):
       (item.description || "").trim().length > 0 ||
       (item.searchQuery || "").trim().length > 0 ||
       (Number(item.unitPrice) || 0) > 0 ||
+      (Number(item.sellingPrice) || 0) > 0 ||
       (Number(item.rowTotal) || 0) > 0
   );
 }
