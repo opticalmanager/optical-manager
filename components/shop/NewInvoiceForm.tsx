@@ -307,6 +307,7 @@ interface LineItem {
   sku: string;
   quantity: number | "";
   unitPrice: number;
+  sellingPrice?: number;
   discountPercent: number;
   discountAmount: number;
   cgstPercent: number;
@@ -326,6 +327,243 @@ interface LineItem {
   suggestions: any[];
   showDropdown: boolean;
   isSearching: boolean;
+}
+
+/**
+ * Splits a total tax amount into statutory CGST/SGST (intra-state) or IGST (inter-state),
+ * guaranteeing cgst + sgst + igst === totalTax with zero rounding drift.
+ */
+function splitGstAmount(
+  totalTax: number,
+  cgstPct: number,
+  sgstPct: number,
+  igstPct: number,
+  isInterState: boolean
+): { cgstAmount: number; sgstAmount: number; igstAmount: number } {
+  if (totalTax <= 0) return { cgstAmount: 0, sgstAmount: 0, igstAmount: 0 };
+  if (isInterState || (igstPct > 0 && cgstPct === 0 && sgstPct === 0)) {
+    return { cgstAmount: 0, sgstAmount: 0, igstAmount: totalTax };
+  }
+  if (cgstPct > 0 || sgstPct > 0) {
+    const combined = cgstPct + sgstPct;
+    const ratio = cgstPct === sgstPct ? 0.5 : combined > 0 ? cgstPct / combined : 0.5;
+    const cgstAmount = Number((totalTax * ratio).toFixed(2));
+    const sgstAmount = Number((totalTax - cgstAmount).toFixed(2));
+    return { cgstAmount, sgstAmount, igstAmount: 0 };
+  }
+  return { cgstAmount: 0, sgstAmount: 0, igstAmount: 0 };
+}
+
+/**
+ * Unified line-item tax & pricing calculator supporting:
+ * - INCLUDE: sellingPrice/MRP already includes GST (base price & GST are extracted inside total).
+ * - EXCLUDE: sellingPrice/unitPrice is taxable base and GST is added on top.
+ * - Direct rowTotal entry: reverse-calculates base price & GST from entered total.
+ */
+function recalculateInvoiceLineItem(
+  item: LineItem,
+  fields: Partial<LineItem>,
+  taxRule: "EXCLUDE" | "INCLUDE",
+  isInterState: boolean,
+  categoriesList: any[]
+): LineItem {
+  const merged: LineItem = { ...item, ...fields };
+
+  // If category changed without explicit tax rates, auto-fill GST rates from category settings
+  if (
+    fields.category !== undefined &&
+    fields.cgstPercent === undefined &&
+    fields.sgstPercent === undefined &&
+    fields.igstPercent === undefined
+  ) {
+    const rates = resolveItemGstRates(null, fields.category, categoriesList, isInterState);
+    merged.cgstPercent = rates.cgstPercent;
+    merged.sgstPercent = rates.sgstPercent;
+    merged.igstPercent = rates.igstPercent;
+  }
+
+  const rawQty = merged.quantity === "" || isNaN(merged.quantity as number) ? 0 : (merged.quantity as number);
+  const effectiveQty = rawQty > 0 ? rawQty : 1;
+
+  const cgstPct = Math.max(0, merged.cgstPercent || 0);
+  const sgstPct = Math.max(0, merged.sgstPercent || 0);
+  const igstPct = Math.max(0, merged.igstPercent || 0);
+  const totalGstRate = Number((cgstPct + sgstPct + igstPct).toFixed(2));
+
+  const isDirectRowTotalEdit =
+    fields.rowTotal !== undefined &&
+    fields.unitPrice === undefined &&
+    fields.sellingPrice === undefined;
+
+  let mode: "inclusive" | "exclusive" =
+    taxRule === "INCLUDE" ? "inclusive" : item.pricingMode || "exclusive";
+  if (isDirectRowTotalEdit) {
+    mode = "inclusive";
+  } else if (fields.unitPrice !== undefined && taxRule === "EXCLUDE") {
+    mode = "exclusive";
+  } else if (taxRule === "EXCLUDE" && fields.rowTotal === undefined && item.pricingMode !== "inclusive") {
+    mode = "exclusive";
+  }
+  merged.pricingMode = mode;
+
+  // 1. Direct rowTotal entry OR inclusive mode driven by rowTotal
+  if (
+    isDirectRowTotalEdit ||
+    (mode === "inclusive" &&
+      taxRule === "EXCLUDE" &&
+      (fields.category !== undefined ||
+        fields.cgstPercent !== undefined ||
+        fields.sgstPercent !== undefined ||
+        fields.igstPercent !== undefined))
+  ) {
+    const targetTotal =
+      fields.rowTotal !== undefined ? Math.max(0, fields.rowTotal || 0) : Math.max(0, merged.rowTotal || 0);
+
+    if (targetTotal === 0) {
+      merged.taxableSubtotal = 0;
+      merged.cgstAmount = 0;
+      merged.sgstAmount = 0;
+      merged.igstAmount = 0;
+      merged.unitPrice = 0;
+      merged.sellingPrice = 0;
+      merged.discountAmount = 0;
+      merged.discountPercent = 0;
+      merged.rowTotal = 0;
+      return merged;
+    }
+
+    const taxableSubtotal =
+      totalGstRate > 0 ? Number((targetTotal / (1 + totalGstRate / 100)).toFixed(2)) : targetTotal;
+    const totalTax = Number(Math.max(0, targetTotal - taxableSubtotal).toFixed(2));
+    const split = splitGstAmount(totalTax, cgstPct, sgstPct, igstPct, isInterState);
+
+    if (merged.discountPercent > 0 && merged.discountPercent < 100) {
+      const undiscountedSubtotal = Number((taxableSubtotal / (1 - merged.discountPercent / 100)).toFixed(2));
+      merged.unitPrice = Number((undiscountedSubtotal / effectiveQty).toFixed(2));
+      merged.discountAmount = Number(Math.max(0, undiscountedSubtotal - taxableSubtotal).toFixed(2));
+      const grossInc = Number((targetTotal / (1 - merged.discountPercent / 100)).toFixed(2));
+      merged.sellingPrice = Number((grossInc / effectiveQty).toFixed(2));
+    } else {
+      const discAmt = Math.max(0, merged.discountAmount || 0);
+      const undiscountedSubtotal = taxableSubtotal + discAmt;
+      merged.unitPrice = Number((undiscountedSubtotal / effectiveQty).toFixed(2));
+      merged.discountPercent =
+        undiscountedSubtotal > 0 && discAmt > 0
+          ? Number(Math.min(100, (discAmt / undiscountedSubtotal) * 100).toFixed(2))
+          : 0;
+      merged.sellingPrice = Number((targetTotal / effectiveQty).toFixed(2));
+    }
+
+    merged.taxableSubtotal = taxableSubtotal;
+    merged.cgstAmount = split.cgstAmount;
+    merged.sgstAmount = split.sgstAmount;
+    merged.igstAmount = split.igstAmount;
+    merged.rowTotal = targetTotal;
+    return merged;
+  }
+
+  // 2. GST Included mode (sellingPrice / MRP already includes GST -> do NOT add GST on top)
+  if (taxRule === "INCLUDE") {
+    const enteredSelling =
+      fields.sellingPrice !== undefined
+        ? Math.max(0, fields.sellingPrice || 0)
+        : fields.unitPrice !== undefined
+        ? Math.max(0, fields.unitPrice || 0)
+        : merged.sellingPrice ?? merged.unitPrice ?? 0;
+
+    merged.sellingPrice = enteredSelling;
+    const grossInclusive = Number((rawQty * enteredSelling).toFixed(2));
+
+    let discInclusive = 0;
+    let discPct = 0;
+    if (fields.discountAmount !== undefined) {
+      const rawAmt = Math.max(0, fields.discountAmount || 0);
+      discInclusive = grossInclusive > 0 ? Math.min(grossInclusive, rawAmt) : 0;
+      discPct = grossInclusive > 0 ? Number(Math.min(100, (discInclusive / grossInclusive) * 100).toFixed(2)) : 0;
+    } else {
+      discPct = Math.min(100, Math.max(0, fields.discountPercent !== undefined ? fields.discountPercent : merged.discountPercent || 0));
+      discInclusive = Number(((grossInclusive * discPct) / 100).toFixed(2));
+    }
+
+    const targetTotal = Number(Math.max(0, grossInclusive - discInclusive).toFixed(2));
+    const taxableSubtotal =
+      totalGstRate > 0 ? Number((targetTotal / (1 + totalGstRate / 100)).toFixed(2)) : targetTotal;
+    const totalTax = Number(Math.max(0, targetTotal - taxableSubtotal).toFixed(2));
+    const split = splitGstAmount(totalTax, cgstPct, sgstPct, igstPct, isInterState);
+
+    const undiscountedBase =
+      totalGstRate > 0 ? Number((grossInclusive / (1 + totalGstRate / 100)).toFixed(2)) : grossInclusive;
+    merged.unitPrice = rawQty > 0 ? Number((undiscountedBase / rawQty).toFixed(2)) : enteredSelling;
+    merged.discountPercent = discPct;
+    merged.discountAmount = Number(Math.max(0, undiscountedBase - taxableSubtotal).toFixed(2));
+    merged.taxableSubtotal = taxableSubtotal;
+    merged.cgstAmount = split.cgstAmount;
+    merged.sgstAmount = split.sgstAmount;
+    merged.igstAmount = split.igstAmount;
+    merged.rowTotal = targetTotal;
+    return merged;
+  }
+
+  // 3. GST Excluded mode (forward calculation: unitPrice * qty + GST)
+  const price =
+    fields.unitPrice !== undefined
+      ? Math.max(0, fields.unitPrice || 0)
+      : fields.sellingPrice !== undefined
+      ? Math.max(0, fields.sellingPrice || 0)
+      : isNaN(merged.unitPrice)
+      ? 0
+      : merged.unitPrice;
+  merged.unitPrice = price;
+  merged.sellingPrice = price;
+
+  const lineSubtotal = rawQty * price;
+  if (fields.discountAmount !== undefined) {
+    const rawAmt = Math.max(0, fields.discountAmount || 0);
+    const discAmt = lineSubtotal > 0 ? Math.min(lineSubtotal, rawAmt) : rawAmt;
+    merged.discountAmount = discAmt;
+    merged.discountPercent = lineSubtotal > 0 ? Number(Math.min(100, (discAmt / lineSubtotal) * 100).toFixed(2)) : 0;
+  } else {
+    const discPct = Math.min(100, Math.max(0, fields.discountPercent !== undefined ? fields.discountPercent : merged.discountPercent || 0));
+    merged.discountPercent = discPct;
+    merged.discountAmount = Number(((lineSubtotal * discPct) / 100).toFixed(2));
+  }
+
+  merged.taxableSubtotal = Number(Math.max(0, lineSubtotal - merged.discountAmount).toFixed(2));
+
+  if (fields.cgstAmount !== undefined) {
+    const amt = Math.max(0, fields.cgstAmount || 0);
+    merged.cgstAmount = amt;
+    merged.cgstPercent = merged.taxableSubtotal > 0 ? Number(((amt / merged.taxableSubtotal) * 100).toFixed(2)) : 0;
+  } else {
+    const pct = Math.max(0, fields.cgstPercent !== undefined ? fields.cgstPercent : merged.cgstPercent || 0);
+    merged.cgstPercent = pct;
+    merged.cgstAmount = Number((merged.taxableSubtotal * (pct / 100)).toFixed(2));
+  }
+
+  if (fields.sgstAmount !== undefined) {
+    const amt = Math.max(0, fields.sgstAmount || 0);
+    merged.sgstAmount = amt;
+    merged.sgstPercent = merged.taxableSubtotal > 0 ? Number(((amt / merged.taxableSubtotal) * 100).toFixed(2)) : 0;
+  } else {
+    const pct = Math.max(0, fields.sgstPercent !== undefined ? fields.sgstPercent : merged.sgstPercent || 0);
+    merged.sgstPercent = pct;
+    merged.sgstAmount = Number((merged.taxableSubtotal * (pct / 100)).toFixed(2));
+  }
+
+  if (fields.igstAmount !== undefined) {
+    const amt = Math.max(0, fields.igstAmount || 0);
+    merged.igstAmount = amt;
+    merged.igstPercent = merged.taxableSubtotal > 0 ? Number(((amt / merged.taxableSubtotal) * 100).toFixed(2)) : 0;
+  } else {
+    const pct = Math.max(0, fields.igstPercent !== undefined ? fields.igstPercent : merged.igstPercent || 0);
+    merged.igstPercent = pct;
+    merged.igstAmount = Number((merged.taxableSubtotal * (pct / 100)).toFixed(2));
+  }
+
+  merged.rowTotal = Number(
+    (merged.taxableSubtotal + merged.cgstAmount + merged.sgstAmount + merged.igstAmount).toFixed(2)
+  );
+  return merged;
 }
 
 function formatDateTimeLocal(d: Date | string = new Date()): string {
@@ -419,6 +657,7 @@ export function NewInvoiceForm({
   const [gender, setGender] = useState("");
   const [bloodGroup, setBloodGroup] = useState("");
   const [gstin, setGstin] = useState("");
+  const [taxRule, setTaxRule] = useState<"EXCLUDE" | "INCLUDE">("EXCLUDE");
   const [referredBy, setReferredBy] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
@@ -741,45 +980,19 @@ export function NewInvoiceForm({
       prevInterStateRef.current = isInterState;
       setLineItems((prev) =>
         prev.map((item) => {
-          const qty = item.quantity === "" || isNaN(item.quantity as number) ? 0 : (item.quantity as number);
-          const price = isNaN(item.unitPrice) ? 0 : item.unitPrice;
-          const lineSubtotal = qty * price;
-          const discAmt = item.discountAmount || 0;
-          const taxableSubtotal = Number(Math.max(0, lineSubtotal - discAmt).toFixed(2));
-
           const totalGstPct = Number(((item.cgstPercent || 0) + (item.sgstPercent || 0) + (item.igstPercent || 0)).toFixed(2));
-
-          let newCgstPct = 0;
-          let newSgstPct = 0;
-          let newIgstPct = 0;
-
-          if (isInterState) {
-            newIgstPct = totalGstPct;
-          } else {
-            newCgstPct = Number((totalGstPct / 2).toFixed(2));
-            newSgstPct = Number((totalGstPct / 2).toFixed(2));
-          }
-
-          const newCgstAmt = Number((taxableSubtotal * (newCgstPct / 100)).toFixed(2));
-          const newSgstAmt = Number((taxableSubtotal * (newSgstPct / 100)).toFixed(2));
-          const newIgstAmt = Number((taxableSubtotal * (newIgstPct / 100)).toFixed(2));
-          const newRowTotal = Number((taxableSubtotal + newCgstAmt + newSgstAmt + newIgstAmt).toFixed(2));
-
-          return {
-            ...item,
-            cgstPercent: newCgstPct,
-            cgstAmount: newCgstAmt,
-            sgstPercent: newSgstPct,
-            sgstAmount: newSgstAmt,
-            igstPercent: newIgstPct,
-            igstAmount: newIgstAmt,
-            taxableSubtotal,
-            rowTotal: newRowTotal,
-          };
+          const newRates = isInterState
+            ? { cgstPercent: 0, sgstPercent: 0, igstPercent: totalGstPct }
+            : {
+                cgstPercent: Number((totalGstPct / 2).toFixed(2)),
+                sgstPercent: Number((totalGstPct / 2).toFixed(2)),
+                igstPercent: 0,
+              };
+          return recalculateInvoiceLineItem(item, newRates, taxRule, isInterState, categoriesList);
         })
       );
     }
-  }, [isInterState]);
+  }, [isInterState, taxRule, categoriesList]);
 
   // Timers & sequence guards for row search debouncing
   const searchTimeouts = useRef<{ [key: number]: NodeJS.Timeout }>({});
@@ -1638,194 +1851,33 @@ export function NewInvoiceForm({
     setLineItems(ensureTrailingBlankRow(filtered, createBlankLineItem));
   };
 
-  const updateLineItem = (index: number, fields: Partial<LineItem>) => {
-    const updated = lineItems.map((item, idx) => {
-      if (idx === index) {
-        const merged = { ...item, ...fields };
-
-        // If category changed without explicit tax rates, auto-fill GST rates from category settings adhering to inter-state/intra-state logic
-        if (
-          fields.category !== undefined &&
-          fields.cgstPercent === undefined &&
-          fields.sgstPercent === undefined &&
-          fields.igstPercent === undefined
-        ) {
-          const rates = resolveItemGstRates(null, fields.category, categoriesList, isInterState);
-          merged.cgstPercent = rates.cgstPercent;
-          merged.sgstPercent = rates.sgstPercent;
-          merged.igstPercent = rates.igstPercent;
-        }
-
-        // Determine pricing mode:
-        // - "inclusive" when user enters/edits rowTotal directly
-        // - "exclusive" when user enters/edits unitPrice directly
-        let mode: "inclusive" | "exclusive" = item.pricingMode || "exclusive";
-        if (fields.rowTotal !== undefined && fields.unitPrice === undefined) {
-          mode = "inclusive";
-          merged.pricingMode = "inclusive";
-        } else if (fields.unitPrice !== undefined) {
-          mode = "exclusive";
-          merged.pricingMode = "exclusive";
-        }
-
-        // Quantity normalization
-        const rawQty = merged.quantity === "" || isNaN(merged.quantity as number) ? 0 : (merged.quantity as number);
-        const effectiveQty = rawQty > 0 ? rawQty : 1;
-
-        // Total GST rate for the line item
-        const cgstPct = Math.max(0, merged.cgstPercent || 0);
-        const sgstPct = Math.max(0, merged.sgstPercent || 0);
-        const igstPct = Math.max(0, merged.igstPercent || 0);
-        const totalGstRate = Number((cgstPct + sgstPct + igstPct).toFixed(2));
-
-        if (
-          mode === "inclusive" &&
-          (fields.rowTotal !== undefined ||
-            fields.category !== undefined ||
-            fields.cgstPercent !== undefined ||
-            fields.sgstPercent !== undefined ||
-            fields.igstPercent !== undefined)
-        ) {
-          // =========================================================================
-          // REVERSE CALCULATION (From rowTotal -> taxableSubtotal, GST amounts, unitPrice)
-          // =========================================================================
-          const targetTotal = fields.rowTotal !== undefined ? Math.max(0, fields.rowTotal || 0) : Math.max(0, merged.rowTotal || 0);
-
-          if (targetTotal === 0) {
-            merged.taxableSubtotal = 0;
-            merged.cgstAmount = 0;
-            merged.sgstAmount = 0;
-            merged.igstAmount = 0;
-            merged.unitPrice = 0;
-            merged.discountAmount = 0;
-            merged.discountPercent = 0;
-            merged.rowTotal = 0;
-          } else {
-            // 1. Calculate taxable subtotal (base price before GST)
-            const taxableSubtotal = totalGstRate > 0
-              ? Number((targetTotal / (1 + totalGstRate / 100)).toFixed(2))
-              : targetTotal;
-
-            // 2. Exact total tax (guarantees taxableSubtotal + totalTax === targetTotal with zero rounding leak)
-            const totalTax = Number(Math.max(0, targetTotal - taxableSubtotal).toFixed(2));
-
-            // 3. Tax breakdown according to statutory rules
-            let cgstAmt = 0;
-            let sgstAmt = 0;
-            let igstAmt = 0;
-
-            if (isInterState || (igstPct > 0 && cgstPct === 0 && sgstPct === 0)) {
-              igstAmt = totalTax;
-              cgstAmt = 0;
-              sgstAmt = 0;
-            } else if (cgstPct > 0 || sgstPct > 0) {
-              igstAmt = 0;
-              if (cgstPct === sgstPct) {
-                cgstAmt = Number((totalTax / 2).toFixed(2));
-                sgstAmt = Number((totalTax - cgstAmt).toFixed(2));
-              } else {
-                const combined = cgstPct + sgstPct;
-                const ratio = combined > 0 ? cgstPct / combined : 0.5;
-                cgstAmt = Number((totalTax * ratio).toFixed(2));
-                sgstAmt = Number((totalTax - cgstAmt).toFixed(2));
-              }
-            }
-
-            // 4. Back-calculate unit price and discount
-            if (merged.discountPercent > 0 && merged.discountPercent < 100) {
-              const undiscountedSubtotal = Number((taxableSubtotal / (1 - merged.discountPercent / 100)).toFixed(2));
-              merged.unitPrice = Number((undiscountedSubtotal / effectiveQty).toFixed(2));
-              merged.discountAmount = Number(Math.max(0, undiscountedSubtotal - taxableSubtotal).toFixed(2));
-            } else {
-              const discAmt = Math.max(0, merged.discountAmount || 0);
-              const undiscountedSubtotal = taxableSubtotal + discAmt;
-              merged.unitPrice = Number((undiscountedSubtotal / effectiveQty).toFixed(2));
-              if (undiscountedSubtotal > 0 && discAmt > 0) {
-                merged.discountPercent = Number(Math.min(100, (discAmt / undiscountedSubtotal) * 100).toFixed(2));
-              } else {
-                merged.discountPercent = 0;
-              }
-            }
-
-            merged.taxableSubtotal = taxableSubtotal;
-            merged.cgstAmount = cgstAmt;
-            merged.sgstAmount = sgstAmt;
-            merged.igstAmount = igstAmt;
-            merged.rowTotal = targetTotal;
-          }
-        } else {
-          // =========================================================================
-          // FORWARD CALCULATION (From unitPrice * qty -> taxableSubtotal -> taxes -> rowTotal)
-          // =========================================================================
-          const price = isNaN(merged.unitPrice) ? 0 : merged.unitPrice;
-          const lineSubtotal = rawQty * price;
-
-          // Bi-directional Discount calculations (strictly clamped so discount percentage is never > 100%):
-          if (fields.discountAmount !== undefined) {
-            const rawAmt = Math.max(0, fields.discountAmount || 0);
-            const discAmt = lineSubtotal > 0 ? Math.min(lineSubtotal, rawAmt) : rawAmt;
-            merged.discountAmount = discAmt;
-            merged.discountPercent = lineSubtotal > 0 ? Number(Math.min(100, (discAmt / lineSubtotal) * 100).toFixed(2)) : 0;
-          } else if (fields.discountPercent !== undefined) {
-            const discPct = Math.min(100, Math.max(0, fields.discountPercent || 0));
-            merged.discountPercent = discPct;
-            merged.discountAmount = Number(((lineSubtotal * discPct) / 100).toFixed(2));
-          } else {
-            const discPct = Math.min(100, Math.max(0, merged.discountPercent || 0));
-            merged.discountPercent = discPct;
-            merged.discountAmount = Number(((lineSubtotal * discPct) / 100).toFixed(2));
-          }
-
-          merged.taxableSubtotal = Number(Math.max(0, lineSubtotal - merged.discountAmount).toFixed(2));
-
-          // Bi-directional CGST computations:
-          if (fields.cgstAmount !== undefined) {
-            const amt = Math.max(0, fields.cgstAmount || 0);
-            merged.cgstAmount = amt;
-            merged.cgstPercent = merged.taxableSubtotal > 0 ? Number(((amt / merged.taxableSubtotal) * 100).toFixed(2)) : 0;
-          } else if (fields.cgstPercent !== undefined) {
-            const pct = Math.max(0, fields.cgstPercent || 0);
-            merged.cgstPercent = pct;
-            merged.cgstAmount = Number((merged.taxableSubtotal * (pct / 100)).toFixed(2));
-          } else {
-            merged.cgstAmount = Number((merged.taxableSubtotal * ((merged.cgstPercent || 0) / 100)).toFixed(2));
-          }
-
-          // Bi-directional SGST computations:
-          if (fields.sgstAmount !== undefined) {
-            const amt = Math.max(0, fields.sgstAmount || 0);
-            merged.sgstAmount = amt;
-            merged.sgstPercent = merged.taxableSubtotal > 0 ? Number(((amt / merged.taxableSubtotal) * 100).toFixed(2)) : 0;
-          } else if (fields.sgstPercent !== undefined) {
-            const pct = Math.max(0, fields.sgstPercent || 0);
-            merged.sgstPercent = pct;
-            merged.sgstAmount = Number((merged.taxableSubtotal * (pct / 100)).toFixed(2));
-          } else {
-            merged.sgstAmount = Number((merged.taxableSubtotal * ((merged.sgstPercent || 0) / 100)).toFixed(2));
-          }
-
-          // Bi-directional IGST computations:
-          if (fields.igstAmount !== undefined) {
-            const amt = Math.max(0, fields.igstAmount || 0);
-            merged.igstAmount = amt;
-            merged.igstPercent = merged.taxableSubtotal > 0 ? Number(((amt / merged.taxableSubtotal) * 100).toFixed(2)) : 0;
-          } else if (fields.igstPercent !== undefined) {
-            const pct = Math.max(0, fields.igstPercent || 0);
-            merged.igstPercent = pct;
-            merged.igstAmount = Number((merged.taxableSubtotal * (pct / 100)).toFixed(2));
-          } else {
-            merged.igstAmount = Number((merged.taxableSubtotal * ((merged.igstPercent || 0) / 100)).toFixed(2));
-          }
-
-          merged.rowTotal = Number(
-            (merged.taxableSubtotal + merged.cgstAmount + merged.sgstAmount + merged.igstAmount).toFixed(2)
+  const handleTaxRuleChange = (nextRule: "EXCLUDE" | "INCLUDE") => {
+    setTaxRule(nextRule);
+    setLineItems((prev) =>
+      ensureTrailingBlankRow(
+        prev.map((item) => {
+          const baseSelling = item.sellingPrice ?? item.unitPrice ?? 0;
+          return recalculateInvoiceLineItem(
+            item,
+            nextRule === "INCLUDE"
+              ? { sellingPrice: baseSelling, pricingMode: "inclusive" }
+              : { unitPrice: baseSelling, sellingPrice: baseSelling, pricingMode: "exclusive" },
+            nextRule,
+            isInterState,
+            categoriesList
           );
-        }
+        }),
+        createBlankLineItem
+      )
+    );
+  };
 
-        return merged;
-      }
-      return item;
-    });
+  const updateLineItem = (index: number, fields: Partial<LineItem>) => {
+    const updated = lineItems.map((item, idx) =>
+      idx === index
+        ? recalculateInvoiceLineItem(item, fields, taxRule, isInterState, categoriesList)
+        : item
+    );
     setLineItems(ensureTrailingBlankRow(updated, createBlankLineItem));
   };
 
@@ -1912,37 +1964,36 @@ export function NewInvoiceForm({
     const extracted = extractProductBillingFields(product);
     const price = extracted.unitPrice;
     const defaultQty = extracted.defaultQuantity;
-    const lineSubtotal = Number((defaultQty * price).toFixed(2));
-    const cgstAmt = Number((lineSubtotal * (extracted.cgstPercent / 100)).toFixed(2));
-    const sgstAmt = Number((lineSubtotal * (extracted.sgstPercent / 100)).toFixed(2));
-    const igstAmt = Number((lineSubtotal * (extracted.igstPercent / 100)).toFixed(2));
-    const initialLineItem: LineItem = {
-      inventoryId: extracted.inventoryId,
-      description: extracted.description,
-      category: extracted.category,
-      barcode: extracted.barcode,
-      productCode: extracted.productCode,
-      sku: extracted.sku,
-      quantity: defaultQty,
-      unitPrice: price,
-      discountPercent: 0,
-      discountAmount: 0,
-      cgstPercent: extracted.cgstPercent,
-      cgstAmount: cgstAmt,
-      sgstPercent: extracted.sgstPercent,
-      sgstAmount: sgstAmt,
-      igstPercent: extracted.igstPercent,
-      igstAmount: igstAmt,
-      taxableSubtotal: lineSubtotal,
-      rowTotal: Number((lineSubtotal + cgstAmt + sgstAmt + igstAmt).toFixed(2)),
-      maxQty: extracted.maxQty,
-      allowNegativeStock: extracted.allowNegativeStock,
-      pricingMode: "exclusive",
-      searchQuery: extracted.searchQuery,
-      suggestions: [],
-      showDropdown: false,
-      isSearching: false,
-    };
+    const initialLineItem = recalculateInvoiceLineItem(
+      {
+        ...createBlankLineItem(),
+        inventoryId: extracted.inventoryId,
+        description: extracted.description,
+        category: extracted.category,
+        barcode: extracted.barcode,
+        productCode: extracted.productCode,
+        sku: extracted.sku,
+        quantity: defaultQty,
+        unitPrice: price,
+        sellingPrice: price,
+        discountPercent: 0,
+        discountAmount: 0,
+        cgstPercent: extracted.cgstPercent,
+        sgstPercent: extracted.sgstPercent,
+        igstPercent: extracted.igstPercent,
+        maxQty: extracted.maxQty,
+        allowNegativeStock: extracted.allowNegativeStock,
+        pricingMode: taxRule === "INCLUDE" ? "inclusive" : "exclusive",
+        searchQuery: extracted.searchQuery,
+        suggestions: [],
+        showDropdown: false,
+        isSearching: false,
+      },
+      taxRule === "INCLUDE" ? { sellingPrice: price } : { unitPrice: price },
+      taxRule,
+      isInterState,
+      categoriesList
+    );
 
     if (isEmpty) {
       const updated = [...lineItems];
@@ -2026,6 +2077,7 @@ export function NewInvoiceForm({
       sku: extracted.sku,
       quantity: extracted.defaultQuantity,
       unitPrice: extracted.unitPrice,
+      sellingPrice: extracted.unitPrice,
       discountPercent: 0,
       discountAmount: 0,
       cgstPercent: extracted.cgstPercent,
@@ -2033,7 +2085,7 @@ export function NewInvoiceForm({
       igstPercent: extracted.igstPercent,
       maxQty: extracted.maxQty,
       allowNegativeStock: extracted.allowNegativeStock,
-      pricingMode: "exclusive",
+      pricingMode: taxRule === "INCLUDE" ? "inclusive" : "exclusive",
       searchQuery: extracted.searchQuery,
       suggestions: [],
       showDropdown: false,
@@ -2990,7 +3042,17 @@ export function NewInvoiceForm({
               PRODUCT SELECTION
             </h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="GST Mode"
+              value={taxRule}
+              onChange={(e) => handleTaxRuleChange(e.target.value as "EXCLUDE" | "INCLUDE")}
+              className="px-2 py-0.5 rounded-md text-[10px] font-extrabold border bg-white text-slate-700 border-slate-300 hover:border-[#2563eb] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 cursor-pointer"
+              title="Choose whether selling price/MRP already includes GST or adds GST on top"
+            >
+              <option value="EXCLUDE">GST: Excluded</option>
+              <option value="INCLUDE">GST: Included</option>
+            </select>
             <span
               className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
                 isInterState
@@ -3197,12 +3259,26 @@ export function NewInvoiceForm({
                             inputMode="decimal"
                             step="any"
                             min="0"
-                            value={item.unitPrice === 0 ? "" : item.unitPrice}
-                            onChange={(e) =>
-                              updateLineItem(index, { unitPrice: Math.max(0, parseFloat(e.target.value) || 0) })
+                            value={
+                              (taxRule === "INCLUDE" ? item.sellingPrice ?? item.unitPrice : item.unitPrice) === 0
+                                ? ""
+                                : taxRule === "INCLUDE"
+                                ? item.sellingPrice ?? item.unitPrice
+                                : item.unitPrice
                             }
+                            onChange={(e) => {
+                              const nextVal = Math.max(0, parseFloat(e.target.value) || 0);
+                              updateLineItem(
+                                index,
+                                taxRule === "INCLUDE" ? { sellingPrice: nextVal } : { unitPrice: nextVal }
+                              );
+                            }}
                             placeholder="0"
-                            title={`Price: ₹${item.unitPrice}`}
+                            title={
+                              taxRule === "INCLUDE"
+                                ? `Selling Price (GST Included): ₹${item.sellingPrice ?? item.unitPrice}`
+                                : `Price (Excl. GST): ₹${item.unitPrice}`
+                            }
                             className="w-full text-right font-mono font-bold text-[11px] text-slate-800 bg-transparent border-0 rounded-none focus:outline-none focus:ring-0 p-0 tabular-nums"
                           />
                         </div>
@@ -3217,7 +3293,14 @@ export function NewInvoiceForm({
                             min="0"
                             step="any"
                             placeholder="0"
-                            value={item.discountAmount === 0 ? "" : item.discountAmount}
+                            value={(() => {
+                              if (taxRule === "INCLUDE") {
+                                const grossInc = (Number(item.quantity) || 0) * (item.sellingPrice ?? item.unitPrice ?? 0);
+                                const incDisc = Number(Math.max(0, grossInc - (item.rowTotal || 0)).toFixed(2));
+                                return incDisc === 0 ? "" : incDisc;
+                              }
+                              return item.discountAmount === 0 ? "" : item.discountAmount;
+                            })()}
                             onChange={(e) => {
                               const val = e.target.value;
                               if (val === "") {
@@ -3226,7 +3309,9 @@ export function NewInvoiceForm({
                               }
                               const parsed = parseFloat(val);
                               if (!isNaN(parsed)) {
-                                const lineSubtotal = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+                                const effectivePrice =
+                                  taxRule === "INCLUDE" ? item.sellingPrice ?? item.unitPrice ?? 0 : Number(item.unitPrice) || 0;
+                                const lineSubtotal = (Number(item.quantity) || 0) * effectivePrice;
                                 const clamped = lineSubtotal > 0 ? Math.min(lineSubtotal, Math.max(0, parsed)) : Math.max(0, parsed);
                                 updateLineItem(index, { discountAmount: clamped });
                               }
@@ -3823,8 +3908,13 @@ export function NewInvoiceForm({
               </div>
 
               <div className="flex justify-between text-slate-600 font-semibold">
-                <span className="flex items-center gap-1">
+                <span className="flex items-center gap-1.5">
                   Total GST Taxes <span className="text-slate-400 text-[10px]">ⓘ</span>
+                  {taxRule === "INCLUDE" && (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Included in Price
+                    </span>
+                  )}
                 </span>
                 <span className="font-bold text-slate-800">₹{totalGSTTax.toFixed(2)}</span>
               </div>
