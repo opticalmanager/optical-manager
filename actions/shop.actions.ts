@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/services/auth.service";
 import { createShop, updateShop } from "@/services/shop.service";
 import { createShopSchema, type FormState } from "@/utils/validators";
+import { parseShopSettings } from "@/utils/shop-settings";
 
 /**
  * Server Action: Create a new shop.
@@ -128,7 +129,7 @@ export async function updateShopInvoiceSettingsAction(
       return { success: false, message: "Shop not found." };
     }
 
-    const existingSettings = (existingShop.settings as Record<string, any>) || {};
+    const existingSettings = parseShopSettings(existingShop.settings) as Record<string, any>;
     const updatedSettings = {
       ...existingSettings,
       enableBankDetails: enableBankDetails ?? existingSettings.enableBankDetails ?? false,
@@ -209,7 +210,7 @@ export async function updateShopDocumentSeriesAction(
       }
     }
 
-    const existingSettings = (existingShop.settings as Record<string, any>) || {};
+    const existingSettings = parseShopSettings(existingShop.settings) as Record<string, any>;
     const existingSeries = existingSettings.documentSeries || {};
 
     const updatedDocumentSeries = {

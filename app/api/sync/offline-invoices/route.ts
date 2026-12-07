@@ -22,7 +22,7 @@ import {
 } from "@/lib/numeric-sanitize";
 import { safeToISODate } from "@/lib/invoice-helpers";
 import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
-import { persistMultiModePrescriptions } from "@/lib/prescription-server";
+import { linkPrescriptionsToOrder, persistMultiModePrescriptions } from "@/lib/prescription-server";
 
 function isUuid(val: string | null | undefined): boolean {
   if (!val || typeof val !== "string") return false;
@@ -186,6 +186,7 @@ export async function POST(request: Request) {
           const explicitEstDelivery = safeToISODate(data.estimatedDelivery);
 
           // Save Prescriptions if enabled (strictly sanitized for PostgreSQL DECIMAL columns)
+          const insertedRxIds: string[] = [];
           if (data.prescriptionEnabled) {
             await persistMultiModePrescriptions(tx, {
               customerId: customerId!,
@@ -208,6 +209,7 @@ export async function POST(request: Request) {
               rxNumber: data.rxNumber,
               rxCategory: data.rxCategory,
               timestampOverride: offlineEffectiveDate,
+              onInsertedIds: (ids) => insertedRxIds.push(...ids),
             });
           }
 
@@ -380,6 +382,10 @@ export async function POST(request: Request) {
             createdAt: effectiveDate,
             updatedAt: effectiveDate,
           });
+
+          if (insertedRxIds.length > 0) {
+            await linkPrescriptionsToOrder(tx, insertedRxIds, orderNumber, invoice.id);
+          }
 
           return {
             serverInvoiceId: invoice.id,

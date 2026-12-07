@@ -49,6 +49,7 @@ import {
 } from "@/lib/offline/search";
 import { enqueueOfflineInvoice } from "@/lib/offline/invoice-queue";
 import { offlineDB } from "@/lib/offline/db";
+import { parseShopSettings, resolveShopTaxRule } from "@/utils/shop-settings";
 import {
   cleanProductToken,
   ensureTrailingBlankRow,
@@ -581,8 +582,10 @@ function formatDateTimeLocal(d: Date | string = new Date()): string {
 
 export function NewInvoiceForm({
   isGstAutofetchEnabled: initialGstAutofetchEnabled,
+  initialTaxRule,
 }: {
   isGstAutofetchEnabled?: boolean;
+  initialTaxRule?: "EXCLUDE" | "INCLUDE";
 } = {}) {
 
   const router = useRouter();
@@ -660,7 +663,9 @@ export function NewInvoiceForm({
   const [gender, setGender] = useState("");
   const [bloodGroup, setBloodGroup] = useState("");
   const [gstin, setGstin] = useState("");
-  const [taxRule, setTaxRule] = useState<"EXCLUDE" | "INCLUDE">("EXCLUDE");
+  const [taxRule, setTaxRule] = useState<"EXCLUDE" | "INCLUDE">(initialTaxRule ?? "EXCLUDE");
+  const defaultTaxRuleRef = useRef<"EXCLUDE" | "INCLUDE">(initialTaxRule ?? "EXCLUDE");
+  const hasManualTaxRuleOverrideRef = useRef(false);
   const [referredBy, setReferredBy] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
@@ -865,12 +870,15 @@ export function NewInvoiceForm({
     async function loadStoreState() {
       try {
         let foundState = "";
+        let foundSettings: unknown = null;
         const currentShopId = shopId || (await offlineDB.getCurrentShopId());
         if (currentShopId) {
           const shopProfile = await offlineDB.cached_shop_profile.get(currentShopId);
           if (shopProfile) {
-            if (shopProfile.settings?.state) {
-              foundState = String(shopProfile.settings.state).trim();
+            foundSettings = shopProfile.settings;
+            const parsedSettings = parseShopSettings(shopProfile.settings);
+            if (parsedSettings?.state) {
+              foundState = String(parsedSettings.state).trim();
             } else if (shopProfile.gstNumber && shopProfile.gstNumber.trim().length >= 2) {
               const prefix = shopProfile.gstNumber.trim().substring(0, 2);
               foundState = GSTIN_STATE_MAP[prefix] || "";
@@ -882,22 +890,28 @@ export function NewInvoiceForm({
           }
         }
 
-        if (!foundState) {
+        if (!foundState || !foundSettings) {
           const orgs = await offlineDB.cached_organization.toArray();
           if (orgs.length > 0) {
             const org = orgs[0];
             if (org.shops && Array.isArray(org.shops)) {
               const currentShop = org.shops.find((s) => s.id === currentShopId) || org.shops[0];
               if (currentShop) {
-                if (currentShop.settings?.state) {
-                  foundState = String(currentShop.settings.state).trim();
-                } else if (currentShop.gstin && currentShop.gstin.trim().length >= 2) {
-                  const prefix = currentShop.gstin.trim().substring(0, 2);
-                  foundState = GSTIN_STATE_MAP[prefix] || "";
-                } else if (currentShop.address) {
-                  const addrLower = currentShop.address.toLowerCase();
-                  const matched = INDIAN_STATES.find((st) => addrLower.includes(st.toLowerCase()));
-                  if (matched) foundState = matched;
+                if (!foundSettings && currentShop.settings) {
+                  foundSettings = currentShop.settings;
+                }
+                const parsedShopSettings = parseShopSettings(currentShop.settings);
+                if (!foundState) {
+                  if (parsedShopSettings?.state) {
+                    foundState = String(parsedShopSettings.state).trim();
+                  } else if (currentShop.gstin && currentShop.gstin.trim().length >= 2) {
+                    const prefix = currentShop.gstin.trim().substring(0, 2);
+                    foundState = GSTIN_STATE_MAP[prefix] || "";
+                  } else if (currentShop.address) {
+                    const addrLower = currentShop.address.toLowerCase();
+                    const matched = INDIAN_STATES.find((st) => addrLower.includes(st.toLowerCase()));
+                    if (matched) foundState = matched;
+                  }
                 }
               }
             }
@@ -912,12 +926,29 @@ export function NewInvoiceForm({
         if (foundState) {
           setShopState(foundState);
         }
+
+        if (foundSettings && initialTaxRule === undefined) {
+          const resolvedOfflineRule = resolveShopTaxRule(foundSettings);
+          defaultTaxRuleRef.current = resolvedOfflineRule;
+          if (!hasManualTaxRuleOverrideRef.current) {
+            applyTaxRuleChange(resolvedOfflineRule, false);
+          }
+        }
       } catch (err) {
         console.warn("Could not determine store state:", err);
       }
     }
     loadStoreState();
-  }, [shopId]);
+  }, [shopId, initialTaxRule]);
+
+  useEffect(() => {
+    if (initialTaxRule !== undefined) {
+      defaultTaxRuleRef.current = initialTaxRule;
+      if (!hasManualTaxRuleOverrideRef.current) {
+        applyTaxRuleChange(initialTaxRule, false);
+      }
+    }
+  }, [initialTaxRule]);
 
   // Section 04: Product Selection (Order Line Items)
   const initialDefaultCat = DEFAULT_CATEGORIES[0];
@@ -1190,6 +1221,8 @@ export function NewInvoiceForm({
         specsNear: emptyClinicalEyeValues("31.5"),
         contactLens: emptyClinicalEyeValues(),
         nearIsOverridden: false,
+        hydratedFromPast: false,
+        touchedModes: {},
       });
       return;
     }
@@ -1229,6 +1262,8 @@ export function NewInvoiceForm({
       specsNear,
       contactLens,
       nearIsOverridden: Boolean(group.nearRx && hasModeClinicalValues(specsNear)),
+      hydratedFromPast: true,
+      touchedModes: {},
     });
     if (meta?.rxNumber) setRxNumber(meta.rxNumber);
     if (meta?.lensType || meta?.notes) setLensType(meta.lensType || meta.notes);
@@ -1863,7 +1898,10 @@ export function NewInvoiceForm({
     setLineItems(ensureTrailingBlankRow(filtered, createBlankLineItem));
   };
 
-  const handleTaxRuleChange = (nextRule: "EXCLUDE" | "INCLUDE") => {
+  const applyTaxRuleChange = (nextRule: "EXCLUDE" | "INCLUDE", isManual = true) => {
+    if (isManual) {
+      hasManualTaxRuleOverrideRef.current = true;
+    }
     setTaxRule(nextRule);
     setLineItems((prev) =>
       ensureTrailingBlankRow(
@@ -1882,6 +1920,10 @@ export function NewInvoiceForm({
         createBlankLineItem
       )
     );
+  };
+
+  const handleTaxRuleChange = (nextRule: "EXCLUDE" | "INCLUDE") => {
+    applyTaxRuleChange(nextRule, true);
   };
 
   const updateLineItem = (index: number, fields: Partial<LineItem>) => {
@@ -2338,6 +2380,8 @@ export function NewInvoiceForm({
       clearTimeout(searchTimeouts.current[parseInt(k, 10)])
     );
 
+    hasManualTaxRuleOverrideRef.current = false;
+    setTaxRule(defaultTaxRuleRef.current);
     setLineItems([createBlankLineItem()]);
     setPaymentMethod("CASH");
     setPaymentType("FULL");
@@ -2494,10 +2538,11 @@ export function NewInvoiceForm({
           gstin: gstin.trim().toUpperCase() || undefined,
           notes: customerNotes || undefined,
         },
-        prescriptionEnabled: true,
         ...(() => {
           const sub = buildMultiModeRxSubmission(rxModeState);
+          const hasAnyRx = Boolean(sub.distanceEnabled || sub.nearEnabled || sub.contactLensEnabled);
           return {
+            prescriptionEnabled: hasAnyRx,
             prescriptionType: {
               distance: sub.distanceEnabled,
               near: sub.nearEnabled,

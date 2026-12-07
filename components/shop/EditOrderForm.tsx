@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/utils";
-import { safeParseDate, safeToISODate, safeFormatDateLocale } from "@/lib/invoice-helpers";
+import { safeParseDate, safeToISODate, safeToISOTimestamp, safeFormatDateLocale } from "@/lib/invoice-helpers";
 import { updateFullOrderAction, deleteOrderAction } from "@/actions/order.actions";
 import type { OrderForEditData } from "@/services/order.service";
 import { Input } from "@/components/ui/input";
@@ -38,6 +38,10 @@ import {
   AlertTriangle
 } from "lucide-react";
 import { INDIAN_STATES } from "@/utils/gstin";
+import {
+  isNetTaxableSubtotalInvoice,
+  resolveInvoiceLineDisplay,
+} from "@/utils/shop-settings";
 
 export interface EditableLineItem {
   id?: string;
@@ -46,8 +50,10 @@ export interface EditableLineItem {
   sku: string;
   quantity: number | "";
   unitPrice: number | "";
+  sellingPrice: number | "";
   discountPercent: number | "";
   discountAmount: number | "";
+  inclusiveDiscountAmount?: number;
   cgstPercent: number | "";
   cgstAmount: number;
   sgstPercent: number | "";
@@ -76,14 +82,17 @@ function formatDateTimeLocal(d: Date | string = new Date()): string {
 export function EditOrderForm({
   initialData,
   canDeleteOrders = false,
+  initialTaxRule = "EXCLUDE",
 }: {
   initialData: OrderForEditData;
   canDeleteOrders?: boolean;
+  initialTaxRule?: "EXCLUDE" | "INCLUDE";
 }) {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [taxRule, setTaxRule] = useState<"EXCLUDE" | "INCLUDE">(initialTaxRule);
 
   // Customer State
   const [fullName, setFullName] = useState(initialData.customer.fullName || "");
@@ -115,19 +124,47 @@ export function EditOrderForm({
 
   // Line Items State
   const [lineItems, setLineItems] = useState<EditableLineItem[]>(() => {
+    const isNetSubtotal = isNetTaxableSubtotalInvoice(initialData.invoice);
     return initialData.lineItems.map((item) => {
       const qty = item.quantity;
-      const price = parseFloat(item.unitPrice) || 0;
+      const absQty = Math.max(1, Math.abs(qty) || 1);
+      const storedPrice = parseFloat(item.unitPrice) || 0;
       const discPct = parseFloat(item.discountPercent) || 0;
-      const discAmt = parseFloat(item.discountAmount) || 0;
+      const storedDiscAmt = parseFloat(item.discountAmount) || 0;
       const cgstPct = parseFloat(item.cgstPercent) || 0;
       const sgstPct = parseFloat(item.sgstPercent) || 0;
       const igstPct = parseFloat(item.igstPercent) || 0;
-      const taxable = Math.max(0, qty * price - discAmt);
+      const totalGstRate = cgstPct + sgstPct + igstPct;
+
+      const resolved = resolveInvoiceLineDisplay(item, isNetSubtotal);
+      const taxable = resolved.taxable;
       const cgstAmt = parseFloat(item.cgstAmount) || taxable * (cgstPct / 100);
       const sgstAmt = parseFloat(item.sgstAmount) || taxable * (sgstPct / 100);
       const igstAmt = parseFloat(item.igstAmount) || taxable * (igstPct / 100);
       const total = taxable + cgstAmt + sgstAmt + igstAmt;
+
+      let baseUnitPrice = storedPrice;
+      let baseDiscAmt = storedDiscAmt;
+      let sellingPrice = storedPrice;
+      let inclusiveDisc = storedDiscAmt;
+
+      if (isNetSubtotal) {
+        // Drishti synced format: storedPrice is MRP (GST included) and resolved.taxable is already net of discount
+        const incTotal = total;
+        const grossInc = qty !== 0 ? storedPrice * qty : incTotal + storedDiscAmt;
+        inclusiveDisc = Math.max(0, Number((grossInc - incTotal).toFixed(2)));
+        const undiscountedBase =
+          totalGstRate > 0 ? grossInc / (1 + totalGstRate / 100) : grossInc;
+        baseUnitPrice = qty !== 0 ? Number((undiscountedBase / qty).toFixed(4)) : 0;
+        baseDiscAmt = Number((undiscountedBase - taxable).toFixed(2));
+        sellingPrice = storedPrice;
+      } else {
+        // Canonical Optical Manager format: storedPrice is ex-GST base unit price
+        const grossEx = qty * storedPrice;
+        const grossInc = totalGstRate > 0 ? grossEx * (1 + totalGstRate / 100) : grossEx;
+        sellingPrice = qty !== 0 ? Number((grossInc / qty).toFixed(2)) : storedPrice;
+        inclusiveDisc = Math.max(0, Number((grossInc - total).toFixed(2)));
+      }
 
       return {
         id: item.id,
@@ -135,9 +172,11 @@ export function EditOrderForm({
         description: item.description,
         sku: item.sku || "",
         quantity: qty,
-        unitPrice: price,
+        unitPrice: baseUnitPrice,
+        sellingPrice,
         discountPercent: discPct,
-        discountAmount: discAmt,
+        discountAmount: baseDiscAmt,
+        inclusiveDiscountAmount: inclusiveDisc,
         cgstPercent: cgstPct,
         cgstAmount: cgstAmt,
         sgstPercent: sgstPct,
@@ -211,55 +250,111 @@ export function EditOrderForm({
     }
   };
 
-  // Line Item Update Logic with Bi-Directional Discounts and Tax Sync
-  const updateLineItem = (index: number, updates: Partial<EditableLineItem>) => {
-    setLineItems((prev) => {
-      const next = [...prev];
-      const cur = { ...next[index], ...updates };
+  const recalculateEditRow = (
+    item: EditableLineItem,
+    updates: Partial<EditableLineItem>,
+    activeRule: "EXCLUDE" | "INCLUDE"
+  ): EditableLineItem => {
+    const cur = { ...item, ...updates };
+    const qty = typeof cur.quantity === "number" ? Math.max(0, cur.quantity) : 0;
+    const cgstRate = typeof cur.cgstPercent === "number" ? Math.max(0, cur.cgstPercent) : 0;
+    const sgstRate = typeof cur.sgstPercent === "number" ? Math.max(0, cur.sgstPercent) : 0;
+    const igstRate = typeof cur.igstPercent === "number" ? Math.max(0, cur.igstPercent) : 0;
+    const totalGstRate = Number((cgstRate + sgstRate + igstRate).toFixed(2));
 
-      const qty = typeof cur.quantity === "number" ? Math.max(0, cur.quantity) : 0;
-      const price = typeof cur.unitPrice === "number" ? Math.max(0, cur.unitPrice) : 0;
-      const lineSubtotal = qty * price;
+    if (activeRule === "INCLUDE") {
+      const selling =
+        updates.sellingPrice !== undefined
+          ? Math.max(0, typeof updates.sellingPrice === "number" ? updates.sellingPrice : 0)
+          : updates.unitPrice !== undefined
+          ? Math.max(0, typeof updates.unitPrice === "number" ? updates.unitPrice : 0)
+          : Math.max(0, Number(cur.sellingPrice) || Number(cur.unitPrice) || 0);
+      cur.sellingPrice = selling;
+      const grossInc = Number((qty * selling).toFixed(2));
 
-      // Handle Discount sync
-      let discAmt = typeof cur.discountAmount === "number" ? cur.discountAmount : 0;
+      let discInc = Math.max(0, Number(cur.inclusiveDiscountAmount) || 0);
       let discPct = typeof cur.discountPercent === "number" ? cur.discountPercent : 0;
 
       if (updates.discountPercent !== undefined) {
         discPct = Math.max(0, Math.min(100, typeof updates.discountPercent === "number" ? updates.discountPercent : 0));
-        discAmt = Number(((lineSubtotal * discPct) / 100).toFixed(2));
-      } else if (updates.discountAmount !== undefined) {
-        discAmt = Math.max(0, Math.min(lineSubtotal, typeof updates.discountAmount === "number" ? updates.discountAmount : 0));
-        discPct = lineSubtotal > 0 ? Number(((discAmt / lineSubtotal) * 100).toFixed(2)) : 0;
-      } else if (updates.quantity !== undefined || updates.unitPrice !== undefined) {
-        // Price/Qty changed, maintain percentage if defined
-        if (discPct > 0) {
-          discAmt = Number(((lineSubtotal * discPct) / 100).toFixed(2));
-        } else {
-          discAmt = Math.min(discAmt, lineSubtotal);
-        }
+        discInc = Number(((grossInc * discPct) / 100).toFixed(2));
+      } else if (updates.inclusiveDiscountAmount !== undefined || updates.discountAmount !== undefined) {
+        const rawAmt =
+          updates.inclusiveDiscountAmount !== undefined
+            ? updates.inclusiveDiscountAmount
+            : typeof updates.discountAmount === "number"
+            ? updates.discountAmount
+            : 0;
+        discInc = grossInc > 0 ? Math.min(grossInc, Math.max(0, rawAmt)) : 0;
+        discPct = grossInc > 0 ? Number(Math.min(100, (discInc / grossInc) * 100).toFixed(2)) : 0;
+      } else if (updates.quantity !== undefined || updates.sellingPrice !== undefined) {
+        discInc = discPct > 0 ? Number(((grossInc * discPct) / 100).toFixed(2)) : Math.min(discInc, grossInc);
       }
 
+      const targetTotal = Number(Math.max(0, grossInc - discInc).toFixed(2));
+      const taxable = totalGstRate > 0 ? Number((targetTotal / (1 + totalGstRate / 100)).toFixed(2)) : targetTotal;
+      const totalTax = Number(Math.max(0, targetTotal - taxable).toFixed(2));
+      const undiscountedBase = totalGstRate > 0 ? Number((grossInc / (1 + totalGstRate / 100)).toFixed(2)) : grossInc;
+
+      cur.unitPrice = qty > 0 ? Number((undiscountedBase / qty).toFixed(4)) : selling;
       cur.discountPercent = discPct;
-      cur.discountAmount = discAmt;
+      cur.inclusiveDiscountAmount = discInc;
+      cur.discountAmount = Number(Math.max(0, undiscountedBase - taxable).toFixed(2));
+      cur.taxableSubtotal = taxable;
+      cur.cgstAmount = totalGstRate > 0 ? Number(((totalTax * cgstRate) / totalGstRate).toFixed(2)) : 0;
+      cur.sgstAmount = totalGstRate > 0 ? Number(((totalTax * sgstRate) / totalGstRate).toFixed(2)) : 0;
+      cur.igstAmount = totalGstRate > 0 ? Number(Math.max(0, totalTax - cur.cgstAmount - cur.sgstAmount).toFixed(2)) : 0;
+      cur.rowTotal = targetTotal;
+      return cur;
+    }
 
-      const taxable = Math.max(0, lineSubtotal - discAmt);
-      cur.taxableSubtotal = Number(taxable.toFixed(2));
+    const price = typeof cur.unitPrice === "number" ? Math.max(0, cur.unitPrice) : 0;
+    const lineSubtotal = qty * price;
+    let discAmt = typeof cur.discountAmount === "number" ? cur.discountAmount : 0;
+    let discPct = typeof cur.discountPercent === "number" ? cur.discountPercent : 0;
 
-      // Calculate Taxes
-      const cgstRate = typeof cur.cgstPercent === "number" ? Math.max(0, cur.cgstPercent) : 0;
-      const sgstRate = typeof cur.sgstPercent === "number" ? Math.max(0, cur.sgstPercent) : 0;
-      const igstRate = typeof cur.igstPercent === "number" ? Math.max(0, cur.igstPercent) : 0;
+    if (updates.discountPercent !== undefined) {
+      discPct = Math.max(0, Math.min(100, typeof updates.discountPercent === "number" ? updates.discountPercent : 0));
+      discAmt = Number(((lineSubtotal * discPct) / 100).toFixed(2));
+    } else if (updates.discountAmount !== undefined) {
+      discAmt = Math.max(0, Math.min(lineSubtotal, typeof updates.discountAmount === "number" ? updates.discountAmount : 0));
+      discPct = lineSubtotal > 0 ? Number(((discAmt / lineSubtotal) * 100).toFixed(2)) : 0;
+    } else if (updates.quantity !== undefined || updates.unitPrice !== undefined) {
+      discAmt = discPct > 0 ? Number(((lineSubtotal * discPct) / 100).toFixed(2)) : Math.min(discAmt, lineSubtotal);
+    }
 
-      cur.cgstAmount = Number((taxable * (cgstRate / 100)).toFixed(2));
-      cur.sgstAmount = Number((taxable * (sgstRate / 100)).toFixed(2));
-      cur.igstAmount = Number((taxable * (igstRate / 100)).toFixed(2));
+    cur.discountPercent = discPct;
+    cur.discountAmount = discAmt;
+    const taxable = Math.max(0, lineSubtotal - discAmt);
+    cur.taxableSubtotal = Number(taxable.toFixed(2));
+    cur.cgstAmount = Number((taxable * (cgstRate / 100)).toFixed(2));
+    cur.sgstAmount = Number((taxable * (sgstRate / 100)).toFixed(2));
+    cur.igstAmount = Number((taxable * (igstRate / 100)).toFixed(2));
+    cur.rowTotal = Number((taxable + cur.cgstAmount + cur.sgstAmount + cur.igstAmount).toFixed(2));
+    cur.sellingPrice = qty > 0 ? Number((cur.rowTotal / qty).toFixed(2)) : price;
+    cur.inclusiveDiscountAmount = Number(((qty * Number(cur.sellingPrice || 0)) - cur.rowTotal).toFixed(2));
+    return cur;
+  };
 
-      cur.rowTotal = Number((taxable + cur.cgstAmount + cur.sgstAmount + cur.igstAmount).toFixed(2));
+  // Line Item Update Logic with Bi-Directional Discounts and Tax Sync
+  const updateLineItem = (index: number, updates: Partial<EditableLineItem>) => {
+    setLineItems((prev) =>
+      prev.map((item, idx) => (idx === index ? recalculateEditRow(item, updates, taxRule) : item))
+    );
+  };
 
-      next[index] = cur;
-      return next;
-    });
+  const handleEditTaxRuleChange = (nextRule: "EXCLUDE" | "INCLUDE") => {
+    setTaxRule(nextRule);
+    setLineItems((prev) =>
+      prev.map((item) => {
+        const base = Number(item.sellingPrice ?? item.unitPrice) || 0;
+        return recalculateEditRow(
+          item,
+          nextRule === "INCLUDE" ? { sellingPrice: base } : { unitPrice: base, sellingPrice: base },
+          nextRule
+        );
+      })
+    );
   };
 
   // Add Product Item Row
@@ -272,8 +367,10 @@ export function EditOrderForm({
         sku: "",
         quantity: 1,
         unitPrice: 0,
+        sellingPrice: 0,
         discountPercent: 0,
         discountAmount: 0,
+        inclusiveDiscountAmount: 0,
         cgstPercent: 0,
         cgstAmount: 0,
         sgstPercent: 0,
@@ -332,7 +429,7 @@ export function EditOrderForm({
       inventoryId: product.id,
       description: `${product.brand ? product.brand + " " : ""}${product.name || ""}${product.model ? " (" + product.model + ")" : ""}`.trim(),
       sku: product.sku || "",
-      unitPrice: price,
+      ...(taxRule === "INCLUDE" ? { sellingPrice: price } : { unitPrice: price, sellingPrice: price }),
       cgstPercent: halfTax,
       sgstPercent: halfTax,
       igstPercent: 0,
@@ -396,7 +493,7 @@ export function EditOrderForm({
           pincode: pincode.trim() || null,
         },
         soldBy: soldBy.trim() || null,
-        createdAt: billingDateTime,
+        createdAt: safeToISOTimestamp(billingDateTime) || billingDateTime,
         estimatedDelivery: estimatedDelivery || null,
         fulfillmentStatus,
         notes: notes.trim() || null,
@@ -829,14 +926,25 @@ export function EditOrderForm({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={handleAddItemRow}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-[#0a52c3] hover:bg-blue-100 font-bold text-xs border border-blue-200 transition-all cursor-pointer shadow-xs"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Add Item Row</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="GST Mode"
+              value={taxRule}
+              onChange={(e) => handleEditTaxRuleChange(e.target.value as "EXCLUDE" | "INCLUDE")}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold border bg-white text-slate-700 border-slate-200 hover:border-[#0a52c3] focus:outline-none focus:ring-2 focus:ring-[#0a52c3]/20 cursor-pointer"
+            >
+              <option value="EXCLUDE">GST: Excluded</option>
+              <option value="INCLUDE">GST: Included</option>
+            </select>
+            <button
+              type="button"
+              onClick={handleAddItemRow}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-[#0a52c3] hover:bg-blue-100 font-bold text-xs border border-blue-200 transition-all cursor-pointer shadow-xs"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add Item Row</span>
+            </button>
+          </div>
         </div>
 
         {/* High-density Line Items Table */}
@@ -949,16 +1057,19 @@ export function EditOrderForm({
                     />
                   </td>
 
-                  {/* Unit Price */}
+                  {/* Price (MRP Inclusive when INCLUDE, Base when EXCLUDE) */}
                   <td className="px-3 py-2.5 text-right">
                     <Input
                       type="number"
                       step="any"
                       min={0}
-                      value={item.unitPrice}
+                      value={taxRule === "INCLUDE" ? item.sellingPrice : item.unitPrice}
                       onChange={(e) => {
                         const val = e.target.value === "" ? "" : parseFloat(e.target.value);
-                        updateLineItem(idx, { unitPrice: val });
+                        updateLineItem(
+                          idx,
+                          taxRule === "INCLUDE" ? { sellingPrice: val } : { unitPrice: val }
+                        );
                       }}
                       className="h-8 text-xs font-bold text-right w-24 ml-auto"
                       required
@@ -996,10 +1107,19 @@ export function EditOrderForm({
                         type="number"
                         step="any"
                         min={0}
-                        value={item.discountAmount}
+                        value={
+                          taxRule === "INCLUDE"
+                            ? item.inclusiveDiscountAmount ?? item.discountAmount
+                            : item.discountAmount
+                        }
                         onChange={(e) => {
                           const val = e.target.value === "" ? 0 : parseFloat(e.target.value);
-                          updateLineItem(idx, { discountAmount: val });
+                          updateLineItem(
+                            idx,
+                            taxRule === "INCLUDE"
+                              ? { inclusiveDiscountAmount: val }
+                              : { discountAmount: val }
+                          );
                         }}
                         className="h-8 text-[11px] font-bold text-right pl-4"
                       />

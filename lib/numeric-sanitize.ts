@@ -270,6 +270,7 @@ export interface SanitizedClinicalMeta {
     leftPrism?: string | null;
   };
   sourceOrderNo?: string | null;
+  invoiceId?: string | null;
   rawPresNo?: string | null;
   rawAnomalies?: string[] | null;
 }
@@ -325,6 +326,9 @@ export function sanitizeClinicalMeta(meta: unknown): SanitizedClinicalMeta | nul
 
   if (typeof raw.sourceOrderNo === "string" && raw.sourceOrderNo.trim()) {
     out.sourceOrderNo = raw.sourceOrderNo.trim().slice(0, 80);
+  }
+  if (typeof raw.invoiceId === "string" && raw.invoiceId.trim()) {
+    out.invoiceId = raw.invoiceId.trim().slice(0, 80);
   }
   if (typeof raw.rawPresNo === "string" && raw.rawPresNo.trim()) {
     out.rawPresNo = raw.rawPresNo.trim().slice(0, 80);

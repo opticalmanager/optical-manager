@@ -20,6 +20,7 @@ import { CategoryGstRatesSettings } from "@/components/shop/CategoryGstRatesSett
 import { DocumentSeriesSettings } from "@/components/shop/DocumentSeriesSettings";
 import { generateShopPairingKeyAction, checkDesktopAssistantStatusAction, triggerDesktopAssistantDisconnectAction } from "@/actions/desktop-wa.actions";
 import { getStateFromGSTIN } from "@/utils/gstin";
+import { parseShopSettings } from "@/utils/shop-settings";
 import type { SocialReviewLinksSettings } from "@/types";
 import { SocialReviewPills, GoogleColorIcon, InstagramColorIcon, normalizeInstagramUrl } from "@/components/shop/SocialReviewLinks";
 
@@ -87,6 +88,8 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
   const [bankAccountNumber, setBankAccountNumber] = useState(shop?.bankAccountNumber || "");
   const [bankIfsc, setBankIfsc] = useState(shop?.bankIfsc || "");
 
+  const parsedShopSettings = parseShopSettings(shop?.settings);
+
   // 2. Business Hours state
   const defaultHours = {
     monday: { open: "09:00", close: "21:00", closed: false },
@@ -97,23 +100,27 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
     saturday: { open: "09:00", close: "21:00", closed: false },
     sunday: { open: "10:00", close: "18:00", closed: true },
   };
-  const [hours, setHours] = useState<any>(shop?.settings?.businessHours || defaultHours);
+  const [hours, setHours] = useState<any>(parsedShopSettings.businessHours || defaultHours);
 
   // 3. Tax / GST state
-  const [taxationLogic, setTaxationLogic] = useState<"inclusive" | "exclusive">(shop?.settings?.taxationLogic || "inclusive");
-  const [gstRates, setGstRates] = useState<number[]>(shop?.settings?.gstRates || [5, 12, 18, 28]);
+  const [taxationLogic, setTaxationLogic] = useState<"inclusive" | "exclusive">(
+    parsedShopSettings.taxationLogic || "inclusive"
+  );
+  const [gstRates, setGstRates] = useState<number[]>(parsedShopSettings.gstRates || [5, 12, 18, 28]);
   const [newGstRate, setNewGstRate] = useState("");
 
 
 
   // 5. WhatsApp Customizer state
-  const [whatsappTemplates, setWhatsappTemplates] = useState<any>(shop?.settings?.whatsappTemplates || DEFAULT_WHATSAPP_TEMPLATES);
+  const [whatsappTemplates, setWhatsappTemplates] = useState<any>(
+    parsedShopSettings.whatsappTemplates || DEFAULT_WHATSAPP_TEMPLATES
+  );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("order_form_sent");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // 5B. Shop Desktop Assistant Pairing state & Dispatch Mode
   const [whatsappDispatchMode, setWhatsappDispatchMode] = useState<"whatsapp_web" | "desktop_assistant" | "official_api">(
-    shop?.settings?.whatsappDispatchMode || "whatsapp_web"
+    parsedShopSettings.whatsappDispatchMode || "whatsapp_web"
   );
   const [shopPairingKey, setShopPairingKey] = useState("");
   const [isShopDesktopOnline, setIsShopDesktopOnline] = useState(false);

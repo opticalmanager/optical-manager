@@ -571,7 +571,10 @@ export async function getOrdersDashboardData(params: {
       const relatedItems = itemsRaw.filter((item) => item.invoiceId === o.invoiceId);
       const relatedReceipts = receiptsRaw.filter((r) => r.invoiceId === o.invoiceId);
       const customerRxs = rxByCustomerMap.get(o.customerId) || [];
-      const matchedRx = resolveOrderPrescriptionPair(customerRxs, o.createdAt);
+      const matchedRx = resolveOrderPrescriptionPair(customerRxs, o.createdAt, {
+        orderNumber: o.orderNumber,
+        invoiceId: o.invoiceId,
+      });
 
       const skus: SKUDetail[] = relatedItems.map((item) => ({
         description: item.description,

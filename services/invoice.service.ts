@@ -10,6 +10,7 @@ import {
   formatDocumentNumber,
   extractTrailingSerial,
 } from "@/utils/document-series";
+import { parseShopSettings } from "@/utils/shop-settings";
 
 /**
  * Generate a sequential invoice number supporting custom series or standard INV-shopNum-YYYY-NNNN.
@@ -44,7 +45,7 @@ export async function generateInvoiceNumber(
   const shopNum = shopIndex !== -1 ? shopIndex + 1 : 1;
 
   // Retrieve custom configuration or fall back to standard default
-  const customConfig = (shop.settings as any)?.documentSeries?.invoice;
+  const customConfig = parseShopSettings(shop.settings)?.documentSeries?.invoice;
   const config = customConfig
     ? { ...DEFAULT_DOCUMENT_SERIES.invoice, ...customConfig }
     : DEFAULT_DOCUMENT_SERIES.invoice;
@@ -158,7 +159,7 @@ export async function generateBatchInvoiceNumbers(
   const shopIndex = orgShops.findIndex((s: any) => s.id === shopId);
   const shopNum = shopIndex !== -1 ? shopIndex + 1 : 1;
 
-  const customConfig = (shop.settings as any)?.documentSeries?.invoice;
+  const customConfig = parseShopSettings(shop.settings)?.documentSeries?.invoice;
   const config = customConfig
     ? { ...DEFAULT_DOCUMENT_SERIES.invoice, ...customConfig }
     : DEFAULT_DOCUMENT_SERIES.invoice;

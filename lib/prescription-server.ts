@@ -1,5 +1,5 @@
 import { prescriptions, type PrescriptionClinicalMeta } from "@/db/schema/prescriptions";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { sanitizeClinicalMeta, sanitizePrescriptionRow, isZeroNumericToken } from "./numeric-sanitize";
 import { safeToISODate } from "./invoice-helpers";
 
@@ -52,6 +52,7 @@ export interface PersistMultiModePrescriptionInput {
   rxNumber?: string | null;
   rxCategory?: string | null;
   timestampOverride?: Date;
+  onInsertedIds?: (ids: string[]) => void;
 }
 
 function extractClinicalMeta(raw: RawPrescriptionModePayload): PrescriptionClinicalMeta | null {
@@ -178,6 +179,7 @@ export async function persistMultiModePrescriptions(
   input: PersistMultiModePrescriptionInput
 ): Promise<string | null> {
   let primaryInsertedId: string | null = null;
+  const insertedIds: string[] = [];
   const rawCategory = String(input.rxCategory || "SPECTACLES").toUpperCase();
 
   // 1. Primary Distance / Spectacles or legacy single-mode CL
@@ -192,7 +194,10 @@ export async function persistMultiModePrescriptions(
       .insert(prescriptions)
       .values(buildRowValues(input.distancePrescription, input, "DISTANCE", distCategory))
       .returning({ id: prescriptions.id });
-    if (!primaryInsertedId && inserted?.id) primaryInsertedId = inserted.id;
+    if (inserted?.id) {
+      insertedIds.push(inserted.id);
+      if (!primaryInsertedId) primaryInsertedId = inserted.id;
+    }
   }
 
   // 2. Near Prescription
@@ -202,7 +207,10 @@ export async function persistMultiModePrescriptions(
       .insert(prescriptions)
       .values(buildRowValues(input.nearPrescription, input, "NEAR", nearCategory))
       .returning({ id: prescriptions.id });
-    if (!primaryInsertedId && inserted?.id) primaryInsertedId = inserted.id;
+    if (inserted?.id) {
+      insertedIds.push(inserted.id);
+      if (!primaryInsertedId) primaryInsertedId = inserted.id;
+    }
   }
 
   // 3. Dedicated Contact Lens Prescription (alongside Spectacles Distance/Near)
@@ -215,10 +223,46 @@ export async function persistMultiModePrescriptions(
       .insert(prescriptions)
       .values(buildRowValues(input.contactLensPrescription, input, "DISTANCE", "CONTACT_LENS"))
       .returning({ id: prescriptions.id });
-    if (!primaryInsertedId && inserted?.id) primaryInsertedId = inserted.id;
+    if (inserted?.id) {
+      insertedIds.push(inserted.id);
+      if (!primaryInsertedId) primaryInsertedId = inserted.id;
+    }
+  }
+
+  if (input.onInsertedIds && insertedIds.length > 0) {
+    input.onInsertedIds(insertedIds);
   }
 
   return primaryInsertedId;
+}
+
+/**
+ * Stamps newly created prescription rows with exact orderNumber & invoiceId linkage
+ * inside clinicalMeta so Order Form / Invoice / Rx Views never pull stale historical visits.
+ */
+export async function linkPrescriptionsToOrder(
+  tx: any,
+  prescriptionIds: string[],
+  orderNumber: string,
+  invoiceId: string
+): Promise<void> {
+  if (!prescriptionIds || prescriptionIds.length === 0) return;
+  const rows = await tx
+    .select({ id: prescriptions.id, clinicalMeta: prescriptions.clinicalMeta })
+    .from(prescriptions)
+    .where(inArray(prescriptions.id, prescriptionIds));
+
+  for (const row of rows) {
+    const nextMeta = sanitizeClinicalMeta({
+      ...(row.clinicalMeta || {}),
+      sourceOrderNo: orderNumber,
+      invoiceId,
+    });
+    await tx
+      .update(prescriptions)
+      .set({ clinicalMeta: nextMeta })
+      .where(eq(prescriptions.id, row.id));
+  }
 }
 
 /**

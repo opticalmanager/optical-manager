@@ -68,6 +68,10 @@ export interface MultiModePrescriptionState {
   specsNear: ClinicalPrescriptionValues;
   contactLens: ClinicalPrescriptionValues;
   nearIsOverridden?: boolean;
+  /** True when hydrated from a customer's past exam so untouched unselected modes do not leak into a new order. */
+  hydratedFromPast?: boolean;
+  /** Tracks which mode tabs the user actively modified during this form session. */
+  touchedModes?: Partial<Record<CanonicalRxTypeCode, boolean>>;
 }
 
 export function emptyClinicalEyeValues(defaultPd = ""): ClinicalPrescriptionValues {
@@ -240,6 +244,8 @@ export function examGroupToMultiModeState(
     specsNear,
     contactLens,
     nearIsOverridden: Boolean(group.specsNear && hasModeClinicalValues(specsNear)),
+    hydratedFromPast: true,
+    touchedModes: {},
   };
 }
 
@@ -295,23 +301,54 @@ export function buildMultiModeRxSubmission(state: MultiModePrescriptionState) {
   const hasCl = hasModeClinicalValues(state.contactLens);
   const activeTab = normalizeRxTypeCode(state.activeTab);
 
-  const distEnabled = hasSpecs || (activeTab !== "NEAR" && activeTab !== "CONTACT_LENS") || (!hasNear && !hasCl);
-  const nearEnabled = hasNear || activeTab === "NEAR";
-  const clEnabled = hasCl || activeTab === "CONTACT_LENS";
+  let includeSpecs = hasSpecs;
+  let includeNear = hasNear;
+  let includeCl = hasCl;
+
+  if (state.hydratedFromPast) {
+    const touched = state.touchedModes || {};
+    const specsTouched = Boolean(touched.SPECTACLES || touched.DISTANCE);
+    const nearTouched = Boolean(touched.NEAR);
+    const clTouched = Boolean(touched.CONTACT_LENS);
+    const anyTouched = specsTouched || nearTouched || clTouched;
+
+    if (anyTouched) {
+      includeSpecs = hasSpecs && specsTouched;
+      includeNear = hasNear && (nearTouched || (specsTouched && activeTab !== "CONTACT_LENS"));
+      includeCl = hasCl && clTouched;
+    } else {
+      // Unedited preloaded exam: submit strictly what matches the active tab view
+      includeSpecs = hasSpecs && (activeTab === "SPECTACLES" || activeTab === "DISTANCE");
+      includeNear =
+        hasNear &&
+        (activeTab === "NEAR" || activeTab === "SPECTACLES" || activeTab === "DISTANCE");
+      includeCl = hasCl && activeTab === "CONTACT_LENS";
+    }
+  }
+
+  const distEnabled = includeSpecs;
+  const nearEnabled = includeNear;
+  const clEnabled = includeCl;
+
+  let resolvedCategory: CanonicalRxTypeCode = activeTab;
+  if (includeSpecs) {
+    resolvedCategory = activeTab === "DISTANCE" ? "DISTANCE" : "SPECTACLES";
+  } else if (includeCl) {
+    resolvedCategory = "CONTACT_LENS";
+  } else if (includeNear) {
+    resolvedCategory = "NEAR";
+  }
 
   return {
     distanceEnabled: distEnabled,
     nearEnabled,
     contactLensEnabled: clEnabled,
-    distancePrescription:
-      hasSpecs || (!hasNear && !hasCl)
-        ? clinicalValuesToPayloadRow(state.specsDistance)
-        : activeTab === "CONTACT_LENS"
-        ? clinicalValuesToPayloadRow(state.contactLens)
-        : undefined,
+    distancePrescription: includeSpecs
+      ? clinicalValuesToPayloadRow(state.specsDistance)
+      : undefined,
     nearPrescription: nearEnabled ? clinicalValuesToPayloadRow(state.specsNear) : undefined,
     contactLensPrescription: clEnabled ? clinicalValuesToPayloadRow(state.contactLens) : undefined,
-    rxCategory: hasSpecs ? (activeTab === "DISTANCE" ? "DISTANCE" : "SPECTACLES") : activeTab,
+    rxCategory: resolvedCategory,
   };
 }
 
@@ -538,10 +575,23 @@ export function ClinicalPrescriptionCard({
         updatedSlice.leftDia = val;
       }
 
+      const touchedKey: CanonicalRxTypeCode =
+        targetKey === "contactLens"
+          ? "CONTACT_LENS"
+          : targetKey === "specsNear"
+          ? "NEAR"
+          : activeTab === "DISTANCE"
+          ? "DISTANCE"
+          : "SPECTACLES";
+
       onModeValuesChange({
         ...mv,
         [targetKey]: updatedSlice,
         ...(targetKey === "specsNear" ? { nearIsOverridden: true } : {}),
+        touchedModes: {
+          ...(mv.touchedModes || {}),
+          [touchedKey]: true,
+        },
       });
       return;
     }
@@ -605,11 +655,29 @@ export function ClinicalPrescriptionCard({
     } else if (isMultiMode && onModeValuesChange && modeValues) {
       const targetKey: "specsDistance" | "specsNear" | "contactLens" =
         activeTab === "CONTACT_LENS" ? "contactLens" : activeTab === "NEAR" ? "specsNear" : "specsDistance";
-      onModeValuesChange({
+      const clearedTouched = { ...(modeValues.touchedModes || {}) };
+      if (targetKey === "contactLens") {
+        delete clearedTouched.CONTACT_LENS;
+      } else if (targetKey === "specsNear") {
+        delete clearedTouched.NEAR;
+      } else {
+        delete clearedTouched.SPECTACLES;
+        delete clearedTouched.DISTANCE;
+      }
+      const nextState: MultiModePrescriptionState = {
         ...modeValues,
         [targetKey]: emptyClinicalEyeValues(),
         ...(targetKey === "specsNear" ? { nearIsOverridden: false } : {}),
-      });
+        touchedModes: clearedTouched,
+      };
+      if (
+        !hasModeClinicalValues(nextState.specsDistance) &&
+        !hasModeClinicalValues(nextState.specsNear) &&
+        !hasModeClinicalValues(nextState.contactLens)
+      ) {
+        nextState.hydratedFromPast = false;
+      }
+      onModeValuesChange(nextState);
     } else if (onChange) {
       onChange({
         ...values,

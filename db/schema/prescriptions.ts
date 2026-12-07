@@ -33,6 +33,7 @@ export interface PrescriptionClinicalMeta {
     leftPrism?: string | null;
   };
   sourceOrderNo?: string | null;
+  invoiceId?: string | null;
   rawPresNo?: string | null;
   rawAnomalies?: string[] | null;
 }

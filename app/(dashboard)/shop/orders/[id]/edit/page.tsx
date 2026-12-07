@@ -3,6 +3,8 @@ import { getCurrentUser } from "@/services/auth.service";
 import { getOrderForEdit } from "@/services/order.service";
 import { canUserEditOrders, canUserDeleteOrders } from "@/utils/permissions";
 import { EditOrderForm } from "@/components/shop/EditOrderForm";
+import { getShopById } from "@/services/shop.service";
+import { resolveShopTaxRule } from "@/utils/shop-settings";
 
 export const metadata = {
   title: "Edit Order | Clarity Eyecare",
@@ -49,9 +51,21 @@ export default async function EditOrderPage({
     redirect("/shop/orders?error=sister_branch_read_only");
   }
 
+  let initialTaxRule: "EXCLUDE" | "INCLUDE" = "EXCLUDE";
+  try {
+    const orderShop = await getShopById(orderData.order.shopId, user.organizationId);
+    initialTaxRule = resolveShopTaxRule(orderShop?.settings);
+  } catch {
+    initialTaxRule = "EXCLUDE";
+  }
+
   return (
     <div className="max-w-[1400px] mx-auto pb-16 space-y-6 text-slate-900">
-      <EditOrderForm initialData={orderData} canDeleteOrders={canDelete} />
+      <EditOrderForm
+        initialData={orderData}
+        canDeleteOrders={canDelete}
+        initialTaxRule={initialTaxRule}
+      />
     </div>
   );
 }

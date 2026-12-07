@@ -438,33 +438,128 @@ export function groupPrescriptionsByExamVisit(
   return Array.from(groupsMap.values());
 }
 
+export interface OrderPrescriptionMatchOptions {
+  orderNumber?: string | null;
+  invoiceId?: string | null;
+}
+
+function buildResolvedPairFromSlots(slots: {
+  distRx: Prescription | null;
+  nearRx: Prescription | null;
+  specsDistRx: Prescription | null;
+  contactLensRx: Prescription | null;
+}): ResolvedOrderPrescriptionPair {
+  const { distRx, nearRx, specsDistRx, contactLensRx } = slots;
+  const hasDistanceRx = hasPopulatedRxValues(distRx);
+  const hasNearRx = hasPopulatedRxValues(nearRx);
+  const hasContactLensRx = hasPopulatedRxValues(contactLensRx);
+
+  return {
+    distRx,
+    nearRx,
+    specsDistRx,
+    contactLensRx,
+    metaRx: specsDistRx || distRx || nearRx || contactLensRx,
+    hasDistanceRx,
+    hasNearRx,
+    hasContactLensRx,
+    hasPrescription: hasDistanceRx || hasNearRx || hasContactLensRx,
+  };
+}
+
+function aggregateOrderRowsToPair(rowsDesc: Prescription[]): ResolvedOrderPrescriptionPair {
+  let distRx: Prescription | null = null;
+  let specsDistRx: Prescription | null = null;
+  let contactLensRx: Prescription | null = null;
+  let nearRx: Prescription | null = null;
+
+  for (const rx of rowsDesc) {
+    if (!hasPopulatedRxValues(rx)) continue;
+    const isCl = normalizeRxTypeCode(rx.rxCategory, rx.prescriptionType) === "CONTACT_LENS";
+    if (isCl) {
+      if (!contactLensRx) contactLensRx = rx;
+      if (rx.prescriptionType === "DISTANCE" && !distRx) distRx = rx;
+    } else if (rx.prescriptionType === "DISTANCE") {
+      if (!specsDistRx) specsDistRx = rx;
+      distRx = specsDistRx;
+    }
+    if (rx.prescriptionType === "NEAR" && !nearRx) nearRx = rx;
+  }
+
+  return buildResolvedPairFromSlots({ distRx, nearRx, specsDistRx, contactLensRx });
+}
+
 /**
  * Resolves the paired Distance + Near clinical prescriptions belonging to a specific order/visit.
  * Preserves Contact Lens rows alongside Spectacles without letting either overwrite the other.
  */
 export function resolveOrderPrescriptionPair(
   prescriptions: Prescription[] | null | undefined,
-  referenceDate?: Date | string | null
+  referenceDate?: Date | string | null,
+  options?: OrderPrescriptionMatchOptions
 ): ResolvedOrderPrescriptionPair {
   const list = Array.isArray(prescriptions) ? prescriptions : [];
   if (list.length === 0) {
-    return {
+    return buildResolvedPairFromSlots({
       distRx: null,
       nearRx: null,
       specsDistRx: null,
       contactLensRx: null,
-      metaRx: null,
-      hasDistanceRx: false,
-      hasNearRx: false,
-      hasContactLensRx: false,
-      hasPrescription: false,
-    };
+    });
   }
 
   // Sort newest first so latest exam wins ties deterministically
   const sortedDesc = [...list].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
+
+  // 0. Exact orderNumber / invoiceId linkage via clinicalMeta (prevents any historical visit leakage)
+  const targetOrderNo = options?.orderNumber?.trim();
+  const targetInvoiceId = options?.invoiceId?.trim();
+  if (targetOrderNo || targetInvoiceId) {
+    const exactLinked = sortedDesc.filter((rx) => {
+      if (!hasPopulatedRxValues(rx)) return false;
+      const meta = (rx.clinicalMeta || null) as { sourceOrderNo?: string | null; invoiceId?: string | null } | null;
+      if (!meta) return false;
+      if (targetInvoiceId && meta.invoiceId && meta.invoiceId.trim() === targetInvoiceId) return true;
+      if (targetOrderNo && meta.sourceOrderNo && meta.sourceOrderNo.trim() === targetOrderNo) return true;
+      return false;
+    });
+    if (exactLinked.length > 0) {
+      return aggregateOrderRowsToPair(exactLinked);
+    }
+  }
+
+  // 1. Direct transaction timestamp proximity match (within 10 minutes of order/invoice creation)
+  // Evaluates raw rows directly before visit-key grouping so reused past rxNumber/prescribedAt cannot merge old orders.
+  if (referenceDate) {
+    const refMs = new Date(referenceDate).getTime();
+    if (!isNaN(refMs)) {
+      let closestRow: Prescription | null = null;
+      let closestDiff = Infinity;
+      for (const rx of sortedDesc) {
+        if (!hasPopulatedRxValues(rx)) continue;
+        const createdMs = new Date(rx.createdAt).getTime();
+        if (isNaN(createdMs)) continue;
+        const diff = Math.abs(createdMs - refMs);
+        if (diff <= 10 * 60 * 1000 && diff < closestDiff) {
+          closestDiff = diff;
+          closestRow = rx;
+        }
+      }
+      if (closestRow) {
+        const anchorMs = new Date(closestRow.createdAt).getTime();
+        const sameTxnRows = sortedDesc.filter((rx) => {
+          if (!hasPopulatedRxValues(rx)) return false;
+          const createdMs = new Date(rx.createdAt).getTime();
+          return !isNaN(createdMs) && Math.abs(createdMs - anchorMs) <= 2 * 60 * 1000;
+        });
+        if (sameTxnRows.length > 0) {
+          return aggregateOrderRowsToPair(sameTxnRows);
+        }
+      }
+    }
+  }
 
   const groupsMap = new Map<string, PrescriptionVisitGroup>();
 
@@ -494,7 +589,7 @@ export function resolveOrderPrescriptionPair(
         if (rx.prescriptionType === "DISTANCE" && !existing.distRx) existing.distRx = rx;
       } else if (rx.prescriptionType === "DISTANCE") {
         if (!existing.specsDistRx) existing.specsDistRx = rx;
-        // Spectacles distance takes primary distRx slot over CL if both present
+        // Spectacles distance takes primary distRx slot over CL if both present in same visit
         existing.distRx = existing.specsDistRx;
       }
       if (rx.prescriptionType === "NEAR" && !existing.nearRx) existing.nearRx = rx;
@@ -507,17 +602,12 @@ export function resolveOrderPrescriptionPair(
   );
 
   if (groups.length === 0) {
-    return {
+    return buildResolvedPairFromSlots({
       distRx: null,
       nearRx: null,
       specsDistRx: null,
       contactLensRx: null,
-      metaRx: null,
-      hasDistanceRx: false,
-      hasNearRx: false,
-      hasContactLensRx: false,
-      hasPrescription: false,
-    };
+    });
   }
 
   let matchedGroup: PrescriptionVisitGroup = groups[0];
@@ -526,54 +616,25 @@ export function resolveOrderPrescriptionPair(
     const refMs = new Date(referenceDate).getTime();
     const refDateKey = safeToISODate(referenceDate);
 
-    if (!isNaN(refMs)) {
-      // 1. Exact timestamp proximity match (within 10 minutes of invoice booking)
-      const nearExact = groups.reduce<{ group: PrescriptionVisitGroup | null; diff: number }>(
-        (best, g) => {
-          const diff = Math.abs(g.timestampMs - refMs);
-          if (diff <= 10 * 60 * 1000 && diff < best.diff) {
-            return { group: g, diff };
-          }
-          return best;
-        },
-        { group: null, diff: Infinity }
-      );
-
-      if (nearExact.group) {
-        matchedGroup = nearExact.group;
-      } else if (refDateKey) {
-        // 2. Same calendar day visit match
-        const sameDay = groups.find((g) => g.dateKey === refDateKey);
-        if (sameDay) {
-          matchedGroup = sameDay;
-        } else {
-          // 3. Most recent visit recorded on or before the order date
-          const onOrBefore = groups.find((g) => g.timestampMs <= refMs || g.dateKey <= refDateKey);
-          matchedGroup = onOrBefore || groups[0];
-        }
+    if (!isNaN(refMs) && refDateKey) {
+      // 2. Same calendar day visit match
+      const sameDay = groups.find((g) => g.dateKey === refDateKey);
+      if (sameDay) {
+        matchedGroup = sameDay;
+      } else {
+        // 3. Most recent visit recorded on or before the order date
+        const onOrBefore = groups.find((g) => g.timestampMs <= refMs || g.dateKey <= refDateKey);
+        matchedGroup = onOrBefore || groups[0];
       }
     }
   }
 
-  const distRx = matchedGroup.distRx;
-  const nearRx = matchedGroup.nearRx;
-  const contactLensRx = matchedGroup.contactLensRx;
-  const specsDistRx = matchedGroup.specsDistRx;
-  const hasDistanceRx = hasPopulatedRxValues(distRx);
-  const hasNearRx = hasPopulatedRxValues(nearRx);
-  const hasContactLensRx = hasPopulatedRxValues(contactLensRx);
-
-  return {
-    distRx,
-    nearRx,
-    specsDistRx,
-    contactLensRx,
-    metaRx: specsDistRx || distRx || nearRx || contactLensRx,
-    hasDistanceRx,
-    hasNearRx,
-    hasContactLensRx,
-    hasPrescription: hasDistanceRx || hasNearRx || hasContactLensRx,
-  };
+  return buildResolvedPairFromSlots({
+    distRx: matchedGroup.distRx,
+    nearRx: matchedGroup.nearRx,
+    specsDistRx: matchedGroup.specsDistRx,
+    contactLensRx: matchedGroup.contactLensRx,
+  });
 }
 
 /**
@@ -585,10 +646,11 @@ export function resolveOrderPrescriptionPair(
  */
 export function resolvePrescriptionDisplaySections(
   prescriptions: Prescription[] | null | undefined,
-  referenceDate?: Date | string | null
+  referenceDate?: Date | string | null,
+  options?: OrderPrescriptionMatchOptions
 ): ResolvedPrescriptionDisplay {
-  const { distRx, nearRx, specsDistRx, contactLensRx, metaRx, hasDistanceRx, hasNearRx, hasContactLensRx } =
-    resolveOrderPrescriptionPair(prescriptions, referenceDate);
+  const { distRx, nearRx, contactLensRx, metaRx, hasDistanceRx, hasNearRx, hasContactLensRx } =
+    resolveOrderPrescriptionPair(prescriptions, referenceDate, options);
 
   if (!hasDistanceRx && !hasNearRx && !hasContactLensRx) {
     return {

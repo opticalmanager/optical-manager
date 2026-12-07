@@ -10,6 +10,11 @@ import {
   resolvePrescriptionDisplaySections,
 } from "../lib/prescription-helpers";
 import {
+  buildMultiModeRxSubmission,
+  emptyClinicalEyeValues,
+  type MultiModePrescriptionState,
+} from "../components/shop/ClinicalPrescriptionCard";
+import {
   formatClinicalDiopter,
   formatClinicalAdd,
   formatClinicalAxis,
@@ -332,4 +337,151 @@ test("9. Clinical formatting helpers render ADD 0.00 as '-' and clean Axis degre
   assert.equal(formatClinicalAdd("2.00"), "+2.00");
   assert.equal(formatClinicalAxis("180.0"), "180°");
   assert.equal(formatClinicalAxis("90"), "90°");
+});
+
+test("10. Store 104 regression: exact order linkage & timestamp isolate new CL order from historical Specs/CL rows sharing rxNumber", () => {
+  const orderTime = new Date("2026-12-07T13:39:00.000Z");
+  const historicalSpecs2024 = makeRx({
+    id: "c3c4366c",
+    rxNumber: "2024-2025/CK10196",
+    rxCategory: "SPECTACLES",
+    prescriptionType: "DISTANCE",
+    rightSphere: "-3.00",
+    rightCylinder: "-1.25",
+    rightAxis: "160",
+    leftSphere: "-3.25",
+    leftCylinder: "-1.00",
+    leftAxis: "180",
+    prescribedAt: "2024-05-11",
+    createdAt: new Date("2024-05-11T06:30:00.000Z"),
+  });
+  const historicalSpecsJune = makeRx({
+    id: "3db1893d",
+    rxNumber: "2026-2027/CK10282",
+    rxCategory: "SPECTACLES",
+    prescriptionType: "DISTANCE",
+    rightSphere: "-4.25",
+    rightCylinder: "-1.00",
+    rightAxis: "160",
+    leftSphere: "-4.25",
+    leftCylinder: "-0.75",
+    leftAxis: "180",
+    prescribedAt: "2026-06-19",
+    createdAt: new Date("2026-06-19T06:30:00.000Z"),
+  });
+  const newOrderCl = makeRx({
+    id: "c8cf0bf1",
+    rxNumber: "2026-2027/CK10282",
+    rxCategory: "CONTACT_LENS",
+    prescriptionType: "DISTANCE",
+    rightSphere: "-4.00",
+    rightCylinder: "-0.75",
+    rightAxis: "180",
+    leftSphere: "-4.00",
+    leftCylinder: "-0.75",
+    leftAxis: "180",
+    prescribedAt: "2026-06-19",
+    clinicalMeta: {
+      sourceOrderNo: "ORD-1-2026-0002",
+    } as any,
+    createdAt: orderTime,
+  });
+
+  // Even when prescriptions are sorted DESC (newest first), historical Specs must NEVER override the new CL order
+  const res = resolvePrescriptionDisplaySections(
+    [newOrderCl, historicalSpecsJune, historicalSpecs2024],
+    orderTime,
+    { orderNumber: "ORD-1-2026-0002", invoiceId: "7ae721c9-654b-4dd8-a0f3-5b3d64f05a46" }
+  );
+
+  assert.equal(res.hasPrescription, true);
+  assert.equal(res.sections.length, 1);
+  assert.equal(res.primaryTypeMeta.label, "CONTACT LENS");
+  assert.equal(res.sections[0].rx.id, "c8cf0bf1");
+  assert.equal(res.sections[0].rx.rightSphere, "-4.00");
+  assert.equal(res.sections[0].rx.rightCylinder, "-0.75");
+  assert.equal(res.sections[0].rx.rightAxis, "180");
+
+  // Also test same-day separate orders without sourceOrderNo: morning Specs vs evening CL do not merge
+  const morningSpecs = makeRx({
+    id: "rx-am",
+    rxCategory: "SPECTACLES",
+    prescriptionType: "DISTANCE",
+    rightSphere: "-1.50",
+    leftSphere: "-1.50",
+    prescribedAt: "2026-12-07",
+    createdAt: new Date("2026-12-07T04:30:00.000Z"),
+  });
+  const eveningCl = makeRx({
+    id: "rx-pm",
+    rxCategory: "CONTACT_LENS",
+    prescriptionType: "DISTANCE",
+    rightSphere: "-1.25",
+    leftSphere: "-1.25",
+    prescribedAt: "2026-12-07",
+    createdAt: new Date("2026-12-07T11:30:00.000Z"),
+  });
+  const eveningRes = resolvePrescriptionDisplaySections(
+    [eveningCl, morningSpecs],
+    new Date("2026-12-07T11:31:00.000Z")
+  );
+  assert.equal(eveningRes.sections.length, 1);
+  assert.equal(eveningRes.sections[0].rx.id, "rx-pm");
+  assert.equal(eveningRes.primaryTypeMeta.label, "CONTACT LENS");
+});
+
+test("11. buildMultiModeRxSubmission isolates selected/edited modalities without leaking preloaded historical tabs", () => {
+  const preloadedBothState: MultiModePrescriptionState = {
+    activeTab: "CONTACT_LENS",
+    hydratedFromPast: true,
+    touchedModes: { CONTACT_LENS: true },
+    specsDistance: { ...emptyClinicalEyeValues(), rightSphere: "-4.25", leftSphere: "-4.25" },
+    specsNear: emptyClinicalEyeValues(),
+    contactLens: {
+      ...emptyClinicalEyeValues(),
+      rightSphere: "-4.00",
+      rightCylinder: "-0.75",
+      rightAxis: "180",
+      leftSphere: "-4.00",
+      leftCylinder: "-0.75",
+      leftAxis: "180",
+    },
+    nearIsOverridden: false,
+  };
+
+  const clOnlySub = buildMultiModeRxSubmission(preloadedBothState);
+  assert.equal(clOnlySub.contactLensEnabled, true);
+  assert.equal(clOnlySub.distanceEnabled, false);
+  assert.equal(clOnlySub.nearEnabled, false);
+  assert.equal(clOnlySub.distancePrescription, undefined);
+  assert.equal(clOnlySub.rxCategory, "CONTACT_LENS");
+  assert.equal(clOnlySub.contactLensPrescription?.rightCylinder, "-0.75");
+
+  // Fresh exam with cylindrical Distance + distinct Near keeps ALL selected modes & cylindrical fields
+  const freshDualState: MultiModePrescriptionState = {
+    activeTab: "SPECTACLES",
+    hydratedFromPast: false,
+    specsDistance: {
+      ...emptyClinicalEyeValues(),
+      rightSphere: "-1.00",
+      rightCylinder: "-0.75",
+      rightAxis: "90",
+      leftSphere: "-1.25",
+    },
+    specsNear: {
+      ...emptyClinicalEyeValues(),
+      rightSphere: "+1.50",
+      rightAdd: "+2.50",
+      leftSphere: "+1.25",
+      leftAdd: "+2.50",
+    },
+    contactLens: emptyClinicalEyeValues(),
+    nearIsOverridden: true,
+  };
+  const dualSub = buildMultiModeRxSubmission(freshDualState);
+  assert.equal(dualSub.distanceEnabled, true);
+  assert.equal(dualSub.nearEnabled, true);
+  assert.equal(dualSub.contactLensEnabled, false);
+  assert.equal(dualSub.distancePrescription?.rightCylinder, "-0.75");
+  assert.equal(dualSub.nearPrescription?.rightSphere, "+1.50");
 });

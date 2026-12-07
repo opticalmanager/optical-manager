@@ -3,7 +3,9 @@ import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
 import { NewInvoiceForm } from "@/components/shop/NewInvoiceForm";
 import { db } from "@/lib/drizzle";
+import { shops } from "@/db/schema";
 import { organizationAddons } from "@/db/schema/addons";
+import { resolveShopTaxRule } from "@/utils/shop-settings";
 import { eq, and } from "drizzle-orm";
 
 export const metadata = {
@@ -24,48 +26,56 @@ export default async function NewInvoicePage() {
   }
 
   let isGstAutofetchEnabled = false;
-  if (user?.role === "SUPER_ADMIN") {
-    isGstAutofetchEnabled = true;
-  } else {
-    let orgId = user?.organizationId;
-    if (!orgId && user?.shopId) {
-      try {
-        const { shops } = await import("@/db/schema");
-        const [shop] = await db
-          .select({ organizationId: shops.organizationId })
-          .from(shops)
-          .where(eq(shops.id, user.shopId))
-          .limit(1);
-        if (shop?.organizationId) {
+  let initialTaxRule: "EXCLUDE" | "INCLUDE" = "EXCLUDE";
+  let orgId = user?.organizationId;
+
+  if (user?.shopId) {
+    try {
+      const [shop] = await db
+        .select({
+          organizationId: shops.organizationId,
+          settings: shops.settings,
+        })
+        .from(shops)
+        .where(eq(shops.id, user.shopId))
+        .limit(1);
+      if (shop) {
+        if (!orgId && shop.organizationId) {
           orgId = shop.organizationId;
         }
-      } catch (err) {
-        console.error("[NewInvoicePage] Error resolving shop organization:", err);
+        initialTaxRule = resolveShopTaxRule(shop.settings);
       }
+    } catch (err) {
+      console.error("[NewInvoicePage] Error resolving shop settings:", err);
     }
+  }
 
-    if (orgId) {
-      try {
-        const [addon] = await db
-          .select({ isEnabled: organizationAddons.isEnabled })
-          .from(organizationAddons)
-          .where(
-            and(
-              eq(organizationAddons.organizationId, orgId),
-              eq(organizationAddons.addonKey, "GST_AUTOFETCH")
-            )
+  if (user?.role === "SUPER_ADMIN") {
+    isGstAutofetchEnabled = true;
+  } else if (orgId) {
+    try {
+      const [addon] = await db
+        .select({ isEnabled: organizationAddons.isEnabled })
+        .from(organizationAddons)
+        .where(
+          and(
+            eq(organizationAddons.organizationId, orgId),
+            eq(organizationAddons.addonKey, "GST_AUTOFETCH")
           )
-          .limit(1);
-        isGstAutofetchEnabled = addon?.isEnabled || false;
-      } catch (err) {
-        console.error("[NewInvoicePage] Error fetching GST autofetch addon status:", err);
-      }
+        )
+        .limit(1);
+      isGstAutofetchEnabled = addon?.isEnabled || false;
+    } catch (err) {
+      console.error("[NewInvoicePage] Error fetching GST autofetch addon status:", err);
     }
   }
 
   return (
     <div className="p-0">
-      <NewInvoiceForm isGstAutofetchEnabled={isGstAutofetchEnabled} />
+      <NewInvoiceForm
+        isGstAutofetchEnabled={isGstAutofetchEnabled}
+        initialTaxRule={initialTaxRule}
+      />
     </div>
   );
 }

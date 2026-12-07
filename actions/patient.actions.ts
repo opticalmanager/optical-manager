@@ -12,7 +12,7 @@ import { generateOrderNumber, generateReceiptNumber } from "@/services/receipt.s
 import { patientVisitSchema } from "@/utils/validators";
 import { safeParseDate, safeToISODate } from "@/lib/invoice-helpers";
 import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
-import { persistMultiModePrescriptions, upsertPatientPrescriptionSlot } from "@/lib/prescription-server";
+import { linkPrescriptionsToOrder, persistMultiModePrescriptions, upsertPatientPrescriptionSlot } from "@/lib/prescription-server";
 import { revalidatePath } from "next/cache";
 
 export type ActionResponse = {
@@ -347,10 +347,11 @@ export async function registerPatientAndInvoiceAction(
       const invoiceDateStr = safeToISODate(invoiceTimestamp) || new Date().toISOString().split("T")[0];
 
       const nowMs = Date.now();
-      const rxCreatedAt = invoiceTimestamp.getTime() <= nowMs ? invoiceTimestamp : new Date();
-      const rxDateStr = safeToISODate(data.prescribedAt) || (invoiceTimestamp.getTime() <= nowMs ? invoiceDateStr : new Date().toISOString().split("T")[0]);
+      const rxCreatedAt = invoiceTimestamp.getTime() <= nowMs + 10 * 60 * 1000 ? invoiceTimestamp : new Date();
+      const rxDateStr = safeToISODate(data.prescribedAt) || (invoiceTimestamp.getTime() <= nowMs + 10 * 60 * 1000 ? invoiceDateStr : new Date().toISOString().split("T")[0]);
 
       // 3. Save Prescriptions if enabled
+      const insertedRxIds: string[] = [];
       if (data.prescriptionEnabled) {
         await persistMultiModePrescriptions(tx, {
           customerId: customerRecord.id,
@@ -373,6 +374,7 @@ export async function registerPatientAndInvoiceAction(
           rxNumber: data.rxNumber,
           rxCategory: data.rxCategory,
           timestampOverride: rxCreatedAt,
+          onInsertedIds: (ids) => insertedRxIds.push(...ids),
         });
       }
 
@@ -510,6 +512,10 @@ export async function registerPatientAndInvoiceAction(
           updatedAt: invoiceTimestamp,
         })
         .returning();
+
+      if (insertedRxIds.length > 0) {
+        await linkPrescriptionsToOrder(tx, insertedRxIds, order.orderNumber, invoice.id);
+      }
 
       // 6. Create Invoice Line Items and Decrement Inventory Stock (with Custom Product Auto-Ingestion)
       for (const item of data.invoiceItems!) {

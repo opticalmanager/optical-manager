@@ -1166,3 +1166,12 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Clicking **Dispatch Stock Transfer** atomically reserves/deducts stock at the source store (`PENDING`) and makes a printable A4 **Stock Transfer Challan** available under **Sent Transfers**.
 3. **Receiving & Approving Stock (`Stock Received`)**:
    - The destination branch sees an alert badge on the **Stock Received** button (and Sidebar) -> clicks **Stock Received** -> opens the pending challan -> inspects every optical item & specification -> clicks **Approve & Add to Inventory** to add all transferred items into the branch catalog (or **Reject & Return** with a reason to restore stock to the sender).
+
+---
+
+## 19. Store-Wide GST Inclusive / Exclusive POS & Document Continuity
+1. **Automatic POS GST Mode Activation (`/shop/invoices/new`, `/shop/orders/[id]/edit`)**:
+   - Branches configured with **Inclusive of Tax** in Store Settings (`settings.taxationLogic === "inclusive"`) automatically launch the New Invoice POS and Edit Order editor in **GST: Included** mode (both online and offline via IndexedDB cached branch settings).
+   - Scanning or selecting an item preserves its configured MRP/selling price as the final payable total while automatically extracting the taxable base and CGST/SGST/IGST breakdown inside the price—never adding GST on top of GST-inclusive prices.
+2. **Synced Tax Document Accuracy (`InvoiceDocument`)**:
+   - Both legacy synced GST-inclusive bills (whose line `subtotal` stores net post-discount taxable value) and native POS bills render consistent Taxable Value, CGST/SGST/IGST breakdown, and Grand Total across printed A4 Tax Invoices and Optical Order Forms without double-discounting or artificial round-off offsets.

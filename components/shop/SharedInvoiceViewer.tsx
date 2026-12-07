@@ -27,7 +27,12 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
   const isPrescriptionMode = mode === "PRESCRIPTION";
   const shopDetails = getShopBusinessDetails(data?.shop);
   const storeName = shopDetails.name || (data?.shop as any)?.organizationName || "Optical_Store";
-  const matchedRx = isPrescriptionMode ? resolveOrderPrescriptionPair(data?.prescriptions, data?.invoice?.createdAt) : null;
+  const matchedRx = isPrescriptionMode
+    ? resolveOrderPrescriptionPair(data?.prescriptions, data?.invoice?.createdAt || data?.order?.createdAt, {
+        orderNumber: data?.order?.orderNumber || data?.invoice?.invoiceNumber || null,
+        invoiceId: data?.invoice?.id || null,
+      })
+    : null;
   const docNumber = isPrescriptionMode
     ? (matchedRx?.metaRx?.rxNumber || data?.order?.orderNumber || data?.invoice?.invoiceNumber || "Prescription")
     : isReceiptMode

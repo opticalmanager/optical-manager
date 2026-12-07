@@ -9,6 +9,7 @@ import { eq, and } from "drizzle-orm";
 import type { FormState } from "@/utils/validators";
 import { hasModulePermission } from "@/utils/permissions";
 import { resolveAuthorizedShop } from "@/lib/tenant-guard";
+import { parseShopSettings } from "@/utils/shop-settings";
 import * as z from "zod";
 
 // Zod schema for Shop Profile & Compliance
@@ -112,7 +113,7 @@ export async function updateShopSettingsConfigAction(
       return { success: false, message: "Shop not found." };
     }
 
-    const currentSettings = shop.settings || {};
+    const currentSettings = parseShopSettings(shop.settings);
     const mergedSettings = { ...currentSettings, ...newSettings };
 
     await updateShop(shopId, user.organizationId, {
@@ -177,7 +178,7 @@ export async function updateShopDocumentTemplatesAction(
       };
     });
 
-    const currentSettings = (shop.settings as Record<string, any>) || {};
+    const currentSettings = parseShopSettings(shop.settings) as Record<string, any>;
     const existingDocTemplates = (currentSettings.documentTemplates as Record<string, any>) || {};
     const mergedSettings = {
       ...currentSettings,
@@ -274,7 +275,7 @@ export async function getShopSettingsAction(
         name: shop.name,
         phone: shop.phone,
         address: shop.address || "",
-        settings: shop.settings || {},
+        settings: parseShopSettings(shop.settings),
       },
     };
   } catch (error: any) {

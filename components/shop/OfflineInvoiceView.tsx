@@ -146,11 +146,41 @@ export function OfflineInvoiceView({ queueId }: OfflineInvoiceViewProps) {
       : payload?.prescription
       ? [payload.prescription]
       : [
-          ...(payload?.distancePrescription
-            ? [{ ...payload.distancePrescription, prescriptionType: "DISTANCE" }]
+          ...(payload?.distancePrescription &&
+          !(payload?.prescriptionType?.distance === false && payload?.contactLensPrescription)
+            ? [
+                {
+                  ...payload.distancePrescription,
+                  id: "offline-rx-dist",
+                  prescriptionType: "DISTANCE",
+                  rxCategory:
+                    payload?.rxCategory === "CONTACT_LENS" && !payload?.contactLensPrescription
+                      ? "CONTACT_LENS"
+                      : payload?.rxCategory === "DISTANCE"
+                      ? "DISTANCE"
+                      : "SPECTACLES",
+                },
+              ]
             : []),
           ...(payload?.nearPrescription
-            ? [{ ...payload.nearPrescription, prescriptionType: "NEAR" }]
+            ? [
+                {
+                  ...payload.nearPrescription,
+                  id: "offline-rx-near",
+                  prescriptionType: "NEAR",
+                  rxCategory: "NEAR",
+                },
+              ]
+            : []),
+          ...(payload?.contactLensPrescription
+            ? [
+                {
+                  ...payload.contactLensPrescription,
+                  id: "offline-rx-cl",
+                  prescriptionType: "DISTANCE",
+                  rxCategory: "CONTACT_LENS",
+                },
+              ]
             : []),
         ]
   ).map((r: any, idx: number) => ({

@@ -330,7 +330,7 @@ Stores incremental payment receipts (`PPS-shopNum-YYYY-NNNN`) linking invoices a
 | `prescribedBy` | `varchar(255)` | NULLABLE | Testing optometrist name |
 | `prescribedAt` | `date` | NULLABLE | Clinical examination / prescription date |
 | `notes` | `text` | NULLABLE | Clinical remarks, dispensation notes, or legacy CSV anomaly flags |
-| `clinicalMeta` | `jsonb` | NULLABLE | Structured clinical metadata (`cl`: `rightBc`/`leftBc`/`rightDia`/`leftDia`/`rightKrdv`/`leftKrdv`/`rightKrdh`/`leftKrdh`/`addTier`, `specs`: `rightBase`/`leftBase`/`rightPrism`/`leftPrism`, `sourceOrderNo`, `rawAnomalies`) — added via `0020_prescription_clinical_meta.sql` |
+| `clinicalMeta` | `jsonb` | NULLABLE | Structured clinical metadata (`cl`: `rightBc`/`leftBc`/`rightDia`/`leftDia`/`rightKrdv`/`leftKrdv`/`rightKrdh`/`leftKrdh`/`addTier`, `specs`: `rightBase`/`leftBase`/`rightPrism`/`leftPrism`, `sourceOrderNo`, `invoiceId`, `rawAnomalies`) — added via `0020_prescription_clinical_meta.sql` |
 | `createdAt` | `timestamp` | NOT NULL, defaultNow() | Record creation timestamp |
 | `updatedAt` | `timestamp` | NOT NULL, defaultNow() | Record update timestamp |
 
