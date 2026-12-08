@@ -419,25 +419,64 @@ export function OrdersTableClient({
 
                     {/* Customer Info */}
                     <td className="px-2.5 py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        {/* Circle Avatar badge */}
-                        <div className="h-7 w-7 rounded-full bg-blue-50 text-[#0a52c3] border border-blue-100 flex items-center justify-center text-[10px] font-bold uppercase shrink-0">
-                          {order.customerName.substring(0, 2)}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-800 text-xs leading-tight truncate">
-                            {order.customerName}
-                          </p>
-                          <p className="text-[10px] text-slate-400 font-semibold mt-0.5 truncate">
-                            {order.categoryText}
-                            {order.lensFitting && (
-                              <span className="inline-block ml-1.5 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-600 text-[9px] font-bold">
-                                JC {order.lensFitting.jobCardNumber} • {order.lensFitting.stageLabel}
-                              </span>
+                      {(() => {
+                        const hasValidCustomerProfile =
+                          Boolean(order.customerId) &&
+                          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                            order.customerId
+                          );
+                        const customerHref = hasValidCustomerProfile
+                          ? `/shop/customers/${order.customerId}`
+                          : null;
+
+                        return (
+                          <div className="flex items-center gap-2.5">
+                            {/* Circle Avatar badge */}
+                            {customerHref ? (
+                              <Link
+                                href={customerHref}
+                                prefetch={false}
+                                onClick={(e) => e.stopPropagation()}
+                                onMouseEnter={() => router.prefetch(customerHref)}
+                                title={`View ${order.customerName}'s profile`}
+                                className="h-7 w-7 rounded-full bg-blue-50 text-[#0a52c3] border border-blue-100 hover:bg-[#0a52c3] hover:text-white hover:border-[#0a52c3] flex items-center justify-center text-[10px] font-bold uppercase shrink-0 transition-colors"
+                              >
+                                {order.customerName.substring(0, 2)}
+                              </Link>
+                            ) : (
+                              <div className="h-7 w-7 rounded-full bg-blue-50 text-[#0a52c3] border border-blue-100 flex items-center justify-center text-[10px] font-bold uppercase shrink-0">
+                                {order.customerName.substring(0, 2)}
+                              </div>
                             )}
-                          </p>
-                        </div>
-                      </div>
+                            <div className="min-w-0">
+                              {customerHref ? (
+                                <Link
+                                  href={customerHref}
+                                  prefetch={false}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onMouseEnter={() => router.prefetch(customerHref)}
+                                  title={`View ${order.customerName}'s profile`}
+                                  className="inline-block max-w-full font-bold text-slate-800 hover:text-[#0a52c3] hover:underline underline-offset-2 text-xs leading-tight truncate transition-colors"
+                                >
+                                  {order.customerName}
+                                </Link>
+                              ) : (
+                                <p className="font-bold text-slate-800 text-xs leading-tight truncate">
+                                  {order.customerName}
+                                </p>
+                              )}
+                              <p className="text-[10px] text-slate-400 font-semibold mt-0.5 truncate">
+                                {order.categoryText}
+                                {order.lensFitting && (
+                                  <span className="inline-block ml-1.5 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-600 text-[9px] font-bold">
+                                    JC {order.lensFitting.jobCardNumber} • {order.lensFitting.stageLabel}
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Date */}
