@@ -430,6 +430,11 @@ export function OrdersTableClient({
                           </p>
                           <p className="text-[10px] text-slate-400 font-semibold mt-0.5 truncate">
                             {order.categoryText}
+                            {order.lensFitting && (
+                              <span className="inline-block ml-1.5 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-600 text-[9px] font-bold">
+                                JC {order.lensFitting.jobCardNumber} • {order.lensFitting.stageLabel}
+                              </span>
+                            )}
                           </p>
                         </div>
                       </div>

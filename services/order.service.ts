@@ -3,9 +3,10 @@
 import { sanitizeCSVValue } from "@/lib/csv-security";
 
 import { db } from "@/lib/drizzle";
-import { orders, invoices, customers, invoiceItems, inventory, shops, receipts, orderEditHistory, profiles, prescriptions } from "@/db/schema";
+import { orders, invoices, customers, invoiceItems, inventory, shops, receipts, orderEditHistory, profiles, prescriptions, lensFittings } from "@/db/schema";
 import { eq, ne, and, or, ilike, sql, desc, inArray, lte, lt, gt, gte, isNull } from "drizzle-orm";
 import { resolveOrderPrescriptionPair } from "@/lib/prescription-helpers";
+import { deriveLensFittingStageMeta } from "@/lib/lens-fitting-utils";
 
 export interface OrderDashboardKPIs {
   totalOrders: number;
@@ -23,6 +24,18 @@ export interface SKUDetail {
   quantity: number;
   category: string | null;
   sku: string | null;
+  brand?: string | null;
+}
+
+export interface LensFittingSummary {
+  id: string;
+  jobCardNumber: string;
+  stageLabel: string;
+  stageTone: "emerald" | "blue" | "indigo" | "amber" | "rose" | "slate";
+  dealerName?: string | null;
+  isReady: boolean;
+  isDelivered: boolean;
+  isCancelled: boolean;
 }
 
 export interface ReceiptItem {
@@ -58,6 +71,7 @@ export interface OrderItem {
   receipts?: ReceiptItem[];
   hasPrescription?: boolean;
   rxNumber?: string | null;
+  lensFitting?: LensFittingSummary | null;
   isOfflinePending?: boolean;
   syncStatus?: "PENDING" | "SYNCING" | "SYNCED" | "FAILED";
   syncError?: string | null;
@@ -522,7 +536,7 @@ export async function getOrdersDashboardData(params: {
     const invoiceIds = ordersListRaw.map((o) => o.invoiceId);
     const customerIds = Array.from(new Set(ordersListRaw.map((o) => o.customerId).filter(Boolean)));
     
-    const [itemsRaw, receiptsRaw, prescriptionsRaw] = await Promise.all([
+    const [itemsRaw, receiptsRaw, prescriptionsRaw, lensFittingsRaw] = await Promise.all([
       db
         .select({
           invoiceId: invoiceItems.invoiceId,
@@ -530,6 +544,7 @@ export async function getOrdersDashboardData(params: {
           quantity: invoiceItems.quantity,
           category: inventory.category,
           sku: inventory.sku,
+          brand: inventory.brand,
         })
         .from(invoiceItems)
         .leftJoin(inventory, eq(invoiceItems.inventoryId, inventory.id))
@@ -556,7 +571,30 @@ export async function getOrdersDashboardData(params: {
             .where(inArray(prescriptions.customerId, customerIds))
             .orderBy(desc(prescriptions.createdAt))
         : Promise.resolve([]),
+
+      db
+        .select({
+          id: lensFittings.id,
+          invoiceId: lensFittings.invoiceId,
+          jobCardNumber: lensFittings.jobCardNumber,
+          dealerName: lensFittings.dealerName,
+          isOrdered: lensFittings.isOrdered,
+          isReceived: lensFittings.isReceived,
+          isQcDone: lensFittings.isQcDone,
+          isReady: lensFittings.isReady,
+          isDelivered: lensFittings.isDelivered,
+          isCancelled: lensFittings.isCancelled,
+          isReturned: lensFittings.isReturned,
+          isDamaged: lensFittings.isDamaged,
+        })
+        .from(lensFittings)
+        .where(inArray(lensFittings.invoiceId, invoiceIds))
+        .catch(() => []),
     ]);
+
+    const lensFittingByInvoiceMap = new Map(
+      lensFittingsRaw.map((lf) => [lf.invoiceId, lf])
+    );
 
     // Group customer prescriptions cleanly in memory (0 extra DB queries)
     const rxByCustomerMap = new Map<string, typeof prescriptionsRaw>();
@@ -581,7 +619,24 @@ export async function getOrdersDashboardData(params: {
         quantity: item.quantity,
         category: item.category,
         sku: item.sku,
+        brand: item.brand,
       }));
+
+      const rawFitting = lensFittingByInvoiceMap.get(o.invoiceId);
+      const fittingMeta = rawFitting ? deriveLensFittingStageMeta(rawFitting) : null;
+      const lensFitting: LensFittingSummary | null =
+        rawFitting && fittingMeta
+          ? {
+              id: rawFitting.id,
+              jobCardNumber: rawFitting.jobCardNumber,
+              stageLabel: fittingMeta.label,
+              stageTone: fittingMeta.tone,
+              dealerName: rawFitting.dealerName,
+              isReady: rawFitting.isReady,
+              isDelivered: rawFitting.isDelivered,
+              isCancelled: rawFitting.isCancelled,
+            }
+          : null;
 
       const orderReceipts: ReceiptItem[] = relatedReceipts.map((r) => ({
         id: r.id,
@@ -614,6 +669,7 @@ export async function getOrdersDashboardData(params: {
         receipts: orderReceipts,
         hasPrescription: matchedRx.hasPrescription,
         rxNumber: matchedRx.metaRx?.rxNumber || null,
+        lensFitting,
       };
     });
   }

@@ -1180,3 +1180,13 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
 3. **Internal Store Nickname vs Legal Print Name (`/owner/shops`, `/shop/settings`)**:
    - Owners and store managers can set an optional **Store Nickname (Internal Only)** on Store Cards / **Configure Outlet** (`OutletConfigurePanel`) and in **Store Details -> Profile** (`SettingsPageClient`).
    - Once configured, the nickname appears across internal CRM screens (store cards, sidebar/topbar store pane, owner branch pickers, customer branch badges, and stock transfer branch selectors), while tax invoices, order forms, prescriptions, barcodes, public booking pages (`/book/[slug]`), emails, and customer WhatsApp messages always print the **Legal / Registered Store Name**.
+
+---
+
+## 20. Optical Lens Fitting Job Card Flow (`/shop/orders/[id]/lens-fitting`)
+1. **Quick Action Trigger (`OrdersTableClient` -> `QuickEditModal`)**:
+   - On any order/invoice containing a spectacle/ophthalmic lens item, clicking the order row opens **Quick Action**, which displays **Enter Lens Fitting** if no job card exists yet, or a live status pill (`JC-YYYY-XXXX • Stage`) + **See Lens Fitting** button once saved (also surfaced on the order row badge).
+2. **Job Card Entry & Lab Tracking (`LensFittingForm`)**:
+   - Clicking **Enter Lens Fitting** / **See Lens Fitting** opens `/shop/orders/[id]/lens-fitting` pre-filled with the order's Job Card No., patient details, Rx power reference, and billed lens items.
+   - Staff record `Job Date`, `Due Date`, `Order Time`, `Challan No.`, `Challan Date`, searchable **Dealer / Optical Lab** (linked to active suppliers), `Remarks`, and toggle the 5 workflow stages (**Ordered to Lab**, **Received from Lab**, **QC Checked**, **Fitting Ready** + Ready Time, **Delivered to Patient**) or exception flags (`Cancel`, `Return`, `DMG`), along with per-item Brand, Description, Rate, Qty, and Return status.
+   - Saving persists the job card to PostgreSQL (`lens_fittings` + `lens_fitting_items`), optionally syncs order fulfillment status, and updates the Quick Action popup immediately to **See Lens Fitting**.

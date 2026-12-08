@@ -4,7 +4,8 @@ import { useState, useTransition, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { X, Calendar, AlertTriangle, Mail, Loader2, ChevronDown, PhoneCall, RefreshCw, UploadCloud } from "lucide-react";
+import { X, Calendar, AlertTriangle, Mail, Loader2, ChevronDown, PhoneCall, RefreshCw, UploadCloud, Glasses } from "lucide-react";
+import { hasLensProductInOrder } from "@/lib/lens-fitting-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -1267,29 +1268,80 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
         </div>
 
         {/* Footer Actions */}
-        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex justify-end gap-3.5 shrink-0">
-          <Button
-            variant="ghost"
-            onClick={onClose}
-            disabled={isPending}
-            className="text-xs font-extrabold uppercase text-slate-500 hover:text-slate-800 hover:bg-slate-150/50 tracking-wider"
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={handleSaveDeliveryDetails}
-            disabled={isPending}
-            className="bg-[#0a52c3] hover:bg-[#0845a8] text-white font-black text-xs h-10 px-5 rounded-xl flex items-center gap-1.5 shadow-md hover:shadow-lg transition-all border-none cursor-pointer hover:scale-[1.01] active:scale-[0.99]"
-          >
-            {isPending ? (
+        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2">
+            {(hasLensProductInOrder(order.skus, order.categoryText) || Boolean(order.lensFitting)) && (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Saving...
+                {order.lensFitting ? (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                      <Glasses className="h-3.5 w-3.5" />
+                      {order.lensFitting.jobCardNumber} • {order.lensFitting.stageLabel}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        if (order.isOfflinePending) {
+                          toast.warning("Sync this offline bill to Cloud first to view Lens Fitting.");
+                          return;
+                        }
+                        onClose();
+                        router.push(`/shop/orders/${order.invoiceId}/lens-fitting`);
+                      }}
+                      disabled={isPending}
+                      className="h-9 px-3.5 rounded-xl border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Glasses className="h-3.5 w-3.5" />
+                      See Lens Fitting
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      if (order.isOfflinePending) {
+                        toast.warning("Sync this offline bill to Cloud first to enter Lens Fitting.");
+                        return;
+                      }
+                      onClose();
+                      router.push(`/shop/orders/${order.invoiceId}/lens-fitting`);
+                    }}
+                    disabled={isPending}
+                    className="h-9 px-3.5 rounded-xl border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-[#2563eb] font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Glasses className="h-3.5 w-3.5" />
+                    Enter Lens Fitting
+                  </Button>
+                )}
               </>
-            ) : (
-              "Save Changes"
             )}
-          </Button>
+          </div>
+          <div className="flex items-center gap-3.5 ml-auto">
+            <Button
+              variant="ghost"
+              onClick={onClose}
+              disabled={isPending}
+              className="text-xs font-extrabold uppercase text-slate-500 hover:text-slate-800 hover:bg-slate-150/50 tracking-wider"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveDeliveryDetails}
+              disabled={isPending}
+              className="bg-[#0a52c3] hover:bg-[#0845a8] text-white font-black text-xs h-10 px-5 rounded-xl flex items-center gap-1.5 shadow-md hover:shadow-lg transition-all border-none cursor-pointer hover:scale-[1.01] active:scale-[0.99]"
+            >
+              {isPending ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                "Save Changes"
+              )}
+            </Button>
+          </div>
         </div>
 
       </div>

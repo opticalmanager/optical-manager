@@ -64,6 +64,7 @@ export {
   stockTransferStatusEnum,
   type StockTransferSpecSnapshot,
 } from "./stock-transfers";
+export { lensFittings, lensFittingItems } from "./lens-fittings";
 export { whatsappDispatchQueue } from "./whatsapp-dispatch-queue";
 export {
   organizationAddons,
