@@ -13,6 +13,8 @@ describe("Lens Fitting Utilities", () => {
     assert.equal(isLensLineItem({ category: "LENS", description: "1.59 D HMC" }), true);
     assert.equal(isLensLineItem({ category: "Optical Lenses", description: "ESSILOR CRIZAL" }), true);
     assert.equal(isLensLineItem({ category: null, description: "ZEISS 1.67 BlueGuard" }), true);
+    assert.equal(isLensLineItem({ category: null, description: "Single Vision CR-39" }), true);
+    assert.equal(isLensLineItem({ category: null, description: "Polycarbonate Anti-Glare" }), true);
 
     assert.equal(isLensLineItem({ category: "FRAME", description: "Ray-Ban Frame" }), false);
     assert.equal(isLensLineItem({ category: "SUNGLASSES", description: "Polarized Sunglasses" }), false);

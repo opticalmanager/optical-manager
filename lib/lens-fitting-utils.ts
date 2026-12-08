@@ -25,7 +25,7 @@ export interface LensFittingStageMeta {
 }
 
 const OPHTHALMIC_LENS_KEYWORD_REGEX =
-  /\b(1\.50|1\.56|1\.59|1\.60|1\.61|1\.67|1\.74|sv|fsv|bf|bifocal|prog|progressive|pal|crizal|varilux|zeiss|essilor|kodak|rodenstock|hoya|bluecut|blue\s*cut|blueknot|hmc|arc|dvp|clear\s*hc|photochromic|photofusion|transitions|trans)\b/i;
+  /\b(1\.50|1\.56|1\.59|1\.60|1\.61|1\.67|1\.74|sv|fsv|bf|bifocal|prog|progressive|pal|single\s*vision|cr-?39|polycarbonate|trivex|anti[-\s]?glare|anti[-\s]?reflective|crizal|varilux|zeiss|essilor|kodak|rodenstock|hoya|bluecut|blue\s*cut|blueknot|hmc|arc|dvp|clear\s*hc|photochromic|photofusion|transitions|trans)\b/i;
 
 /**
  * Determines whether a single billed SKU / line item is a spectacle/ophthalmic lens

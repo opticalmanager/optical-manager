@@ -37,7 +37,7 @@ export interface LensFittingRowState {
   invoiceItemId?: string | null;
   brand: string;
   description: string;
-  rate: number | "";
+  rate: string;
   quantity: number | "";
   isReturned: boolean;
 }
@@ -70,6 +70,16 @@ export interface LensFittingWorkspaceProps {
       pdRight?: string | null;
       pdLeft?: string | null;
       pd?: string | null;
+    } | null;
+    nearPrescription?: {
+      rightSphere?: string | null;
+      rightCylinder?: string | null;
+      rightAxis?: string | null;
+      rightAdd?: string | null;
+      leftSphere?: string | null;
+      leftCylinder?: string | null;
+      leftAxis?: string | null;
+      leftAdd?: string | null;
     } | null;
     fitting: {
       id: string;
@@ -152,7 +162,7 @@ const STAGE_BADGE_COLORS: Record<string, string> = {
 
 export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
   const router = useRouter();
-  const { order, prescription, fitting, suggestedJobCardNumber, vendors } = initialData;
+  const { order, prescription, nearPrescription, fitting, suggestedJobCardNumber, vendors } = initialData;
 
   const [isSaving, setIsSaving] = useState(false);
 
@@ -204,7 +214,7 @@ export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
       invoiceItemId: it.invoiceItemId || null,
       brand: it.brand || "",
       description: it.description || "",
-      rate: it.rate ?? 0,
+      rate: String(it.rate ?? 0),
       quantity: it.quantity ?? 1,
       isReturned: Boolean(it.isReturned),
     }))
@@ -233,7 +243,7 @@ export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
     () =>
       computeLensFittingTotals(
         items.map((it) => ({
-          rate: typeof it.rate === "number" ? it.rate : 0,
+          rate: Math.max(0, parseFloat(it.rate) || 0),
           quantity: typeof it.quantity === "number" ? it.quantity : 0,
           isReturned: it.isReturned,
         }))
@@ -264,7 +274,7 @@ export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
         invoiceItemId: null,
         brand: dealerName || "",
         description: "",
-        rate: 0,
+        rate: "0",
         quantity: 1,
         isReturned: false,
       },
@@ -296,7 +306,7 @@ export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
         invoiceItemId: it.invoiceItemId || null,
         brand: it.brand.trim() || null,
         description: it.description.trim(),
-        rate: Math.max(0, typeof it.rate === "number" ? it.rate : 0),
+        rate: Math.max(0, parseFloat(it.rate) || 0),
         quantity: Math.max(1, Math.round(typeof it.quantity === "number" ? it.quantity : 1)),
         isReturned: Boolean(it.isReturned),
       }));
@@ -339,10 +349,15 @@ export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
       });
 
       if (res.success) {
+        if (res.jobCardNumber) {
+          setJobCardNumber(res.jobCardNumber);
+        }
         toast.success(res.message);
-        router.refresh();
         if (redirectBack) {
           router.push("/shop/orders");
+          router.refresh();
+        } else {
+          router.refresh();
         }
       } else {
         toast.error(res.message);
@@ -465,29 +480,51 @@ export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
           </div>
         </div>
 
-        {prescription && (
-          <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3.5 py-2 flex flex-wrap items-center gap-x-6 gap-y-1 text-[11px]">
-            <span className="font-bold text-slate-500 uppercase tracking-wider inline-flex items-center gap-1.5">
-              <Eye className="h-3.5 w-3.5 text-[#2563eb]" />
-              Rx Reference:
-            </span>
-            <span className="font-semibold text-slate-800">
-              <strong className="text-[#0a52c3]">OD (R):</strong>{" "}
-              {prescription.rightSphere || "0.00"} / {prescription.rightCylinder || "0.00"} ×{" "}
-              {prescription.rightAxis || "-"} {prescription.rightAdd ? `ADD ${prescription.rightAdd}` : ""}
-            </span>
-            <span className="font-semibold text-slate-800">
-              <strong className="text-[#0a52c3]">OS (L):</strong>{" "}
-              {prescription.leftSphere || "0.00"} / {prescription.leftCylinder || "0.00"} ×{" "}
-              {prescription.leftAxis || "-"} {prescription.leftAdd ? `ADD ${prescription.leftAdd}` : ""}
-            </span>
-            {(prescription.pdRight || prescription.pdLeft || prescription.pd) && (
-              <span className="font-semibold text-slate-700">
-                <strong>PD:</strong>{" "}
-                {prescription.pdRight || prescription.pdLeft
-                  ? `R ${prescription.pdRight || "-"} / L ${prescription.pdLeft || "-"}`
-                  : prescription.pd}
-              </span>
+        {(prescription || nearPrescription) && (
+          <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3.5 py-2 space-y-1 text-[11px]">
+            {prescription && (
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+                <span className="font-bold text-slate-500 uppercase tracking-wider inline-flex items-center gap-1.5">
+                  <Eye className="h-3.5 w-3.5 text-[#2563eb]" />
+                  Rx Reference:
+                </span>
+                <span className="font-semibold text-slate-800">
+                  <strong className="text-[#0a52c3]">OD (R):</strong>{" "}
+                  {prescription.rightSphere || "0.00"} / {prescription.rightCylinder || "0.00"} ×{" "}
+                  {prescription.rightAxis || "-"} {prescription.rightAdd ? `ADD ${prescription.rightAdd}` : ""}
+                </span>
+                <span className="font-semibold text-slate-800">
+                  <strong className="text-[#0a52c3]">OS (L):</strong>{" "}
+                  {prescription.leftSphere || "0.00"} / {prescription.leftCylinder || "0.00"} ×{" "}
+                  {prescription.leftAxis || "-"} {prescription.leftAdd ? `ADD ${prescription.leftAdd}` : ""}
+                </span>
+                {(prescription.pdRight || prescription.pdLeft || prescription.pd) && (
+                  <span className="font-semibold text-slate-700">
+                    <strong>PD:</strong>{" "}
+                    {prescription.pdRight || prescription.pdLeft
+                      ? `R ${prescription.pdRight || "-"} / L ${prescription.pdLeft || "-"}`
+                      : prescription.pd}
+                  </span>
+                )}
+              </div>
+            )}
+            {nearPrescription && (
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+                <span className="font-bold text-slate-500 uppercase tracking-wider inline-flex items-center gap-1.5">
+                  <Eye className="h-3.5 w-3.5 text-indigo-600" />
+                  Near Rx:
+                </span>
+                <span className="font-semibold text-slate-800">
+                  <strong className="text-indigo-700">OD (R):</strong>{" "}
+                  {nearPrescription.rightSphere || "0.00"} / {nearPrescription.rightCylinder || "0.00"} ×{" "}
+                  {nearPrescription.rightAxis || "-"} {nearPrescription.rightAdd ? `ADD ${nearPrescription.rightAdd}` : ""}
+                </span>
+                <span className="font-semibold text-slate-800">
+                  <strong className="text-indigo-700">OS (L):</strong>{" "}
+                  {nearPrescription.leftSphere || "0.00"} / {nearPrescription.leftCylinder || "0.00"} ×{" "}
+                  {nearPrescription.leftAxis || "-"} {nearPrescription.leftAdd ? `ADD ${nearPrescription.leftAdd}` : ""}
+                </span>
+              </div>
             )}
           </div>
         )}
@@ -857,7 +894,7 @@ export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {items.map((row, idx) => {
-                const rateNum = typeof row.rate === "number" ? row.rate : 0;
+                const rateNum = Math.max(0, parseFloat(row.rate) || 0);
                 const qtyNum = typeof row.quantity === "number" ? row.quantity : 0;
                 const rowTotal = row.isReturned ? 0 : Number((rateNum * qtyNum).toFixed(2));
                 return (
@@ -882,16 +919,19 @@ export function LensFittingForm({ initialData }: LensFittingWorkspaceProps) {
                     </td>
                     <td className="py-2 px-3">
                       <Input
-                        type="number"
+                        type="text"
                         inputMode="decimal"
-                        min={0}
-                        step="any"
                         value={row.rate}
-                        onChange={(e) =>
-                          handleUpdateRow(idx, {
-                            rate: e.target.value === "" ? "" : Math.max(0, parseFloat(e.target.value) || 0),
-                          })
-                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === "" || /^\d*(\.\d{0,2})?$/.test(val)) {
+                            handleUpdateRow(idx, { rate: val });
+                          }
+                        }}
+                        onBlur={() => {
+                          const num = Math.max(0, parseFloat(row.rate) || 0);
+                          handleUpdateRow(idx, { rate: String(num) });
+                        }}
                         className="h-8 text-xs font-bold text-right"
                       />
                     </td>

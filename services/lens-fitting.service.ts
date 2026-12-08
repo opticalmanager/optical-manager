@@ -261,7 +261,11 @@ export async function getLensFittingWorkspaceData(
       estimatedDelivery: invRow.estimatedDelivery,
       createdAt: invRow.createdAt.toISOString(),
     },
-    prescription: matchedRx.distRx || matchedRx.metaRx || null,
+    prescription: matchedRx.distRx || matchedRx.nearRx || matchedRx.metaRx || null,
+    nearPrescription:
+      matchedRx.nearRx && matchedRx.nearRx.id !== (matchedRx.distRx || matchedRx.metaRx)?.id
+        ? matchedRx.nearRx
+        : null,
     fitting: existingFitting
       ? {
           id: existingFitting.id,
@@ -374,11 +378,36 @@ export async function upsertLensFittingRecord(input: SaveLensFittingInput) {
     }))
   );
 
-  const jobCardNumber =
+  let jobCardNumber =
     input.jobCardNumber.trim() ||
     (await generateNextJobCardNumber(inv.shopId, input.organizationId));
 
   return await db.transaction(async (tx) => {
+    // Prevent accidental duplicate auto-series Job Card numbers across concurrent tabs
+    const [existingForInvoice] = await tx
+      .select({ id: lensFittings.id, jobCardNumber: lensFittings.jobCardNumber })
+      .from(lensFittings)
+      .where(eq(lensFittings.invoiceId, inv.id))
+      .limit(1);
+
+    if (!existingForInvoice && /^JC-\d{4}-\d+$/i.test(jobCardNumber)) {
+      const [collision] = await tx
+        .select({ id: lensFittings.id })
+        .from(lensFittings)
+        .where(
+          and(
+            eq(lensFittings.organizationId, input.organizationId),
+            eq(lensFittings.shopId, inv.shopId),
+            eq(lensFittings.jobCardNumber, jobCardNumber)
+          )
+        )
+        .limit(1);
+
+      if (collision) {
+        jobCardNumber = await generateNextJobCardNumber(inv.shopId, input.organizationId);
+      }
+    }
+
     const [saved] = await tx
       .insert(lensFittings)
       .values({
@@ -472,6 +501,8 @@ export async function upsertLensFittingRecord(input: SaveLensFittingInput) {
         ? "DELIVERED"
         : input.isReady
         ? "READY"
+        : input.isOrdered || input.isReceived || input.isQcDone
+        ? "PROCESSING"
         : null;
       if (nextFulfillment && nextFulfillment !== inv.fulfillmentStatus) {
         await tx
