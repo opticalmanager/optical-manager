@@ -42,6 +42,8 @@ interface InventoryItem {
   brand: string | null;
   model: string | null;
   sku: string | null;
+  colorCode?: string | null;
+  size?: string | null;
   price: string | null; // decimal is returned as string from drizzle, null if unpriced
   costPrice?: string | null;
   quantity: number;

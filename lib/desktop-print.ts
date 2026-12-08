@@ -150,6 +150,7 @@ export interface DispatchBarcodePrintParams {
   engineMode?: PrintEnginePreference;
   dpi?: 203 | 300;
   rotation?: 0 | 180;
+  layoutStyle?: "standard" | "precision-optics";
   allowCloudRelay?: boolean;
 }
 
@@ -188,6 +189,7 @@ export async function dispatchBarcodePrintJob(
     dGumConfig: params.dGumConfig,
     dpi,
     rotation: params.rotation ?? 180,
+    layoutStyle: params.layoutStyle,
     shopName: params.shopName,
     customHeader: params.customHeader,
     isGaplessContinuous: params.isGaplessContinuous,

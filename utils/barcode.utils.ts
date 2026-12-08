@@ -11,6 +11,8 @@ export interface BarcodeItem {
   sku: string | null;
   productCode?: string | null;
   price: string | null;
+  colorCode?: string | null;
+  size?: string | null;
 }
 
 export type PaperSize = "continuous" | "a4" | "a5";
@@ -180,6 +182,7 @@ export interface UserBarcodePreferences {
   fontWeight?: "regular" | "bold";
   barcodeOrientation?: "horizontal" | "vertical";
   rotation?: 0 | 180;
+  layoutStyle?: "standard" | "precision-optics";
   precisionOpticsProfileApplied?: boolean;
 }
 
@@ -910,6 +913,7 @@ export interface BarcodeLabelOptions {
   symbology?: "code128" | "code39";
   dGumConfig?: DGumFlapConfig;
   rotation?: 0 | 180;
+  layoutStyle?: "standard" | "precision-optics";
 }
 
 /**
@@ -1365,6 +1369,115 @@ export function buildOneDGumFlapTagHtml(
   // Zone 2: Middle Barcode Flap (25.0mm – 50.0mm / 200 – 400 dots)
   // Zone 3: Right Unprinted Rat-Tail (50.0mm – 81.0mm / 400 – 648 dots)
   const cleanCategory = item.category ? item.category.trim().toUpperCase() : "FRAME";
+
+  if (options?.layoutStyle === "precision-optics") {
+    const brandLine = (item.brand || item.name || cleanCategory).trim().toUpperCase();
+    const rawModel = (item.model || "").trim().toUpperCase();
+    const modelLine = rawModel || (item.name && item.name.trim().toUpperCase() !== brandLine ? item.name.trim().toUpperCase() : "");
+    const colorLine = (item.colorCode || "").trim().toUpperCase();
+    const sizeLine = (item.size || "").trim().toUpperCase();
+    const mrpText = numPrice > 0 ? `MRP.${Math.round(numPrice)}` : "";
+    const compactBarcode = buildCrispIntegerDotBarcodeSvg(skuCode, {
+      dotMm: 0.125,
+      heightDots: 34,
+    });
+
+    return `
+      <div class="optical-tag-page barcode-dgum-label barcode-dgum-horizontal" style="
+        width: ${totalLengthMm}mm !important;
+        max-width: ${totalLengthMm}mm !important;
+        min-width: ${totalLengthMm}mm !important;
+        height: ${tagWidthMm}mm !important;
+        max-height: ${tagWidthMm}mm !important;
+        min-height: ${tagWidthMm}mm !important;
+        flex-shrink: 0 !important;
+        flex-grow: 0 !important;
+        box-sizing: border-box !important;
+        background: transparent !important;
+        font-family: Arial, Helvetica, sans-serif !important;
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: stretch !important;
+        justify-content: flex-start !important;
+        overflow: hidden !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+        page-break-after: always !important;
+        break-after: page !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        ${calTransform}
+      ">
+        <!-- Zone 1: Left Unprinted Rat-Tail (0.0 mm – ${tailLengthMm} mm) -->
+        <div style="
+          width: ${tailLengthMm}mm !important;
+          max-width: ${tailLengthMm}mm !important;
+          min-width: ${tailLengthMm}mm !important;
+          height: ${tagWidthMm}mm !important;
+          background: transparent !important;
+          flex-shrink: 0 !important;
+        "></div>
+
+        <!-- Zone 2: Middle Spec Flap (${tailLengthMm} mm – ${tailLengthMm + s1Mm} mm) -->
+        <div style="
+          width: ${s1Mm}mm !important;
+          max-width: ${s1Mm}mm !important;
+          min-width: ${s1Mm}mm !important;
+          height: ${tagWidthMm}mm !important;
+          max-height: ${tagWidthMm}mm !important;
+          min-height: ${tagWidthMm}mm !important;
+          box-sizing: border-box !important;
+          padding: 0.8mm 1.5mm 0.8mm 1.8mm !important;
+          display: flex !important;
+          flex-direction: column !important;
+          justify-content: space-between !important;
+          overflow: hidden !important;
+          text-align: left !important;
+          background: #ffffff !important;
+          flex-shrink: 0 !important;
+        ">
+          <div style="font-size: 6.4pt !important; font-weight: 800 !important; line-height: 1.08 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+            ${brandLine}
+          </div>
+          <div style="font-size: 6.0pt !important; font-weight: 700 !important; line-height: 1.08 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+            ${modelLine || "&nbsp;"}
+          </div>
+          <div style="display: flex !important; justify-content: space-between !important; align-items: center !important; width: 100% !important; font-size: 6.0pt !important; font-weight: 700 !important; line-height: 1.08 !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+            <span style="white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 14mm !important;">${colorLine}</span>
+            <span style="white-space: nowrap !important; flex-shrink: 0 !important; padding-right: 1.5mm !important;">${sizeLine}</span>
+          </div>
+        </div>
+
+        <!-- Zone 3: Right MRP + Barcode + SKU Flap (${tailLengthMm + s1Mm} mm – ${totalLengthMm} mm) -->
+        <div style="
+          width: ${s2Mm}mm !important;
+          max-width: ${s2Mm}mm !important;
+          min-width: ${s2Mm}mm !important;
+          height: ${tagWidthMm}mm !important;
+          max-height: ${tagWidthMm}mm !important;
+          min-height: ${tagWidthMm}mm !important;
+          box-sizing: border-box !important;
+          padding: 0.6mm 1.0mm !important;
+          display: flex !important;
+          flex-direction: column !important;
+          justify-content: space-between !important;
+          align-items: center !important;
+          overflow: hidden !important;
+          background: #ffffff !important;
+          flex-shrink: 0 !important;
+        ">
+          <div style="font-size: 6.6pt !important; font-weight: 800 !important; line-height: 1.05 !important; white-space: nowrap !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+            ${mrpText}
+          </div>
+          <div style="width: 100% !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important;">
+            ${compactBarcode.svg}
+          </div>
+          <div style="font-size: 6.2pt !important; font-weight: 700 !important; line-height: 1.05 !important; letter-spacing: 0.2px !important; white-space: nowrap !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+            ${skuCode}
+          </div>
+        </div>
+      </div>`;
+  }
 
   return `
     <div class="optical-tag-page barcode-dgum-label barcode-dgum-horizontal" style="
@@ -1939,12 +2052,18 @@ export interface BulkThermalCommandOptions {
   showPrice?: boolean;
   showSKU?: boolean;
   showBarcodeText?: boolean;
+  layoutStyle?: "standard" | "precision-optics";
 }
 
 interface NormalizedThermalEntry {
   headerText: string;
   categoryText: string;
   titleText: string;
+  brandText?: string;
+  modelText?: string;
+  colorText?: string;
+  sizeText?: string;
+  mrpText?: string;
   priceText: string;
   skuCode: string;
   copies: number;
@@ -2022,6 +2141,39 @@ function buildTsplSlotCommands(
     const headWidthMm = leftMm + rightMm;
     const heightMm = metrics.rollHeightMm;
     const foldXMm = leftMm;
+
+    if (options.layoutStyle === "precision-optics") {
+      const tailMm =
+        spec.type === "dgum-flap"
+          ? (metrics.effectiveDGum.tailLengthMm ?? 31)
+          : Math.max(20, metrics.rollWidthMm - headWidthMm);
+      const midStartX = calX + toDots(tailMm + 1.5);
+      const sizeX = calX + toDots(tailMm + leftMm - 5.5);
+      const rightFlapX = calX + toDots(tailMm + leftMm + 2.0);
+      const compactBarcodeDots = Math.max(28, toDots(4.4));
+
+      if (entry.brandText) {
+        cmds.push(`TEXT ${midStartX},${calY + toDots(1.0)},"2",0,${fontScale},${fontScale},"${sanitize(entry.brandText)}"`);
+      }
+      if (entry.modelText) {
+        cmds.push(`TEXT ${midStartX},${calY + toDots(4.4)},"1",0,${fontScale},${fontScale},"${sanitize(entry.modelText)}"`);
+      }
+      if (entry.colorText) {
+        cmds.push(`TEXT ${midStartX},${calY + toDots(7.8)},"1",0,${fontScale},${fontScale},"${sanitize(entry.colorText)}"`);
+      }
+      if (entry.sizeText) {
+        cmds.push(`TEXT ${sizeX},${calY + toDots(7.8)},"1",0,${fontScale},${fontScale},"${sanitize(entry.sizeText)}"`);
+      }
+
+      if (entry.mrpText) {
+        cmds.push(`TEXT ${rightFlapX + toDots(2.0)},${calY + toDots(0.8)},"2",0,${fontScale},${fontScale},"${sanitize(entry.mrpText)}"`);
+      }
+      cmds.push(
+        `BARCODE ${rightFlapX},${calY + toDots(3.4)},"128",${compactBarcodeDots},0,0,1,2,"${sanitize(entry.skuCode)}"`
+      );
+      cmds.push(`TEXT ${rightFlapX + toDots(2.0)},${calY + toDots(8.4)},"1",0,${fontScale},${fontScale},"${sanitize(entry.skuCode)}"`);
+      return cmds;
+    }
 
     const textMarginMm = 1;
     const barcodeHeightDots = Math.max(36, toDots(Math.max(5.5, heightMm - 5.5)));
@@ -2154,7 +2306,9 @@ export function generateBulkOpticalTagsTSPL(
     : `GAP ${metrics.gapMm} mm, 0 mm`;
   const ribbonCmd = options.ribbonInstalled === false ? "SET RIBBON OFF" : "SET RIBBON ON";
   const directionCmd =
-    activeSpec.type === "dgum-flap" && (options.rotation ?? 180) === 180
+    options.layoutStyle === "precision-optics"
+      ? "DIRECTION 1,0"
+      : activeSpec.type === "dgum-flap" && (options.rotation ?? 180) === 180
       ? "DIRECTION 0,0"
       : "DIRECTION 1,0";
   const shopName = options.customHeader || options.shopName || getDefaultStoreHeader("OPTICAL");
@@ -2182,11 +2336,22 @@ export function generateBulkOpticalTagsTSPL(
     const priceText = numPrice > 0 ? `${currencySymbol}${numPrice.toLocaleString("en-IN")}/-` : "";
     const skuCode =
       item.sku || (item.category ? `${item.category.slice(0, 3).toUpperCase()}-GEN-00001` : "FRM-GEN-00001");
+    const brandText = (item.brand || item.name || cat).trim().toUpperCase();
+    const rawModel = (item.model || "").trim().toUpperCase();
+    const modelText = rawModel || (item.name && item.name.trim().toUpperCase() !== brandText ? item.name.trim().toUpperCase() : "");
+    const colorText = (item.colorCode || "").trim().toUpperCase();
+    const sizeText = (item.size || "").trim().toUpperCase();
+    const mrpText = numPrice > 0 ? `MRP.${Math.round(numPrice)}` : "";
 
     return {
       headerText: shopName,
       categoryText: cat,
       titleText: displayTitle,
+      brandText,
+      modelText,
+      colorText,
+      sizeText,
+      mrpText,
       priceText,
       skuCode,
       copies: Math.max(1, entry.quantity || 1),

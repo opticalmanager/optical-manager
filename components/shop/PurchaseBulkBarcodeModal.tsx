@@ -76,6 +76,7 @@ export function PurchaseBulkBarcodeModal({
   const [paperSize, setPaperSize] = useState<"continuous" | "a4" | "a5">(DEFAULT_PAPER_SIZE);
   const [customHeader, setCustomHeader] = useState<string>(() => getDefaultStoreHeader("OPTICAL STORE"));
   const [rotation, setRotation] = useState<0 | 180>(0);
+  const [layoutStyle, setLayoutStyle] = useState<"standard" | "precision-optics">("standard");
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
   const [desktopPrinter, setDesktopPrinter] = useState<DesktopPrinterSelection>({
     reachable: false,
@@ -123,14 +124,16 @@ export function PurchaseBulkBarcodeModal({
           return prev;
         });
 
-        if (isPrecisionOpticsOrg(name) && !saved?.precisionOpticsProfileApplied) {
+        if (isPrecisionOpticsOrg(name)) {
+          setLayoutStyle("precision-optics");
           setSelectedPreset(DEFAULT_BARCODE_PRESET);
           setPaperSize("continuous");
-          setRotation(180);
+          setRotation(0);
           saveBarcodePreferences({
             preset: DEFAULT_BARCODE_PRESET,
             paperSize: "continuous",
-            rotation: 180,
+            rotation: 0,
+            layoutStyle: "precision-optics",
             precisionOpticsProfileApplied: true,
           });
         }
@@ -336,6 +339,7 @@ export function PurchaseBulkBarcodeModal({
       dGumConfig: currentSpec.dGumConfig,
       customHeader: customHeader || undefined,
       rotation,
+      layoutStyle,
     });
 
     setIsPrinting(true);
@@ -355,6 +359,7 @@ export function PurchaseBulkBarcodeModal({
         engineMode: desktopPrinter.engineMode,
         dpi: desktopPrinter.dpi,
         rotation,
+        layoutStyle,
       });
 
       if (res.via === "browser") {

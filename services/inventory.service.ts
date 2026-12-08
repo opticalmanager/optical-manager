@@ -19,7 +19,7 @@ import {
   purchaseOrders,
   vendors,
 } from "@/db/schema";
-import { eq, and, lte, gt, or, ilike, sql, desc, asc, ne } from "drizzle-orm";
+import { eq, and, lte, gt, or, ilike, sql, desc, asc, ne, getTableColumns } from "drizzle-orm";
 import type { InventoryItem, NewInventoryItem } from "@/types";
 
 
@@ -97,7 +97,7 @@ function buildInventoryWhereParts(filters: InventoryPaginatedFilters) {
 export async function getInventoryPaginated(
   filters: InventoryPaginatedFilters
 ): Promise<{
-  items: InventoryItem[];
+  items: (InventoryItem & { colorCode?: string | null; size?: string | null })[];
   totalCount: number;
   page: number;
   pageSize: number;
@@ -129,8 +129,14 @@ export async function getInventoryPaginated(
       .where(whereCond),
 
     db
-      .select()
+      .select({
+        ...getTableColumns(inventory),
+        colorCode: sql<string | null>`COALESCE(${frameDetails.colorCode}, ${sunglassDetails.frameColor})`,
+        size: sql<string | null>`COALESCE(${frameDetails.size}, ${sunglassDetails.size})`,
+      })
       .from(inventory)
+      .leftJoin(frameDetails, eq(frameDetails.inventoryId, inventory.id))
+      .leftJoin(sunglassDetails, eq(sunglassDetails.inventoryId, inventory.id))
       .where(whereCond)
       .orderBy(...orderByClauses)
       .limit(pageSize)

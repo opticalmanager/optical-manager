@@ -58,6 +58,8 @@ export interface InventoryItem {
   productCode?: string | null;
   price: string | null;
   quantity?: number;
+  colorCode?: string | null;
+  size?: string | null;
 }
 
 export interface BarcodeDesignerModalProps {
@@ -154,6 +156,7 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
   const [fontWeight, setFontWeight] = useState<"regular" | "bold">("bold");
   const [customHeader, setCustomHeader] = useState(defaultCustomHeader);
   const [rotation, setRotation] = useState<0 | 180>(0);
+  const [layoutStyle, setLayoutStyle] = useState<"standard" | "precision-optics">("standard");
 
   // Restore saved preferences automatically on mount
   useEffect(() => {
@@ -210,19 +213,21 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
         });
 
         // Precision Optics TSC TE244 D-Gum roll has its narrow rat-tail on the left (0–31mm),
-        // requiring 180° flipped orientation so text + barcode land cleanly on the two wide flaps.
-        if (isPrecisionOpticsOrg(name) && !saved?.precisionOpticsProfileApplied) {
+        // printing [Brand / Model / Color+Size] on the middle flap and [MRP.<price> / Barcode / SKU] on the right flap.
+        if (isPrecisionOpticsOrg(name)) {
           const dGumSpec = LABEL_SPECS[DEFAULT_BARCODE_PRESET];
+          setLayoutStyle("precision-optics");
           setLabelSize(DEFAULT_BARCODE_PRESET);
           setPaperSize("continuous");
           if (dGumSpec.dGumConfig) {
             setDGumConfig(dGumSpec.dGumConfig);
           }
-          setRotation(180);
+          setRotation(0);
           saveBarcodePreferences({
             preset: DEFAULT_BARCODE_PRESET,
             paperSize: "continuous",
-            rotation: 180,
+            rotation: 0,
+            layoutStyle: "precision-optics",
             precisionOpticsProfileApplied: true,
           });
         }
@@ -433,6 +438,8 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
       sku: displaySku,
       productCode: item.productCode || displaySku,
       price: item.price,
+      colorCode: item.colorCode || null,
+      size: item.size || null,
     };
 
     const fullHtml = buildBulkLabelsHtml(
@@ -459,6 +466,7 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
         symbology: "code128",
         dGumConfig,
         rotation,
+        layoutStyle,
       }
     );
 
@@ -483,6 +491,7 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
         engineMode: desktopPrinter.engineMode,
         dpi: desktopPrinter.dpi,
         rotation,
+        layoutStyle,
       });
 
       if (res.via === "browser") {
@@ -1524,6 +1533,39 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
                           {Array.from({ length: Math.min(Number(printQuantity) || 1, 3) }).map((_, idx) => {
                             const headPct = Math.round(((dGumConfig.headLengthMm || 51) / (dGumConfig.totalLengthMm || 81)) * 100);
                             const tailPct = 100 - headPct;
+                            if (layoutStyle === "precision-optics") {
+                              const numP = item.price ? parseFloat(item.price) : 0;
+                              const mrpStr = numP > 0 ? `MRP.${Math.round(numP)}` : "";
+                              const brandStr = (item.brand || item.name || item.category || "").toUpperCase();
+                              const modelStr = (item.model || (item.name?.toUpperCase() !== brandStr ? item.name : "") || "").toUpperCase();
+                              return (
+                                <div key={idx} className="w-full bg-white rounded-[2px] border border-slate-300 shadow-2xs p-1 flex items-stretch h-[40px]">
+                                  {/* Left Tail (31mm) */}
+                                  <div style={{ width: `${tailPct}%` }} className="flex items-center justify-center pr-1">
+                                    <div className="w-full h-[10px] bg-amber-50/90 border border-dashed border-amber-300 rounded-l-full flex items-center justify-center">
+                                      <span className="text-[4.5px] font-mono font-bold text-amber-700 uppercase">Tail</span>
+                                    </div>
+                                  </div>
+                                  {/* Right Head (50mm = Middle Spec Flap + Right MRP/Barcode/SKU Flap) */}
+                                  <div style={{ width: `${headPct}%` }} className="flex items-stretch border-l border-dashed border-slate-300 pl-1">
+                                    <div className="w-1/2 pr-1 flex flex-col justify-between leading-none text-[5.2px] text-slate-900">
+                                      <span className="font-extrabold truncate">{brandStr}</span>
+                                      <span className="font-bold truncate">{modelStr}</span>
+                                      <div className="flex items-center justify-between font-bold text-[5px]">
+                                        <span className="truncate">{(item.colorCode || "").toUpperCase()}</span>
+                                        <span>{(item.size || "").toUpperCase()}</span>
+                                      </div>
+                                    </div>
+                                    <div className="border-r border-dashed border-slate-300 my-0.5" />
+                                    <div className="w-1/2 pl-1 flex flex-col items-center justify-between leading-none">
+                                      <span className="text-[5.5px] font-extrabold text-slate-900">{mrpStr}</span>
+                                      <BarcodeSVG text={displaySku} height={11} barScale={0.65} className="w-full max-w-[65px] h-2.5 flex items-center justify-center overflow-hidden" />
+                                      <span className="text-[4.5px] font-mono font-bold text-slate-800 tracking-wider truncate">{displaySku}</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            }
                             return (
                               <div key={idx} className="w-full bg-white rounded-[2px] border border-slate-300 shadow-2xs p-1 flex items-stretch h-[34px]">
                                 {/* Head Section (51mm / ~63%) */}
