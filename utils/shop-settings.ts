@@ -1,10 +1,36 @@
 import type { shops } from "@/db/schema/shops";
 
 export type ShopSettings = NonNullable<typeof shops.$inferSelect["settings"]> & {
+  nickname?: string;
   state?: string;
   whatsappDispatchMode?: "whatsapp_web" | "desktop_assistant" | "official_api";
   [key: string]: any;
 };
+
+/**
+ * Extracts the internal CRM store nickname (if set) from raw `shops.settings`.
+ */
+export function getShopNickname(rawSettings: unknown): string {
+  const settings = parseShopSettings(rawSettings);
+  return typeof settings.nickname === "string" ? settings.nickname.trim() : "";
+}
+
+/**
+ * Resolves the store name for internal CRM views (store cards, sidebar, topbar, branch pickers).
+ * Prefers `nickname` when set and falls back to the legal registered `shop.name`.
+ * Customer-facing prints/emails/invoices/booking pages must continue to use `shop.name`.
+ */
+export function getInternalShopDisplayName(
+  shop: { name?: string | null; nickname?: string | null; settings?: unknown } | null | undefined,
+  fallback = "Corporate Outlet"
+): string {
+  if (!shop) return fallback;
+  const explicitNickname = typeof shop.nickname === "string" ? shop.nickname.trim() : "";
+  if (explicitNickname) return explicitNickname;
+  const settingsNickname = getShopNickname(shop.settings);
+  if (settingsNickname) return settingsNickname;
+  return shop.name?.trim() || fallback;
+}
 
 /**
  * Safely unwraps PostgreSQL `shops.settings` whether stored as a JSONB object,

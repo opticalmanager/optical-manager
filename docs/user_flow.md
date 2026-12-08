@@ -1139,8 +1139,10 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
 2. **Branch Customer Directory & Cross-Store Profile (`/shop/customers`, `/shop/customers/[id]`)**:
    - `/shop/customers` paginates customers registered at OR having invoices at the active branch with instant SQL search and interactive KPI filtering.
    - `/shop/customers/[id]` shows unified clinical prescriptions and orders across all stores with branch badges; `SHOP_MANAGER` can view sister-store invoices, receipts, and prescriptions read-only while edits remain locked to the owning branch.
-3. **Inventory Historical Tag View & Prescription Ledger (`/shop/inventory`, `/shop/prescriptions`)**:
+3. **Inventory Historical Tag View, Active-Only SKU Mode & Unified Product Ledger (`/shop/inventory`, `/shop/inventory/edit/[id]`, `/shop/prescriptions`)**:
    - Store managers browse active stock in 25-row paginated pages and can check `"Show Historical/Sold Tags"` to inspect archived sold tags (`isActive = false`).
+   - **Show Only Active SKU Counts (`show_only_active_sku_counts` in Owner Settings → Customization → Inventory)**: When toggled ON for an organization, all branch inventory dashboards count and list only active in-stock SKUs (`isActive = true` and `quantity > 0`) by default; searching via Inventory Search or Global Topbar Search (`includeSoldOut=1`) still surfaces matching sold-out / zero-quantity items clearly badged as `Sold Out`.
+   - **Universal Clickable Product Row & Transaction History (Common Across Web App)**: Clicking any inventory row (active or `Sold Out`) navigates directly to `/shop/inventory/edit/[id]`, displaying full item specifications and a bottom transaction ledger (`StockLedger`) combining `stock_movements`, `invoice_items` (sales), and `purchase_order_items` (purchases/additions).
    - `/shop/prescriptions` provides a live paginated ledger across Spectacle and Contact Lens prescriptions with patient navigation links.
 
 ---

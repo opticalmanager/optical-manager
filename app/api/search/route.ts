@@ -19,6 +19,9 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const query = searchParams.get("q") ?? "";
     const shopParam = searchParams.get("shopId");
+    const includeSoldOut =
+      searchParams.get("includeSoldOut") === "1" ||
+      searchParams.get("includeSoldOut") === "true";
 
     let activeShopId: string | null = null;
     try {
@@ -89,7 +92,7 @@ export async function GET(request: Request) {
     // 2. Parallel Lookup: Search Stock Inventory (Frames, Lenses, etc.)
     const inventoryScope = and(
       eq(inventory.organizationId, user.organizationId),
-      ne(inventory.isActive, false),
+      includeSoldOut ? sql`true` : ne(inventory.isActive, false),
       activeShopId
         ? or(
             eq(inventory.shopId, activeShopId),
@@ -122,6 +125,7 @@ export async function GET(request: Request) {
         quantity: inventory.quantity,
         stockQuantity: inventory.quantity,
         stock_quantity: inventory.quantity,
+        isActive: inventory.isActive,
         allowNegativeStock: inventory.allowNegativeStock,
         cgstPercent: inventory.cgstPercent,
         sgstPercent: inventory.sgstPercent,

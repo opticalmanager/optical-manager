@@ -37,6 +37,7 @@ import {
   Truck,
 } from "lucide-react";
 import { toast } from "sonner";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 import {
   updateShopDetails,
   createShopStaffAccount,
@@ -211,6 +212,7 @@ export function OutletConfigurePanel({
 
   // Shop details form state
   const [shopName, setShopName] = useState(shop.name);
+  const [shopNickname, setShopNickname] = useState(shop.nickname || "");
   const [shopPhone, setShopPhone] = useState(shop.phone || "");
   const [shopEmail, setShopEmail] = useState(shop.email || "");
   const [shopAddress, setShopAddress] = useState(shop.address || "");
@@ -279,8 +281,11 @@ export function OutletConfigurePanel({
 
     setIsSavingDetails(true);
     try {
+      const cleanName = shopName.trim();
+      const cleanNickname = shopNickname.trim();
       const res = await updateShopDetails(shop.id, {
-        name: shopName,
+        name: cleanName,
+        nickname: cleanNickname || null,
         phone: shopPhone,
         address: shopAddress,
       });
@@ -288,7 +293,8 @@ export function OutletConfigurePanel({
       if (res.success) {
         const updated: ShopWithStaffData = {
           ...shop,
-          name: shopName,
+          name: cleanName,
+          nickname: cleanNickname || null,
           phone: shopPhone,
           address: shopAddress,
           email: shopEmail,
@@ -580,7 +586,9 @@ export function OutletConfigurePanel({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-bold text-slate-900 text-lg">Configure Outlet — {shop.name}</h2>
+                <h2 className="font-bold text-slate-900 text-lg">
+                  Configure Outlet — {getInternalShopDisplayName(shop)}
+                </h2>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                   shop.isActive ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700 border border-rose-200"
                 }`}>
@@ -588,7 +596,9 @@ export function OutletConfigurePanel({
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
-                Manage shop-related information, credentials, and staff access roles.
+                {shop.nickname && shop.nickname.trim() !== shop.name.trim()
+                  ? `Legal Invoice Name: ${shop.name} • Manage store info, credentials & access roles.`
+                  : "Manage shop-related information, credentials, and staff access roles."}
               </p>
             </div>
           </div>
@@ -671,19 +681,44 @@ export function OutletConfigurePanel({
                 </div>
 
                 <form onSubmit={handleSaveShopDetails} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700 block uppercase tracking-wider">
-                      Shop Name <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Store className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                      <input
-                        type="text"
-                        required
-                        value={shopName}
-                        onChange={(e) => setShopName(e.target.value)}
-                        className="w-full pl-10 pr-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
-                      />
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block uppercase tracking-wider">
+                        Legal / Registered Store Name <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <Store className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                        <input
+                          type="text"
+                          required
+                          value={shopName}
+                          onChange={(e) => setShopName(e.target.value)}
+                          className="w-full pl-10 pr-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Printed on tax invoices, order forms, prescriptions &amp; public booking links.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block uppercase tracking-wider">
+                        Store Nickname <span className="text-[10px] font-medium normal-case text-slate-400">(Internal Only)</span>
+                      </label>
+                      <div className="relative">
+                        <Store className="w-4 h-4 text-indigo-400 absolute left-3.5 top-3" />
+                        <input
+                          type="text"
+                          value={shopNickname}
+                          onChange={(e) => setShopNickname(e.target.value)}
+                          placeholder="e.g. Gaur City / Noida Sec-104"
+                          maxLength={120}
+                          className="w-full pl-10 pr-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Shown on internal store cards, outlet sidebar &amp; branch selectors instead of legal name.
+                      </p>
                     </div>
                   </div>
 

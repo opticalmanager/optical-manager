@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/services/auth.service";
 import { resolveAuthorizedShop } from "@/lib/tenant-guard";
 import { hasModulePermission } from "@/utils/permissions";
 import { getInventoryPaginated } from "@/services/inventory.service";
+import { getShowOnlyActiveSkuCounts } from "@/services/customization.service";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,8 @@ export async function GET(request: Request) {
       );
     }
 
+    const showOnlyActiveSkuCounts = await getShowOnlyActiveSkuCounts(user.organizationId);
+
     const data = await getInventoryPaginated({
       shopId,
       category: searchParams.get("category") || "",
@@ -36,6 +39,7 @@ export async function GET(request: Request) {
       includeInactive:
         searchParams.get("includeInactive") === "true" ||
         searchParams.get("includeInactive") === "1",
+      showOnlyActiveSkuCounts,
       page: Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1),
       pageSize: Math.min(100, Math.max(5, parseInt(searchParams.get("pageSize") || "25", 10) || 25)),
     });

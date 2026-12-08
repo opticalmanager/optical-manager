@@ -12,6 +12,12 @@ import {
   profiles,
   productCategories,
   organizations,
+  invoiceItems,
+  invoices,
+  customers,
+  purchaseOrderItems,
+  purchaseOrders,
+  vendors,
 } from "@/db/schema";
 import { eq, and, lte, gt, or, ilike, sql, desc, asc, ne } from "drizzle-orm";
 import type { InventoryItem, NewInventoryItem } from "@/types";
@@ -24,6 +30,7 @@ export interface InventoryPaginatedFilters {
   sort?: string;
   search?: string;
   includeInactive?: boolean;
+  showOnlyActiveSkuCounts?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -40,8 +47,16 @@ export interface InventoryDashboardKPIs {
 
 function buildInventoryWhereParts(filters: InventoryPaginatedFilters) {
   const parts: any[] = [eq(inventory.shopId, filters.shopId)];
+  const hasSearch = Boolean((filters.search || "").trim());
 
-  if (!filters.includeInactive) {
+  if (filters.showOnlyActiveSkuCounts) {
+    // When Show Only Active SKU Counts is enabled:
+    // - Default browse hides sold-out (qty <= 0) & inactive items
+    // - Search includes sold-out/inactive items so users can look them up and view their details/history
+    if (!hasSearch && !filters.includeInactive && !filters.filter) {
+      parts.push(and(eq(inventory.isActive, true), gt(inventory.quantity, 0)));
+    }
+  } else if (!filters.includeInactive) {
     parts.push(eq(inventory.isActive, true));
   }
 
@@ -123,12 +138,18 @@ export async function getInventoryPaginated(
 
     db
       .select({
-        totalSkuCount: sql<number>`count(*) filter (where ${inventory.isActive} = true)::int`,
+        totalSkuCount: filters.showOnlyActiveSkuCounts
+          ? sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} > 0)::int`
+          : sql<number>`count(*) filter (where ${inventory.isActive} = true)::int`,
         lowStockCount: sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} > 0 and ${inventory.quantity} <= ${inventory.minQuantity})::int`,
-        outOfStockCount: sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} = 0)::int`,
-        backorderedCount: sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} < 0)::int`,
-        inventoryCostValue: sql<string>`COALESCE(sum(CASE WHEN ${inventory.isActive} = true THEN COALESCE(${inventory.costPrice}, 0) * ${inventory.quantity} ELSE 0 END), 0)`,
-        inventoryRetailValue: sql<string>`COALESCE(sum(CASE WHEN ${inventory.isActive} = true THEN COALESCE(${inventory.price}, 0) * ${inventory.quantity} ELSE 0 END), 0)`,
+        outOfStockCount: filters.showOnlyActiveSkuCounts
+          ? sql<number>`0::int`
+          : sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} = 0)::int`,
+        backorderedCount: filters.showOnlyActiveSkuCounts
+          ? sql<number>`0::int`
+          : sql<number>`count(*) filter (where ${inventory.isActive} = true and ${inventory.quantity} < 0)::int`,
+        inventoryCostValue: sql<string>`COALESCE(sum(CASE WHEN ${inventory.isActive} = true AND ${inventory.quantity} > 0 THEN COALESCE(${inventory.costPrice}, 0) * ${inventory.quantity} ELSE 0 END), 0)`,
+        inventoryRetailValue: sql<string>`COALESCE(sum(CASE WHEN ${inventory.isActive} = true AND ${inventory.quantity} > 0 THEN COALESCE(${inventory.price}, 0) * ${inventory.quantity} ELSE 0 END), 0)`,
         historicalCount: sql<number>`count(*) filter (where ${inventory.isActive} = false)::int`,
       })
       .from(inventory)
@@ -827,33 +848,136 @@ export async function getStockMovements(
   inventoryId: string,
   organizationId: string
 ): Promise<any[]> {
-  return db
-    .select({
-      id: stockMovements.id,
-      inventoryId: stockMovements.inventoryId,
-      shopId: stockMovements.shopId,
-      organizationId: stockMovements.organizationId,
-      movementType: stockMovements.movementType,
-      quantityChange: stockMovements.quantityChange,
-      balanceAfter: stockMovements.balanceAfter,
-      referenceType: stockMovements.referenceType,
-      referenceNumber: stockMovements.referenceNumber,
-      vendorParty: stockMovements.vendorParty,
-      costPriceAtTime: stockMovements.costPriceAtTime,
-      notes: stockMovements.notes,
-      performedBy: stockMovements.performedBy,
-      performedByName: profiles.fullName,
-      createdAt: stockMovements.createdAt,
-    })
-    .from(stockMovements)
-    .leftJoin(profiles, eq(stockMovements.performedBy, profiles.id))
-    .where(
-      and(
-        eq(stockMovements.inventoryId, inventoryId),
-        eq(stockMovements.organizationId, organizationId)
+  const [movementsRows, saleRows, purchaseRows] = await Promise.all([
+    db
+      .select({
+        id: stockMovements.id,
+        inventoryId: stockMovements.inventoryId,
+        shopId: stockMovements.shopId,
+        organizationId: stockMovements.organizationId,
+        movementType: stockMovements.movementType,
+        quantityChange: stockMovements.quantityChange,
+        balanceAfter: stockMovements.balanceAfter,
+        referenceType: stockMovements.referenceType,
+        referenceNumber: stockMovements.referenceNumber,
+        vendorParty: stockMovements.vendorParty,
+        costPriceAtTime: stockMovements.costPriceAtTime,
+        notes: stockMovements.notes,
+        performedBy: stockMovements.performedBy,
+        performedByName: profiles.fullName,
+        createdAt: stockMovements.createdAt,
+      })
+      .from(stockMovements)
+      .leftJoin(profiles, eq(stockMovements.performedBy, profiles.id))
+      .where(
+        and(
+          eq(stockMovements.inventoryId, inventoryId),
+          eq(stockMovements.organizationId, organizationId)
+        )
       )
-    )
-    .orderBy(desc(stockMovements.createdAt));
+      .orderBy(desc(stockMovements.createdAt)),
+
+    db
+      .select({
+        id: invoiceItems.id,
+        shopId: invoices.shopId,
+        organizationId: invoices.organizationId,
+        quantity: invoiceItems.quantity,
+        unitPrice: invoiceItems.unitPrice,
+        invoiceNumber: invoices.invoiceNumber,
+        customerName: customers.fullName,
+        createdAt: invoices.createdAt,
+      })
+      .from(invoiceItems)
+      .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
+      .leftJoin(customers, eq(invoices.customerId, customers.id))
+      .where(
+        and(
+          eq(invoiceItems.inventoryId, inventoryId),
+          eq(invoiceItems.organizationId, organizationId)
+        )
+      )
+      .orderBy(desc(invoices.createdAt)),
+
+    db
+      .select({
+        id: purchaseOrderItems.id,
+        shopId: purchaseOrders.shopId,
+        organizationId: purchaseOrders.organizationId,
+        quantity: purchaseOrderItems.quantity,
+        unitPrice: purchaseOrderItems.unitPrice,
+        purchaseNumber: purchaseOrders.purchaseNumber,
+        vendorName: vendors.name,
+        purchaseDate: purchaseOrders.purchaseDate,
+        createdAt: purchaseOrders.createdAt,
+      })
+      .from(purchaseOrderItems)
+      .innerJoin(purchaseOrders, eq(purchaseOrderItems.purchaseOrderId, purchaseOrders.id))
+      .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
+      .where(
+        and(
+          eq(purchaseOrderItems.inventoryId, inventoryId),
+          eq(purchaseOrderItems.organizationId, organizationId)
+        )
+      )
+      .orderBy(desc(purchaseOrders.purchaseDate)),
+  ]);
+
+  const existingRefs = new Set(
+    movementsRows
+      .map((m) => (m.referenceNumber || "").trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  const merged = [...movementsRows];
+
+  for (const s of saleRows) {
+    const refKey = (s.invoiceNumber || "").trim().toUpperCase();
+    if (refKey && existingRefs.has(refKey)) continue;
+    merged.push({
+      id: `invoice-${s.id}`,
+      inventoryId,
+      shopId: s.shopId,
+      organizationId: s.organizationId,
+      movementType: "SOLD",
+      quantityChange: -(Number(s.quantity) || 1),
+      balanceAfter: 0,
+      referenceType: "INVOICE",
+      referenceNumber: s.invoiceNumber,
+      vendorParty: s.customerName || "Customer",
+      costPriceAtTime: s.unitPrice || "0.00",
+      notes: `Sold via Invoice #${s.invoiceNumber}`,
+      performedBy: null,
+      performedByName: "POS",
+      createdAt: s.createdAt,
+    });
+  }
+
+  for (const p of purchaseRows) {
+    const refKey = (p.purchaseNumber || "").trim().toUpperCase();
+    if (refKey && existingRefs.has(refKey)) continue;
+    merged.push({
+      id: `purchase-${p.id}`,
+      inventoryId,
+      shopId: p.shopId,
+      organizationId: p.organizationId,
+      movementType: "STOCK_IN",
+      quantityChange: Number(p.quantity) || 1,
+      balanceAfter: Number(p.quantity) || 1,
+      referenceType: "PURCHASE_ORDER",
+      referenceNumber: p.purchaseNumber,
+      vendorParty: p.vendorName || "Vendor",
+      costPriceAtTime: p.unitPrice || "0.00",
+      notes: `Added via Purchase Bill #${p.purchaseNumber}`,
+      performedBy: null,
+      performedByName: "Purchase",
+      createdAt: p.purchaseDate ? new Date(p.purchaseDate) : p.createdAt,
+    });
+  }
+
+  return merged.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
 }
 
 /**

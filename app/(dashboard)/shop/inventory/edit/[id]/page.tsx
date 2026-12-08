@@ -33,7 +33,11 @@ export const metadata = {
 export default async function EditItemPage({ params }: PageProps) {
   const user = await getCurrentUser();
   
-  if (!user || !user.shopId || !user.organizationId) {
+  if (!user || !user.organizationId) {
+    redirect("/login");
+  }
+
+  if (!user.shopId && user.role !== "OWNER") {
     redirect("/login");
   }
 
@@ -107,12 +111,14 @@ export default async function EditItemPage({ params }: PageProps) {
     redirect("/shop/inventory?error=offline_item_unavailable");
   }
 
+  const effectiveShopId = baseItem.shopId || user.shopId || "";
+
   if (baseItem.category === "LENS") {
     return (
       <div className="max-w-6xl mx-auto space-y-6">
         <EditLensItemForm 
           initialData={itemDetails} 
-          shopId={user.shopId} 
+          shopId={effectiveShopId} 
           itemId={id} 
         />
         <StockLedger movements={movements} inventoryItem={itemDetails} />
@@ -125,7 +131,7 @@ export default async function EditItemPage({ params }: PageProps) {
       <div className="max-w-6xl mx-auto space-y-6">
         <EditContactLensItemForm 
           initialData={itemDetails} 
-          shopId={user.shopId} 
+          shopId={effectiveShopId} 
           itemId={id} 
         />
         <StockLedger movements={movements} inventoryItem={itemDetails} />
@@ -138,7 +144,7 @@ export default async function EditItemPage({ params }: PageProps) {
       <div className="max-w-6xl mx-auto space-y-6">
         <EditAccessoryItemForm 
           initialData={itemDetails} 
-          shopId={user.shopId} 
+          shopId={effectiveShopId} 
           itemId={id} 
         />
         <StockLedger movements={movements} inventoryItem={itemDetails} />
@@ -151,7 +157,7 @@ export default async function EditItemPage({ params }: PageProps) {
       <div className="max-w-6xl mx-auto space-y-6">
         <EditSunglassItemForm 
           initialData={itemDetails} 
-          shopId={user.shopId} 
+          shopId={effectiveShopId} 
           itemId={id} 
         />
         <StockLedger movements={movements} inventoryItem={itemDetails} />
@@ -164,7 +170,7 @@ export default async function EditItemPage({ params }: PageProps) {
     <div className="max-w-6xl mx-auto space-y-6">
       <EditFrameItemForm 
         initialData={itemDetails} 
-        shopId={user.shopId} 
+        shopId={effectiveShopId} 
         itemId={id} 
       />
       <StockLedger movements={movements} inventoryItem={itemDetails} />

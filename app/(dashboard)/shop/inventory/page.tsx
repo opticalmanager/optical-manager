@@ -5,6 +5,7 @@ import { AlertCircle } from "lucide-react";
 import { InventoryDashboardClient } from "@/components/shop/InventoryDashboardClient";
 
 import { getOrganizationCategories } from "@/services/category.service";
+import { getShowOnlyActiveSkuCounts } from "@/services/customization.service";
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
 
@@ -56,9 +57,15 @@ export default async function InventoryPage({ searchParams }: PageProps) {
   const initialFilter = params.filter || "";
 
   let categories: any[] = [];
+  let showOnlyActiveSkuCounts = false;
   if (user?.organizationId) {
     try {
-      categories = await getOrganizationCategories(user.organizationId);
+      const [cats, onlyActive] = await Promise.all([
+        getOrganizationCategories(user.organizationId),
+        getShowOnlyActiveSkuCounts(user.organizationId),
+      ]);
+      categories = cats;
+      showOnlyActiveSkuCounts = onlyActive;
     } catch {}
   }
 
@@ -70,6 +77,7 @@ export default async function InventoryPage({ searchParams }: PageProps) {
       filter: initialFilter,
       sort: initialSort,
       includeInactive: false,
+      showOnlyActiveSkuCounts,
       page: 1,
       pageSize: 25,
     });
@@ -87,6 +95,7 @@ export default async function InventoryPage({ searchParams }: PageProps) {
       initialFilter={initialFilter}
       initialSort={initialSort}
       categories={categories}
+      showOnlyActiveSkuCounts={showOnlyActiveSkuCounts}
     />
   );
 }

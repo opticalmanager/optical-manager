@@ -78,6 +78,7 @@ export const shops = pgTable("shops", {
   
   // Flexible JSONB settings column for layouts, templates, business rules, loyalty, etc.
   settings: jsonb("settings").$type<{
+    nickname?: string;
     businessHours?: Record<string, { open: string; close: string; closed: boolean }>;
     taxationLogic?: "inclusive" | "exclusive";
     defaultTaxRate?: number;

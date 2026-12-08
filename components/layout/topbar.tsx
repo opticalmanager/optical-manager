@@ -99,7 +99,7 @@ export function Topbar({ user, shopName, onMenuClick }: TopbarProps) {
       }
 
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}&includeSoldOut=1`);
         if (res.ok) {
           const data = await res.json();
           setSearchResults(data);
@@ -235,7 +235,14 @@ export function Topbar({ user, shopName, onMenuClick }: TopbarProps) {
                     className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 transition-colors flex items-center justify-between text-xs group"
                   >
                     <div>
-                      <span className="font-semibold text-slate-700 block">{item.name}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-slate-700">{item.name}</span>
+                        {(item.isActive === false || Number(item.quantity) <= 0) && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
+                            Sold Out
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[10px] text-slate-400 block mt-0.5">
                         SKU: {item.sku || "N/A"} • Category: {item.category}
                       </span>

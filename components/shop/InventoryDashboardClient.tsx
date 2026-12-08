@@ -81,6 +81,7 @@ interface InventoryDashboardClientProps {
   initialFilter?: string;
   initialSort?: string;
   categories?: CategoryItem[];
+  showOnlyActiveSkuCounts?: boolean;
 }
 
 const ITEMS_PER_PAGE = 25;
@@ -93,6 +94,7 @@ export function InventoryDashboardClient({
   initialFilter = "",
   initialSort = "SKU",
   categories = [],
+  showOnlyActiveSkuCounts = false,
 }: InventoryDashboardClientProps) {
   const router = useRouter();
   const hasServerPagination = initialTotalCount !== undefined;
@@ -391,7 +393,14 @@ export function InventoryDashboardClient({
   const filteredAndSortedItems = useMemo(() => {
     if (hasServerPagination && !isOfflineMode) return items;
 
-    let result = includeInactive ? [...items] : items.filter((i) => i.isActive !== false);
+    const hasSearch = Boolean(searchQuery.trim());
+    let result = includeInactive
+      ? [...items]
+      : showOnlyActiveSkuCounts && !hasSearch && !filter
+      ? items.filter((i) => i.isActive !== false && i.quantity > 0)
+      : showOnlyActiveSkuCounts && hasSearch
+      ? [...items]
+      : items.filter((i) => i.isActive !== false);
 
     // 1. Category filter
     if (category) {
@@ -965,8 +974,9 @@ export function InventoryDashboardClient({
                 paginatedItems.map((item) => (
                   <tr
                     key={item.id}
-                    className={`hover:bg-slate-50/50 transition-colors group ${
-                      item.isActive === false ? "opacity-75 bg-slate-50/40" : ""
+                    onClick={() => router.push(`/shop/inventory/edit/${item.id}`)}
+                    className={`hover:bg-blue-50/40 transition-colors group cursor-pointer ${
+                      item.isActive === false || item.quantity === 0 ? "opacity-80 bg-slate-50/40" : ""
                     }`}
                   >
                     <td className="px-4 py-2.5 font-mono font-bold text-[#2563eb] text-xs">
@@ -1009,9 +1019,9 @@ export function InventoryDashboardClient({
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       <div className="flex flex-col items-center gap-0.5">
-                        {item.isActive === false ? (
-                          <span className="text-[9px] font-black uppercase tracking-wider py-0.5 px-2 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-                            SOLD / HISTORICAL
+                        {item.isActive === false || item.quantity === 0 ? (
+                          <span className="text-[9px] font-black uppercase tracking-wider py-0.5 px-2 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                            SOLD OUT
                           </span>
                         ) : item.quantity < 0 ? (
                           <span className="text-[9px] font-black uppercase tracking-wider py-0.5 px-2 rounded-full bg-purple-50 text-purple-700 border border-purple-200/80">
@@ -1022,17 +1032,11 @@ export function InventoryDashboardClient({
                             variant={
                               item.quantity > item.minQuantity
                                 ? "info"
-                                : item.quantity > 0
-                                ? "neutral"
-                                : "danger"
+                                : "neutral"
                             }
                             className="text-[9px] font-bold py-0.5 px-2"
                           >
-                            {item.quantity > item.minQuantity
-                              ? "IN STOCK"
-                              : item.quantity > 0
-                              ? "LOW STOCK"
-                              : "OUT OF STOCK"}
+                            {item.quantity > item.minQuantity ? "IN STOCK" : "LOW STOCK"}
                           </Badge>
                         )}
                         <span
@@ -1054,7 +1058,10 @@ export function InventoryDashboardClient({
                     <td className="px-4 py-2.5 text-center whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() => setActiveBarcodeItem(item)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveBarcodeItem(item);
+                        }}
                         className="p-1.5 text-slate-400 hover:text-[#2563eb] hover:bg-blue-50 rounded-lg transition-colors inline-block cursor-pointer bg-transparent border-none"
                         title="Generate Barcodes"
                       >
@@ -1062,8 +1069,9 @@ export function InventoryDashboardClient({
                       </button>
                       <Link 
                         href={`/shop/inventory/edit/${item.id}`}
+                        onClick={(e) => e.stopPropagation()}
                         className="p-1.5 text-slate-400 hover:text-[#2563eb] hover:bg-blue-50 rounded-lg transition-colors inline-block"
-                        title="Edit Item details"
+                        title="View Details & Transactions"
                       >
                         <Pencil className="h-4 w-4" />
                       </Link>

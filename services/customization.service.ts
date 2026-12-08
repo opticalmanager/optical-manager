@@ -175,6 +175,15 @@ export const DEFAULT_CUSTOMIZATION_CONFIG: CustomizationConfig = {
         type: "toggle",
         scope: "all",
       },
+      {
+        id: "show_only_active_sku_counts",
+        name: "Show Only Active SKU Counts",
+        description: "Display only active units (qty > 0) in inventory lists and SKU counts across all stores, hiding sold-out and zero-quantity items unless searched.",
+        category: "display",
+        enabled: false,
+        type: "toggle",
+        scope: "org_only",
+      },
     ],
   },
   sales: {
@@ -637,5 +646,18 @@ export async function updateCustomizationSettings(
   } catch (error: any) {
     console.error("Failed to update customization settings:", error);
     return { success: false, message: error?.message || "Database update failed." };
+  }
+}
+
+/**
+ * Checks if the organization-level "Show Only Active SKU Counts" inventory setting is enabled.
+ */
+export async function getShowOnlyActiveSkuCounts(organizationId: string): Promise<boolean> {
+  try {
+    const config = await getCustomizationSettings(organizationId, null);
+    const toggle = config.inventory.items.find((item) => item.id === "show_only_active_sku_counts");
+    return Boolean(toggle?.enabled);
+  } catch {
+    return false;
   }
 }

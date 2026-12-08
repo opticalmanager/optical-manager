@@ -5,6 +5,8 @@ import { shops, profiles } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "./auth.service";
+import { revalidatePath } from "next/cache";
+import { parseShopSettings, getShopNickname } from "@/utils/shop-settings";
 
 import { defaultFullPermissions, type ModulePermissions } from "@/db/schema/profiles";
 
@@ -21,6 +23,7 @@ export interface StaffProfileInfo {
 export interface ShopWithStaffData {
   id: string;
   name: string;
+  nickname: string | null;
   address: string | null;
   phone: string | null;
   email: string | null;
@@ -78,6 +81,7 @@ export async function getShopsWithManagers() {
     return {
       id: shop.id,
       name: shop.name,
+      nickname: getShopNickname(shop.settings) || null,
       address: shop.address,
       phone: shop.phone,
       email: shop.email,
@@ -208,7 +212,7 @@ export async function updateShopManagerEmail(
  */
 export async function updateShopDetails(
   shopId: string,
-  data: { name?: string; phone?: string; address?: string }
+  data: { name?: string; nickname?: string | null; phone?: string; address?: string }
 ) {
   const user = await getCurrentUser();
   if (!user || user.role !== "OWNER" || !user.organizationId) {
@@ -220,6 +224,28 @@ export async function updateShopDetails(
   if (data.phone !== undefined) updateData.phone = data.phone || null;
   if (data.address !== undefined) updateData.address = data.address || null;
 
+  if (data.nickname !== undefined) {
+    const [existing] = await db
+      .select({ settings: shops.settings })
+      .from(shops)
+      .where(
+        and(
+          eq(shops.id, shopId),
+          eq(shops.organizationId, user.organizationId)
+        )
+      )
+      .limit(1);
+
+    const parsed = parseShopSettings(existing?.settings);
+    const trimmedNickname = typeof data.nickname === "string" ? data.nickname.trim() : "";
+    if (trimmedNickname) {
+      parsed.nickname = trimmedNickname;
+    } else {
+      delete parsed.nickname;
+    }
+    updateData.settings = parsed;
+  }
+
   await db
     .update(shops)
     .set(updateData)
@@ -229,6 +255,11 @@ export async function updateShopDetails(
         eq(shops.organizationId, user.organizationId)
       )
     );
+
+  revalidatePath("/owner/shops");
+  revalidatePath("/owner");
+  revalidatePath("/shop", "layout");
+  revalidatePath("/shop/settings");
 
   return { success: true };
 }

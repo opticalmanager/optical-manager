@@ -15,6 +15,7 @@ import * as z from "zod";
 // Zod schema for Shop Profile & Compliance
 const shopProfileSchema = z.object({
   name: z.string().min(2, "Shop name must be at least 2 characters.").trim(),
+  nickname: z.string().max(120, "Store nickname is too long.").optional().or(z.literal("")),
   phone: z.string().optional().or(z.literal("")),
   email: z.string().email("Please enter a valid email.").optional().or(z.literal("")),
   address: z.string().optional().or(z.literal("")),
@@ -54,8 +55,10 @@ export async function updateShopProfileAction(
     return { success: false, message: "Access denied. You do not have permission to modify store settings." };
   }
 
+  const rawNickname = formData.get("nickname");
   const validatedFields = shopProfileSchema.safeParse({
     name: formData.get("name"),
+    nickname: typeof rawNickname === "string" ? rawNickname.trim() : undefined,
     phone: formData.get("phone"),
     email: formData.get("email"),
     address: formData.get("address"),
@@ -76,8 +79,28 @@ export async function updateShopProfileAction(
   }
 
   try {
-    await updateShop(shopId, user.organizationId, validatedFields.data);
+    const { nickname, ...profileColumns } = validatedFields.data;
+    const updatePayload: Record<string, any> = { ...profileColumns };
+
+    if (formData.has("nickname")) {
+      const existingShop = await getShopById(shopId, user.organizationId);
+      if (existingShop) {
+        const mergedSettings = parseShopSettings(existingShop.settings);
+        const trimmedNickname = (nickname || "").trim();
+        if (trimmedNickname) {
+          mergedSettings.nickname = trimmedNickname;
+        } else {
+          delete mergedSettings.nickname;
+        }
+        updatePayload.settings = mergedSettings;
+      }
+    }
+
+    await updateShop(shopId, user.organizationId, updatePayload);
     revalidatePath("/shop/settings");
+    revalidatePath("/shop", "layout");
+    revalidatePath("/owner/shops");
+    revalidatePath("/owner");
     return { success: true, message: "Store profile updated successfully." };
   } catch (error: any) {
     console.error("[updateShopProfileAction] error:", error);

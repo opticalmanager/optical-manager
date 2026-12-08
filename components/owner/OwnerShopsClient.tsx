@@ -21,6 +21,7 @@ import { accessShopConsoleAction } from "@/actions/auth.actions";
 import { OutletConfigurePanel } from "./OutletConfigurePanel";
 import type { ShopWithStaffData } from "@/services/shop-manager.service";
 import { offlineDB } from "@/lib/offline/db";
+import { getShopNickname, getInternalShopDisplayName } from "@/utils/shop-settings";
 
 interface OwnerShopsClientProps {
   initialShops: ShopWithStaffData[];
@@ -42,6 +43,7 @@ export function OwnerShopsClient({ initialShops }: OwnerShopsClientProps) {
             const mappedShops: ShopWithStaffData[] = cachedOrg.shops.map((s) => ({
               id: s.id,
               name: s.name,
+              nickname: getShopNickname(s.settings) || null,
               address: s.address || null,
               phone: s.phone || null,
               email: s.email || null,
@@ -212,11 +214,17 @@ export function OwnerShopsClient({ initialShops }: OwnerShopsClientProps) {
                     </div>
                     <div>
                       <h3 className="text-base font-bold text-slate-900 leading-snug">
-                        {shop.name}
+                        {getInternalShopDisplayName(shop)}
                       </h3>
-                      <span className="text-[11px] text-slate-400 font-medium block">
-                        {shop.id.startsWith("mock-") ? "Demo Branch" : `ID: ${shop.id.substring(0, 8)}...`}
-                      </span>
+                      {shop.nickname && shop.nickname.trim() !== shop.name.trim() ? (
+                        <span className="text-[11px] text-slate-500 font-medium block truncate max-w-[190px]" title={`Legal Invoice Name: ${shop.name}`}>
+                          Legal: {shop.name}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 font-medium block">
+                          {shop.id.startsWith("mock-") ? "Demo Branch" : `ID: ${shop.id.substring(0, 8)}...`}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -263,7 +271,7 @@ export function OwnerShopsClient({ initialShops }: OwnerShopsClientProps) {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <p className="text-xs font-bold text-slate-800 truncate">
-                          {shop.manager?.fullName || `${shop.name} Manager`}
+                          {shop.manager?.fullName || `${getInternalShopDisplayName(shop)} Manager`}
                         </p>
                         {shop.manager?.customRoleName && (
                           <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200/70 text-slate-700">
