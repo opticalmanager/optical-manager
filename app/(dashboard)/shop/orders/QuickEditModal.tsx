@@ -4,7 +4,7 @@ import { useState, useTransition, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { X, Calendar, AlertTriangle, Mail, Loader2, ChevronDown, PhoneCall, RefreshCw, UploadCloud, Glasses } from "lucide-react";
+import { X, Calendar, AlertTriangle, Mail, Loader2, ChevronDown, PhoneCall, RefreshCw, UploadCloud, Glasses, ArrowRight } from "lucide-react";
 import { hasLensProductInOrder } from "@/lib/lens-fitting-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -727,13 +727,13 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
       <div className="bg-white border border-slate-200/80 shadow-2xl rounded-2xl w-full max-w-3xl overflow-hidden relative z-10 flex flex-col scale-100 animate-in fade-in zoom-in-95 duration-200 max-h-[95vh]">
         
         {/* Header Block */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50 shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50/90 shrink-0">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2.5">
-              <h3 className="text-lg font-black text-slate-900 tracking-tight">
+              <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
                 Quick Action
               </h3>
-              <Badge variant="outline" className="text-[11px] font-extrabold uppercase border-slate-200 text-slate-650 bg-white px-2 py-0.5 rounded-md">
+              <Badge variant="outline" className="text-[11px] font-extrabold uppercase border-slate-300 text-slate-700 bg-white px-2 py-0.5 rounded-md font-mono">
                 {order.orderNumber}
               </Badge>
             </div>
@@ -743,7 +743,7 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-150/50 transition-colors border border-transparent hover:border-slate-200"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 transition-colors border border-transparent hover:border-slate-300 cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -801,11 +801,11 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
         )}
 
         {/* Content Area */}
-        <div className="p-6 overflow-y-auto flex-1 bg-white">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="p-5 overflow-y-auto flex-1 bg-white space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             
             {/* Column 1: Payment Section */}
-            <div className="bg-slate-50 border border-slate-200/60 p-5 rounded-2xl flex flex-col justify-between space-y-4">
+            <div className="bg-slate-50/80 border border-slate-200/90 p-4 rounded-2xl flex flex-col justify-between space-y-4 shadow-xs">
               <div className="space-y-4">
                 {/* Noticeable Section Header */}
                 <div className="flex items-center gap-2 pb-2.5 border-b border-slate-200/60">
@@ -1120,10 +1120,10 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
             </div>
 
             {/* Column 2: Delivery Section */}
-            <div className="bg-slate-50 border border-slate-200/60 p-5 rounded-2xl flex flex-col justify-between space-y-4">
+            <div className="bg-slate-50/80 border border-slate-200/90 p-4 rounded-2xl flex flex-col justify-between space-y-4 shadow-xs">
               <div className="space-y-4">
                 {/* Noticeable Section Header */}
-                <div className="flex items-center gap-2 pb-2.5 border-b border-slate-200/60">
+                <div className="flex items-center gap-2 pb-2.5 border-b border-slate-200">
                   <div className="h-2 w-2 rounded-full bg-[#0a52c3]" />
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-900">
                     Fulfillment Details
@@ -1265,83 +1265,88 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
             </div>
 
           </div>
+
+          {/* Dedicated Prominent Lens Fitting Action Card */}
+          {(hasLensProductInOrder(order.skus, order.categoryText) || Boolean(order.lensFitting)) && (
+            <div className="rounded-2xl border-2 border-indigo-200/90 bg-gradient-to-r from-indigo-50/90 via-blue-50/60 to-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <div className="h-10 w-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Glasses className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                      Lens Fitting Job Card
+                    </h4>
+                    {order.lensFitting ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-300 text-[10px] font-extrabold">
+                        {order.lensFitting.jobCardNumber} • {order.lensFitting.stageLabel}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-300 text-[10px] font-extrabold">
+                        Not Entered Yet
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-medium text-slate-600">
+                    {order.lensFitting
+                      ? order.lensFitting.dealerName
+                        ? `Lab / Dealer: ${order.lensFitting.dealerName} — Open job card to view or update fitting stages & QC.`
+                        : "Job card saved — Open to view or update lab challan, QC checkpoints & delivery status."
+                      : "Enter lab dealer, challan number, fitting stages & QC checklist for this lens order."}
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                onClick={() => {
+                  if (order.isOfflinePending) {
+                    toast.warning(
+                      order.lensFitting
+                        ? "Sync this offline bill to Cloud first to view Lens Fitting."
+                        : "Sync this offline bill to Cloud first to enter Lens Fitting."
+                    );
+                    return;
+                  }
+                  onClose();
+                  router.push(`/shop/orders/${order.invoiceId}/lens-fitting`);
+                }}
+                disabled={isPending}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs h-10 px-5 rounded-xl flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all border-none cursor-pointer shrink-0 hover:scale-[1.01] active:scale-[0.99]"
+              >
+                <Glasses className="h-4 w-4" />
+                {order.lensFitting ? "See Lens Fitting" : "Enter Lens Fitting"}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}
-        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2">
-            {(hasLensProductInOrder(order.skus, order.categoryText) || Boolean(order.lensFitting)) && (
+        <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/90 flex items-center justify-end gap-3 shrink-0">
+          <Button
+            variant="ghost"
+            onClick={onClose}
+            disabled={isPending}
+            className="text-xs font-extrabold uppercase text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 tracking-wider cursor-pointer"
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={handleSaveDeliveryDetails}
+            disabled={isPending}
+            className="bg-[#0a52c3] hover:bg-[#0845a8] text-white font-black text-xs h-10 px-5 rounded-xl flex items-center gap-1.5 shadow-md hover:shadow-lg transition-all border-none cursor-pointer hover:scale-[1.01] active:scale-[0.99]"
+          >
+            {isPending ? (
               <>
-                {order.lensFitting ? (
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
-                      <Glasses className="h-3.5 w-3.5" />
-                      {order.lensFitting.jobCardNumber} • {order.lensFitting.stageLabel}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        if (order.isOfflinePending) {
-                          toast.warning("Sync this offline bill to Cloud first to view Lens Fitting.");
-                          return;
-                        }
-                        onClose();
-                        router.push(`/shop/orders/${order.invoiceId}/lens-fitting`);
-                      }}
-                      disabled={isPending}
-                      className="h-9 px-3.5 rounded-xl border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <Glasses className="h-3.5 w-3.5" />
-                      See Lens Fitting
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      if (order.isOfflinePending) {
-                        toast.warning("Sync this offline bill to Cloud first to enter Lens Fitting.");
-                        return;
-                      }
-                      onClose();
-                      router.push(`/shop/orders/${order.invoiceId}/lens-fitting`);
-                    }}
-                    disabled={isPending}
-                    className="h-9 px-3.5 rounded-xl border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-[#2563eb] font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
-                  >
-                    <Glasses className="h-3.5 w-3.5" />
-                    Enter Lens Fitting
-                  </Button>
-                )}
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Saving...
               </>
+            ) : (
+              "Save Changes"
             )}
-          </div>
-          <div className="flex items-center gap-3.5 ml-auto">
-            <Button
-              variant="ghost"
-              onClick={onClose}
-              disabled={isPending}
-              className="text-xs font-extrabold uppercase text-slate-500 hover:text-slate-800 hover:bg-slate-150/50 tracking-wider"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSaveDeliveryDetails}
-              disabled={isPending}
-              className="bg-[#0a52c3] hover:bg-[#0845a8] text-white font-black text-xs h-10 px-5 rounded-xl flex items-center gap-1.5 shadow-md hover:shadow-lg transition-all border-none cursor-pointer hover:scale-[1.01] active:scale-[0.99]"
-            >
-              {isPending ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                "Save Changes"
-              )}
-            </Button>
-          </div>
+          </Button>
         </div>
 
       </div>
