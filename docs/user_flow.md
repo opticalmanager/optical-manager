@@ -1198,7 +1198,7 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - In **Owner Settings -> Customization -> Sales & Orders**, owners can toggle **Allow Custom / Non-Inventory Product Orders** ON (default) or OFF globally for the organization or per store via **Target Scope**.
 2. **POS Enforcement & Lenses Exemption**:
    - When ON (default), staff can book orders with custom/unlisted products as usual.
-   - When OFF, `/shop/invoices/new` displays an **Inventory Only (Lenses Exempt)** indicator, flags unlisted or out-of-stock non-lens rows inline, and blocks order booking until in-stock inventory items are selected. Selecting the **Lenses** category remains exempt so custom lens entries can still be billed freely.
+   - When OFF, `/shop/invoices/new` displays an **Inventory Only (Lenses Exempt)** indicator, flags unlisted or out-of-stock non-lens rows inline, and blocks order booking until in-stock inventory items are selected. Selecting the **Lenses** category remains exempt so custom lens entries can still be billed freely—and only **Lenses** rows may be booked with an empty first-column barcode/product code (all other categories require a barcode/product code or inventory selection in Column 1).
 
 ---
 

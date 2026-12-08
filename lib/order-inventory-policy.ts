@@ -98,3 +98,45 @@ export function validateOrderItemAgainstInventoryPolicy(
 
   return { allowed: true };
 }
+
+export interface FirstColumnIdentifierItem {
+  description?: string | null;
+  category?: string | null;
+  inventoryId?: string | null;
+  searchQuery?: string | null;
+  barcode?: string | null;
+  productCode?: string | null;
+  sku?: string | null;
+}
+
+/**
+ * Enforces that non-lens categories MUST have a product code / barcode / inventory selection
+ * in the first column ("Product") of the New Invoice product table, while Lenses category rows
+ * can be booked even when the first column is completely blank.
+ */
+export function validateFirstColumnProductIdentifier(
+  item: FirstColumnIdentifierItem
+): { allowed: boolean; reason?: string } {
+  if (isExemptCustomLensCategory(item.category)) {
+    return { allowed: true };
+  }
+
+  const hasIdentifier = Boolean(
+    (item.inventoryId && item.inventoryId.trim().length > 0) ||
+      (item.searchQuery && item.searchQuery.trim().length > 0) ||
+      (item.barcode && item.barcode.trim().length > 0) ||
+      (item.productCode && item.productCode.trim().length > 0) ||
+      (item.sku && item.sku.trim().length > 0)
+  );
+
+  if (hasIdentifier) {
+    return { allowed: true };
+  }
+
+  const label = (item.description || "").trim() || "this item";
+  const catLabel = (item.category || "non-lens").trim();
+  return {
+    allowed: false,
+    reason: `Barcode / Product Code in the first column is required for "${label}" (${catLabel}). Only Lenses can be booked without a barcode or product code.`,
+  };
+}

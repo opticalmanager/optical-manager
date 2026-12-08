@@ -17,6 +17,7 @@ import { getAllowCustomProductOrder } from "@/services/customization.service";
 import {
   isExemptCustomLensCategory,
   validateOrderItemAgainstInventoryPolicy,
+  validateFirstColumnProductIdentifier,
 } from "@/lib/order-inventory-policy";
 import { revalidatePath } from "next/cache";
 
@@ -596,6 +597,18 @@ export async function registerPatientAndInvoiceAction(
             invoiceTimestamp
           );
         } else {
+          const firstColCheck = validateFirstColumnProductIdentifier({
+            description: item.description,
+            category: item.category,
+            inventoryId: null,
+            barcode: item.barcode,
+            productCode: item.productCode,
+            sku: item.sku,
+          });
+          if (!firstColCheck.allowed) {
+            throw new Error(firstColCheck.reason);
+          }
+
           const policyCheck = validateOrderItemAgainstInventoryPolicy(
             {
               description: item.description,

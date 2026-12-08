@@ -64,6 +64,7 @@ import {
 import {
   isExemptCustomLensCategory,
   validateOrderItemAgainstInventoryPolicy,
+  validateFirstColumnProductIdentifier,
 } from "@/lib/order-inventory-policy";
 import {
   shopScopeKey,
@@ -2512,8 +2513,22 @@ export function NewInvoiceForm({
       }
     }
 
-    // Verify custom/non-inventory order policy & stock bounds strictly on active/filled rows
+    // Verify first-column product/barcode requirement (Lenses category is exempt; all other categories require a code/barcode/selection)
     for (const item of validItems) {
+      const firstColCheck = validateFirstColumnProductIdentifier({
+        description: item.description || item.searchQuery,
+        category: item.category,
+        inventoryId: item.inventoryId,
+        searchQuery: item.searchQuery,
+        barcode: item.barcode,
+        productCode: item.productCode,
+        sku: item.sku,
+      });
+      if (!firstColCheck.allowed) {
+        toast.error(firstColCheck.reason);
+        return;
+      }
+
       const policyCheck = validateOrderItemAgainstInventoryPolicy(
         {
           description: item.description || item.searchQuery,
@@ -2615,7 +2630,7 @@ export function NewInvoiceForm({
             description: desc,
             category: item.category || "General",
             barcode: item.barcode || undefined,
-            productCode: item.productCode || undefined,
+            productCode: item.productCode || (!item.inventoryId && item.searchQuery?.trim() ? item.searchQuery.trim() : undefined),
             sku: item.sku || undefined,
             quantity: qty,
             unitPrice: item.unitPrice,
@@ -3300,8 +3315,17 @@ export function NewInvoiceForm({
                                   setLineItems(updated);
                                 }
                               }}
-                              placeholder="Search code..."
-                              title={item.searchQuery || "Search by code or product..."}
+                              placeholder={
+                                isExemptCustomLensCategory(item.category)
+                                  ? "Optional (Lenses)"
+                                  : "Code / barcode *"
+                              }
+                              title={
+                                item.searchQuery ||
+                                (isExemptCustomLensCategory(item.category)
+                                  ? "Optional for Lenses — or search lens catalog..."
+                                  : "Required: Enter or scan barcode / product code...")
+                              }
                               className="w-full bg-transparent border-0 rounded-none text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 p-0 truncate"
                             />
                             {item.isSearching && (
@@ -3319,9 +3343,37 @@ export function NewInvoiceForm({
                               </span>
                             </div>
                           )}
+                          {isLineItemFilled(item) &&
+                            !validateFirstColumnProductIdentifier({
+                              description: item.description || item.searchQuery,
+                              category: item.category,
+                              inventoryId: item.inventoryId,
+                              searchQuery: item.searchQuery,
+                              barcode: item.barcode,
+                              productCode: item.productCode,
+                              sku: item.sku,
+                            }).allowed && (
+                              <div className="flex items-center mt-0.5 overflow-hidden">
+                                <span
+                                  className="inline-flex items-center gap-0.5 text-[8.5px] font-bold px-1 py-px rounded truncate max-w-full text-rose-700 bg-rose-50 border border-rose-300"
+                                  title="First column barcode/product code is required for non-lens categories. Only Lenses can be booked without a code."
+                                >
+                                  🚫 Code / Barcode required
+                                </span>
+                              </div>
+                            )}
                           {!allowCustomProductOrder &&
                             isLineItemFilled(item) &&
                             !item.inventoryId &&
+                            validateFirstColumnProductIdentifier({
+                              description: item.description || item.searchQuery,
+                              category: item.category,
+                              inventoryId: item.inventoryId,
+                              searchQuery: item.searchQuery,
+                              barcode: item.barcode,
+                              productCode: item.productCode,
+                              sku: item.sku,
+                            }).allowed &&
                             !isExemptCustomLensCategory(item.category) && (
                               <div className="flex items-center mt-0.5 overflow-hidden">
                                 <span

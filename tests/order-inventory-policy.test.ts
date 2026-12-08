@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   isExemptCustomLensCategory,
   validateOrderItemAgainstInventoryPolicy,
+  validateFirstColumnProductIdentifier,
 } from "../lib/order-inventory-policy";
 
 describe("Order Booking Custom Product Inventory Policy", () => {
@@ -124,5 +125,48 @@ describe("Order Booking Custom Product Inventory Policy", () => {
       false
     );
     assert.equal(zeroStockLens.allowed, true);
+  });
+
+  it("allows blank first-column barcode/code ONLY for Lenses category and requires it for all other categories", () => {
+    const lensBlank = validateFirstColumnProductIdentifier({
+      description: "ESSILOR 1.59 D HMC",
+      category: "Lenses",
+      inventoryId: null,
+      searchQuery: "",
+      barcode: "",
+      productCode: "",
+      sku: "",
+    });
+    assert.equal(lensBlank.allowed, true);
+
+    const frameBlank = validateFirstColumnProductIdentifier({
+      description: "Ray-Ban Frame",
+      category: "Frames",
+      inventoryId: null,
+      searchQuery: "",
+      barcode: "",
+      productCode: "",
+      sku: "",
+    });
+    assert.equal(frameBlank.allowed, false);
+
+    const clBlank = validateFirstColumnProductIdentifier({
+      description: "Acuvue Oasys",
+      category: "Contact Lenses",
+      inventoryId: null,
+      searchQuery: "",
+      barcode: "",
+      productCode: "",
+      sku: "",
+    });
+    assert.equal(clBlank.allowed, false);
+
+    const frameWithCode = validateFirstColumnProductIdentifier({
+      description: "Ray-Ban Frame",
+      category: "Frames",
+      inventoryId: null,
+      searchQuery: "RB5154",
+    });
+    assert.equal(frameWithCode.allowed, true);
   });
 });

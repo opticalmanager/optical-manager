@@ -705,7 +705,7 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 
 ### 30. Custom / Non-Inventory Product Order Booking Policy (`lib/order-inventory-policy.ts`, `services/customization.service.ts`)
 - **Configurable Org/Shop Toggle (`sales.allow_custom_product_order`)**: Configured in `/owner/settings/customization` under **Sales & Orders** (default `true` for full backwards compatibility; supports both Organization-wide defaults and per-Shop overrides via `getAllowCustomProductOrder`).
-- **Dual Client + Server Enforcement (`NewInvoiceForm.tsx`, `actions/patient.actions.ts`)**: When turned OFF, `validateOrderItemAgainstInventoryPolicy` blocks booking non-inventory (`inventoryId === null`) or out-of-stock/insufficient-stock items on `/shop/invoices/new` and inside `registerPatientAndInvoiceAction`. Items whose selected category is **Lenses** (`isExemptCustomLensCategory`) remain exempt so staff can always enter custom lens orders.
+- **Dual Client + Server Enforcement (`NewInvoiceForm.tsx`, `actions/patient.actions.ts`)**: When turned OFF, `validateOrderItemAgainstInventoryPolicy` blocks booking non-inventory (`inventoryId === null`) or out-of-stock/insufficient-stock items on `/shop/invoices/new` and inside `registerPatientAndInvoiceAction`. Additionally, `validateFirstColumnProductIdentifier` requires a first-column barcode/product code/inventory selection on all non-lens categories while allowing blank first-column entries exclusively for **Lenses** (`isExemptCustomLensCategory`).
 
 ---
 
