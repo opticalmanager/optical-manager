@@ -207,11 +207,17 @@ export async function dispatchBarcodePrintJob(
   const zplData =
     params.paperSize === "continuous" ? generateBulkOpticalTagsZPL(params.items, thermalOptions) : "";
 
+  const isTscContinuous =
+    params.paperSize === "continuous" &&
+    /tsc/i.test(printerName || "");
+
   const resolvedDesktopMode =
     params.paperSize !== "continuous"
       ? "SILENT_HTML"
       : engineMode === "AUTO"
-      ? "SILENT_HTML"
+      ? params.layoutStyle === "precision-optics" && isTscContinuous
+        ? "RAW_TSPL"
+        : "SILENT_HTML"
       : engineMode;
 
   const requestPayload = {
