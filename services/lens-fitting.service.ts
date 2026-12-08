@@ -232,8 +232,7 @@ export async function getLensFittingWorkspaceData(
               sku: li.sku,
             })
           );
-          const source = lensOnly.length > 0 ? lensOnly : lineItemsRaw;
-          return source.map((li) => {
+          return lensOnly.map((li) => {
             const parsed = extractLensBrandAndDesc(li.description, li.brand);
             return {
               invoiceItemId: li.id,
@@ -366,10 +365,6 @@ export async function upsertLensFittingRecord(input: SaveLensFittingInput) {
       };
     });
 
-  if (cleanItems.length === 0) {
-    throw new Error("Please keep at least one lens item in the fitting ledger.");
-  }
-
   const summary = computeLensFittingTotals(
     cleanItems.map((it) => ({
       rate: Number(it.rate),
@@ -482,19 +477,21 @@ export async function upsertLensFittingRecord(input: SaveLensFittingInput) {
       .delete(lensFittingItems)
       .where(eq(lensFittingItems.fittingId, saved.id));
 
-    await tx.insert(lensFittingItems).values(
-      cleanItems.map((it) => ({
-        fittingId: saved.id,
-        organizationId: input.organizationId,
-        invoiceItemId: it.invoiceItemId,
-        brand: it.brand,
-        description: it.description,
-        rate: it.rate,
-        quantity: it.quantity,
-        total: it.total,
-        isReturned: it.isReturned,
-      }))
-    );
+    if (cleanItems.length > 0) {
+      await tx.insert(lensFittingItems).values(
+        cleanItems.map((it) => ({
+          fittingId: saved.id,
+          organizationId: input.organizationId,
+          invoiceItemId: it.invoiceItemId,
+          brand: it.brand,
+          description: it.description,
+          rate: it.rate,
+          quantity: it.quantity,
+          total: it.total,
+          isReturned: it.isReturned,
+        }))
+      );
+    }
 
     if (input.syncOrderStatus && !input.isCancelled) {
       const nextFulfillment = input.isDelivered
