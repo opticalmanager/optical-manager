@@ -41,6 +41,7 @@ import {
   getDefaultStoreHeader,
   formatStoreHeaderForLabel,
   resolvePrintPageDimensionsMm,
+  isPrecisionOpticsOrg,
 } from "@/utils/barcode.utils";
 import { dispatchBarcodePrintJob } from "@/lib/desktop-print";
 import { downloadBulkBarcodesPdf } from "@/lib/barcode-pdf";
@@ -121,6 +122,18 @@ export function PurchaseBulkBarcodeModal({
           }
           return prev;
         });
+
+        if (isPrecisionOpticsOrg(name) && !saved?.precisionOpticsProfileApplied) {
+          setSelectedPreset(DEFAULT_BARCODE_PRESET);
+          setPaperSize("continuous");
+          setRotation(180);
+          saveBarcodePreferences({
+            preset: DEFAULT_BARCODE_PRESET,
+            paperSize: "continuous",
+            rotation: 180,
+            precisionOpticsProfileApplied: true,
+          });
+        }
       }
     });
 

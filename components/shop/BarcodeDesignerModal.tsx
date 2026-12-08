@@ -42,6 +42,7 @@ import {
   generateOpticalTagTSPL,
   downloadTSPLPrnFile,
   resolvePrintPageDimensionsMm,
+  isPrecisionOpticsOrg,
 } from "@/utils/barcode.utils";
 import { dispatchBarcodePrintJob } from "@/lib/desktop-print";
 import { DesktopPrinterBar, type DesktopPrinterSelection } from "@/components/shop/DesktopPrinterBar";
@@ -207,6 +208,24 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
           }
           return prev;
         });
+
+        // Precision Optics TSC TE244 D-Gum roll has its narrow rat-tail on the left (0–31mm),
+        // requiring 180° flipped orientation so text + barcode land cleanly on the two wide flaps.
+        if (isPrecisionOpticsOrg(name) && !saved?.precisionOpticsProfileApplied) {
+          const dGumSpec = LABEL_SPECS[DEFAULT_BARCODE_PRESET];
+          setLabelSize(DEFAULT_BARCODE_PRESET);
+          setPaperSize("continuous");
+          if (dGumSpec.dGumConfig) {
+            setDGumConfig(dGumSpec.dGumConfig);
+          }
+          setRotation(180);
+          saveBarcodePreferences({
+            preset: DEFAULT_BARCODE_PRESET,
+            paperSize: "continuous",
+            rotation: 180,
+            precisionOpticsProfileApplied: true,
+          });
+        }
       }
     });
 

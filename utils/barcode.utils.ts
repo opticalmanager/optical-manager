@@ -180,6 +180,11 @@ export interface UserBarcodePreferences {
   fontWeight?: "regular" | "bold";
   barcodeOrientation?: "horizontal" | "vertical";
   rotation?: 0 | 180;
+  precisionOpticsProfileApplied?: boolean;
+}
+
+export function isPrecisionOpticsOrg(orgName?: string | null): boolean {
+  return Boolean(orgName && /precision\s*optics/i.test(orgName));
 }
 
 export const BARCODE_PREFERENCES_STORAGE_KEY = "optical_barcode_preferences_v1";
