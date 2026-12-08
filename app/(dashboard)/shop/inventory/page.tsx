@@ -5,15 +5,24 @@ import { AlertCircle } from "lucide-react";
 import { InventoryDashboardClient } from "@/components/shop/InventoryDashboardClient";
 
 import { getOrganizationCategories } from "@/services/category.service";
-import { getShowOnlyActiveSkuCounts } from "@/services/customization.service";
+import {
+  getAllowCrossStoreInventoryView,
+  getShowOnlyActiveSkuCounts,
+} from "@/services/customization.service";
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
+import {
+  resolveCrossStoreInventoryAccess,
+  type InventoryStoreOption,
+} from "@/lib/inventory-store-scope";
 
 interface PageProps {
   searchParams: Promise<{
     category?: string;
     sort?: string;
     filter?: string;
+    shopId?: string;
   }>;
 }
 
@@ -28,18 +37,41 @@ export default async function InventoryPage({ searchParams }: PageProps) {
     );
   }
 
-  let shopId = user?.shopId;
+  const params = await searchParams;
+  const initialCategory = params.category || "";
+  const initialSort = params.sort || "SKU";
+  const initialFilter = params.filter || "";
 
-  if (!shopId && user?.role === "OWNER" && user?.organizationId) {
+  let categories: any[] = [];
+  let showOnlyActiveSkuCounts = false;
+  let allowCrossStoreView = true;
+  let orgStoreOptions: InventoryStoreOption[] = [];
+
+  if (user?.organizationId) {
     try {
-      const orgShops = await getShopsByOrganization(user.organizationId);
-      if (orgShops.length > 0) {
-        shopId = orgShops[0].id;
-      }
+      const [cats, onlyActive, allowCrossStore, orgShops] = await Promise.all([
+        getOrganizationCategories(user.organizationId),
+        getShowOnlyActiveSkuCounts(user.organizationId),
+        getAllowCrossStoreInventoryView(user.organizationId),
+        getShopsByOrganization(user.organizationId),
+      ]);
+      categories = cats;
+      showOnlyActiveSkuCounts = onlyActive;
+      allowCrossStoreView = allowCrossStore;
+      orgStoreOptions = orgShops.map((shop) => ({
+        id: shop.id,
+        name: shop.name,
+        displayName: getInternalShopDisplayName(shop),
+      }));
     } catch {}
   }
 
-  if (!shopId) {
+  let ownShopId = user?.shopId || "";
+  if (!ownShopId && user?.role === "OWNER" && orgStoreOptions.length > 0) {
+    ownShopId = orgStoreOptions[0].id;
+  }
+
+  if (!ownShopId) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center p-6 bg-white border rounded-2xl shadow-sm">
         <AlertCircle className="h-10 w-10 text-rose-500 mb-2" />
@@ -51,28 +83,17 @@ export default async function InventoryPage({ searchParams }: PageProps) {
     );
   }
 
-  const params = await searchParams;
-  const initialCategory = params.category || "";
-  const initialSort = params.sort || "SKU";
-  const initialFilter = params.filter || "";
-
-  let categories: any[] = [];
-  let showOnlyActiveSkuCounts = false;
-  if (user?.organizationId) {
-    try {
-      const [cats, onlyActive] = await Promise.all([
-        getOrganizationCategories(user.organizationId),
-        getShowOnlyActiveSkuCounts(user.organizationId),
-      ]);
-      categories = cats;
-      showOnlyActiveSkuCounts = onlyActive;
-    } catch {}
-  }
+  const storeScope = resolveCrossStoreInventoryAccess({
+    ownShopId,
+    requestedShopId: params.shopId,
+    orgShops: orgStoreOptions,
+    allowCrossStoreToggle: allowCrossStoreView,
+  });
 
   let initialData: Awaited<ReturnType<typeof getInventoryPaginated>> | null = null;
   try {
     initialData = await getInventoryPaginated({
-      shopId,
+      shopId: storeScope.activeShopId,
       category: initialCategory,
       filter: initialFilter,
       sort: initialSort,
@@ -96,6 +117,10 @@ export default async function InventoryPage({ searchParams }: PageProps) {
       initialSort={initialSort}
       categories={categories}
       showOnlyActiveSkuCounts={showOnlyActiveSkuCounts}
+      ownShopId={ownShopId}
+      initialSelectedShopId={storeScope.activeShopId}
+      canSwitchStores={storeScope.canSwitchStores}
+      availableShops={storeScope.availableShops}
     />
   );
 }

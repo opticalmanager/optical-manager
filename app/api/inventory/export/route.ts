@@ -1,5 +1,5 @@
 import { getCurrentUser } from "@/services/auth.service";
-import { resolveAuthorizedShop } from "@/lib/tenant-guard";
+import { resolveAuthorizedInventoryShop } from "@/lib/tenant-guard";
 import { hasModulePermission } from "@/utils/permissions";
 import { exportInventoryCSVData } from "@/services/inventory.service";
 
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     let shopId: string;
     try {
-      shopId = await resolveAuthorizedShop(user, searchParams.get("shopId"));
+      shopId = await resolveAuthorizedInventoryShop(user, searchParams.get("shopId"));
     } catch (authErr: any) {
       return new Response(authErr?.message || "Forbidden", {
         status: authErr?.message?.includes("Forbidden") ? 403 : 400,

@@ -185,6 +185,16 @@ export const DEFAULT_CUSTOMIZATION_CONFIG: CustomizationConfig = {
         type: "toggle",
         scope: "org_only",
       },
+      {
+        id: "allow_cross_store_inventory_view",
+        name: "Cross-Store Inventory Switcher",
+        description:
+          "Show a store dropdown on every store's Inventory page to view and update inventory across other branches in your organization (live cloud view only — never synced to local device storage).",
+        category: "workflow",
+        enabled: true,
+        type: "toggle",
+        scope: "org_only",
+      },
     ],
   },
   sales: {
@@ -685,6 +695,24 @@ export async function getAllowCustomProductOrder(
   try {
     const config = await getCustomizationSettings(organizationId, shopId);
     const toggle = config.sales.items.find((item) => item.id === "allow_custom_product_order");
+    return toggle ? Boolean(toggle.enabled) : true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Checks whether the organization-level "Cross-Store Inventory Switcher" is enabled.
+ * Defaults to true for multi-store organizations.
+ */
+export async function getAllowCrossStoreInventoryView(
+  organizationId: string
+): Promise<boolean> {
+  try {
+    const config = await getCustomizationSettings(organizationId, null);
+    const toggle = config.inventory.items.find(
+      (item) => item.id === "allow_cross_store_inventory_view"
+    );
     return toggle ? Boolean(toggle.enabled) : true;
   } catch {
     return true;

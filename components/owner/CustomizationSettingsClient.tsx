@@ -244,6 +244,13 @@ export function CustomizationSettingsClient({
   };
 
   const activeMeta = MODULES_META.find((m) => m.key === activeTab)!;
+  const isMultiStoreOrg = shops.length > 1;
+  const isItemVisibleForOrg = (item: { id: string }) => {
+    if (item.id === "allow_cross_store_inventory_view" && !isMultiStoreOrg) {
+      return false;
+    }
+    return true;
+  };
   const currentModuleConfig: ModuleConfig = config[activeTab] || {
     id: activeTab,
     title: activeMeta.title,
@@ -251,8 +258,9 @@ export function CustomizationSettingsClient({
     items: [],
   };
 
-  // Filter items by search query
+  // Filter items by visibility & search query
   const filteredItems = currentModuleConfig.items.filter((item) => {
+    if (!isItemVisibleForOrg(item)) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -345,9 +353,9 @@ export function CustomizationSettingsClient({
               {MODULES_META.map((mod, index) => {
                 const Icon = mod.icon;
                 const isActive = activeTab === mod.key;
-                const totalItems = config[mod.key]?.items?.length || 0;
-                const activeItemsCount =
-                  config[mod.key]?.items?.filter((i) => i.enabled).length || 0;
+                const visibleModItems = (config[mod.key]?.items || []).filter(isItemVisibleForOrg);
+                const totalItems = visibleModItems.length;
+                const activeItemsCount = visibleModItems.filter((i) => i.enabled).length;
 
                 return (
                   <button

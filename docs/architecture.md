@@ -712,3 +712,17 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 ### 31. Zero-Flicker Scoped User UI Preference Persistence (`lib/ui-preferences.ts`, `lib/ui-preferences-server.ts`)
 - **Shop & Org Scoped Cookie (`om_ui_prefs`)**: Persists user selections per store (`shop:<shopId>`) and per organization (`org:<orgId>`) in a compact, sanitized, LRU-capped cookie readable directly on SSR via `getServerScopedPreference` and updated synchronously on client selection via `saveClientUiPreference` (zero hydration flash, zero extra round-trips).
 - **Precedence (`resolveEffectivePreference`)**: Explicit URL query param -> remembered user preference for that store/org -> system/store default. Applied across Orders (`/shop/orders`), Shop Dashboard (`/shop/dashboard`), Shop Analytics (`/shop/analytics`), Owner Dashboard (`/owner`), Owner Analytics (`/owner/analytics`), and New Invoice GST mode (`invoiceTaxRule`: `"EXCLUDE"` | `"INCLUDE"`).
+
+
+---
+
+## Cross-Store Inventory Switcher & Local Sync Isolation
+
+- **Domain Scope & Tenant Authorization (`lib/inventory-store-scope.ts`, `lib/tenant-guard.ts`)**:
+  - `resolveCrossStoreInventoryAccess` determines whether the store selector dropdown is shown (`orgShops.length > 1 && allowCrossStoreToggle`) and validates requested `shopId` parameters strictly against the user's organization branches.
+  - `resolveAuthorizedInventoryShop` enforces multi-tenant isolation across `/api/inventory/list`, `/api/inventory/export`, `/shop/inventory/edit/[id]`, and mutating inventory server actions (`update*ItemAction`, `deleteInventoryItemAction`, `quickUpdateInventoryAction`), verifying `organizationId` ownership and checking product code uniqueness against the target item's own `shopId`.
+- **Owner Customization Toggle (`services/customization.service.ts`, `components/owner/CustomizationSettingsClient.tsx`)**:
+  - Organization-level setting `inventory.items["allow_cross_store_inventory_view"]` defaults to `true` (ON) for multi-store chains and is automatically hidden in `/owner/settings/customization` for single-store organizations (`shops.length <= 1`).
+- **Strict Local IndexedDB Isolation (`components/shop/InventoryDashboardClient.tsx`)**:
+  - Local offline sync (`offlineDB.cached_inventory`) remains strictly scoped to the user's own assigned `shopId` so multi-branch catalogs never bloat browser storage or freeze client PCs at scale.
+  - Switching to another branch fetches paginated data and KPIs live from `/api/inventory/list?shopId=...` without writing to or reading from IndexedDB; if offline while viewing another branch, an explicit live-cloud-required banner is shown with a one-click return to the user's own store.

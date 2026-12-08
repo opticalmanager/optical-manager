@@ -1207,3 +1207,16 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Selecting a time period on **Orders** (`/shop/orders`), **Shop Dashboard** (`/shop/dashboard`), **Shop Analytics** (`/shop/analytics`), **Owner Dashboard** (`/owner`), or **Owner Analytics** (`/owner/analytics`) automatically remembers that period per store/organization so returning to the page loads the exact same period immediately on SSR without flicker.
 2. **Remembered New Invoice GST Mode (`/shop/invoices/new`)**:
    - Switching between **GST: Excluded** and **GST: Included** on the New Invoice page is remembered per store (`shop:<shopId>`). Revisiting `/shop/invoices/new` automatically initializes the store's last used GST mode (falling back to the store's configured default taxation mode if not yet customized).
+
+
+---
+
+## Cross-Store Inventory Switcher Workflow (`/shop/inventory`)
+
+1. **Multi-Store Organization Visibility**:
+   - In multi-store organizations where **Owner Settings -> Customization -> Inventory -> Cross-Store Inventory Switcher** (`allow_cross_store_inventory_view`, ON by default) is enabled, every store's Inventory Ledger displays a **Store Selector Dropdown** listing all branches by internal display nickname (`getInternalShopDisplayName`).
+   - In single-store organizations (`shops.length <= 1`), both the Inventory page store dropdown and the Owner Customization toggle are hidden.
+2. **Live Cloud Viewing & Cross-Store Updates**:
+   - Selecting another branch loads that branch's KPIs, paginated inventory table, filters, search, and CSV export directly from the server (`/api/inventory/list?shopId=...`, `/api/inventory/export?shopId=...`) and shows a live cloud banner with a one-click **Back to My Store** action.
+   - Staff can edit or quick-update items belonging to the selected branch directly against that branch's inventory and stock movement ledger.
+   - Cross-store inventory is never synced to the user's local device IndexedDB cache; local offline sync remains strictly limited to the user's own store for fast, hang-free UX at scale.

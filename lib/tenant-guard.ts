@@ -1,6 +1,7 @@
 import { db } from "@/lib/drizzle";
 import { shops, invoices } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
+import { getAllowCrossStoreInventoryView } from "@/services/customization.service";
 
 export interface TenantUser {
   id?: string;
@@ -126,4 +127,70 @@ export function getInvoiceAccessCondition(invoiceId: string, user: TenantUser) {
     conds.push(eq(invoices.shopId, user.shopId));
   }
   return and(...conds);
+}
+
+/**
+ * Resolves the authorized shopId for Inventory read/export/edit operations.
+ * Unlike strict `resolveAuthorizedShop`, allows SHOP_MANAGER / STAFF to access
+ * another branch within their SAME organization when:
+ * 1. The organization has > 1 stores, AND
+ * 2. The owner customization toggle `allow_cross_store_inventory_view` is ON, AND
+ * 3. The requested shop strictly belongs to `user.organizationId`.
+ */
+export async function resolveAuthorizedInventoryShop(
+  user: TenantUser,
+  requestedShopId?: string | null
+): Promise<string> {
+  if (!user) {
+    throw new Error("Unauthorized");
+  }
+
+  if (user.isActive === false) {
+    throw new Error("Account is deactivated.");
+  }
+
+  const cleanRequestedShopId =
+    requestedShopId &&
+    requestedShopId !== "undefined" &&
+    requestedShopId !== "null" &&
+    requestedShopId.trim() !== ""
+      ? requestedShopId.trim()
+      : undefined;
+
+  // Own shop or non-SHOP_MANAGER roles use standard authorization
+  if (
+    user.role !== "SHOP_MANAGER" ||
+    !cleanRequestedShopId ||
+    cleanRequestedShopId === user.shopId
+  ) {
+    return resolveAuthorizedShop(user, cleanRequestedShopId);
+  }
+
+  // SHOP_MANAGER requesting a different store in their organization
+  if (!user.organizationId || !user.shopId) {
+    throw new Error("Forbidden: No assigned branch outlet found for your account.");
+  }
+
+  const [allowCrossStore, orgShops] = await Promise.all([
+    getAllowCrossStoreInventoryView(user.organizationId),
+    db
+      .select({ id: shops.id })
+      .from(shops)
+      .where(eq(shops.organizationId, user.organizationId)),
+  ]);
+
+  if (!allowCrossStore || orgShops.length <= 1) {
+    throw new Error(
+      "Forbidden: Cross-store inventory access is disabled for your organization."
+    );
+  }
+
+  const targetShop = orgShops.find((s) => s.id === cleanRequestedShopId);
+  if (!targetShop) {
+    throw new Error(
+      "Forbidden: The requested shop outlet does not belong to your organization."
+    );
+  }
+
+  return targetShop.id;
 }

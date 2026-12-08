@@ -25,11 +25,16 @@ import {
   X,
   Barcode,
   PackagePlus,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Store,
+  Cloud,
+  WifiOff,
+  RotateCcw,
 } from "lucide-react";
 import { BarcodeDesignerModal } from "@/components/shop/BarcodeDesignerModal";
 import { offlineDB } from "@/lib/offline/db";
 import { CategoryItem } from "@/services/category.service";
+import type { InventoryStoreOption } from "@/lib/inventory-store-scope";
 
 interface InventoryItem {
   id: string;
@@ -84,6 +89,10 @@ interface InventoryDashboardClientProps {
   initialSort?: string;
   categories?: CategoryItem[];
   showOnlyActiveSkuCounts?: boolean;
+  ownShopId?: string;
+  initialSelectedShopId?: string;
+  canSwitchStores?: boolean;
+  availableShops?: InventoryStoreOption[];
 }
 
 const ITEMS_PER_PAGE = 25;
@@ -97,14 +106,30 @@ export function InventoryDashboardClient({
   initialSort = "SKU",
   categories = [],
   showOnlyActiveSkuCounts = false,
+  ownShopId = "",
+  initialSelectedShopId = "",
+  canSwitchStores = false,
+  availableShops = [],
 }: InventoryDashboardClientProps) {
   const router = useRouter();
   const hasServerPagination = initialTotalCount !== undefined;
+  const effectiveInitialShopId = initialSelectedShopId || ownShopId || "";
+  const [selectedShopId, setSelectedShopId] = useState<string>(effectiveInitialShopId);
   const [items, setItems] = useState<InventoryItem[]>(initialItems);
   const [totalCount, setTotalCount] = useState<number>(initialTotalCount ?? initialItems.length);
   const [serverKpis, setServerKpis] = useState<InventoryDashboardKPIs | undefined>(initialKpis);
   const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const isViewingOtherStore = Boolean(
+    ownShopId && selectedShopId && selectedShopId !== ownShopId
+  );
+  const selectedShop = useMemo(
+    () => availableShops.find((s) => s.id === selectedShopId),
+    [availableShops, selectedShopId]
+  );
+  const showStoreDropdown = Boolean(canSwitchStores && availableShops.length > 1);
 
   const [category, setCategory] = useState<string>(initialCategory.toUpperCase());
   const [filter, setFilter] = useState<string>(initialFilter.toLowerCase());
@@ -188,16 +213,41 @@ export function InventoryDashboardClient({
     return () => clearTimeout(t);
   }, [searchQuery]);
 
-  // Resilient IndexedDB hydration: activates when offline or when initial items are empty
+  // Resilient IndexedDB hydration: strictly scoped to the user's OWN store.
+  // Cross-store inventory is NEVER synced to or read from local IndexedDB to prevent UI/PC freezes at scale.
   useEffect(() => {
     async function loadOfflineInventory() {
       if (typeof navigator === "undefined") return;
+
+      if (isViewingOtherStore) {
+        if (!navigator.onLine) {
+          setIsOfflineMode(true);
+          setItems([]);
+          setTotalCount(0);
+          setServerKpis({
+            totalSkuCount: 0,
+            lowStockCount: 0,
+            outOfStockCount: 0,
+            backorderedCount: 0,
+            inventoryCostValue: 0,
+            inventoryRetailValue: 0,
+            historicalCount: 0,
+          });
+        } else {
+          setIsOfflineMode(false);
+        }
+        return;
+      }
+
       if (!navigator.onLine || (!hasServerPagination && (!initialItems || initialItems.length === 0))) {
         if (!navigator.onLine) setIsOfflineMode(true);
         try {
           const cached = await offlineDB.cached_inventory.toArray();
-          if (cached && cached.length > 0) {
-            const mapped: InventoryItem[] = cached.map((c) => ({
+          const ownStoreCached = ownShopId
+            ? cached.filter((c) => c.shopId === ownShopId)
+            : cached;
+          if (ownStoreCached && ownStoreCached.length > 0) {
+            const mapped: InventoryItem[] = ownStoreCached.map((c) => ({
               id: c.id,
               shopId: c.shopId,
               organizationId: c.organizationId,
@@ -242,7 +292,7 @@ export function InventoryDashboardClient({
     loadOfflineInventory();
 
     const handleDataUpdated = () => {
-      if (!navigator.onLine) {
+      if (!navigator.onLine && !isViewingOtherStore) {
         loadOfflineInventory();
       }
     };
@@ -256,11 +306,11 @@ export function InventoryDashboardClient({
       window.removeEventListener("offline", loadOfflineInventory);
       window.removeEventListener("online", handleOnline);
     };
-  }, [initialItems, hasServerPagination]);
+  }, [initialItems, hasServerPagination, isViewingOtherStore, ownShopId]);
 
-  // Fetch paginated slice from API when filters/search/page/toggle change while online
+  // Fetch paginated slice from API when filters/search/page/toggle/store change while online
   useEffect(() => {
-    if (!hasServerPagination || isOfflineMode) return;
+    if ((!hasServerPagination && !isViewingOtherStore) || isOfflineMode) return;
     if (isFirstRender.current) {
       isFirstRender.current = false;
       if (
@@ -269,7 +319,8 @@ export function InventoryDashboardClient({
         !includeInactive &&
         category === initialCategory.toUpperCase() &&
         filter === initialFilter.toLowerCase() &&
-        sort === initialSort.toUpperCase()
+        sort === initialSort.toUpperCase() &&
+        selectedShopId === effectiveInitialShopId
       ) {
         return;
       }
@@ -277,6 +328,7 @@ export function InventoryDashboardClient({
 
     const controller = new AbortController();
     setIsLoading(true);
+    setFetchError(null);
     const qs = new URLSearchParams({
       page: String(currentPage),
       pageSize: String(ITEMS_PER_PAGE),
@@ -286,12 +338,21 @@ export function InventoryDashboardClient({
       q: debouncedSearch,
       includeInactive: includeInactive ? "true" : "false",
     });
+    if (selectedShopId) {
+      qs.set("shopId", selectedShopId);
+    }
 
     fetch(`/api/inventory/list?${qs.toString()}`, {
       signal: controller.signal,
       cache: "no-store",
     })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to fetch inventory"))))
+      .then(async (res) => {
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody?.error || "Failed to fetch inventory");
+        }
+        return res.json();
+      })
       .then((data) => {
         setItems(data.items || []);
         setTotalCount(Number(data.totalCount || 0));
@@ -300,6 +361,7 @@ export function InventoryDashboardClient({
       .catch((err) => {
         if (err?.name !== "AbortError") {
           console.warn("[InventoryDashboardClient] Paginated fetch error:", err);
+          setFetchError(err?.message || "Unable to load inventory for the selected store.");
         }
       })
       .finally(() => {
@@ -309,6 +371,7 @@ export function InventoryDashboardClient({
     return () => controller.abort();
   }, [
     hasServerPagination,
+    isViewingOtherStore,
     isOfflineMode,
     currentPage,
     category,
@@ -316,6 +379,8 @@ export function InventoryDashboardClient({
     sort,
     debouncedSearch,
     includeInactive,
+    selectedShopId,
+    effectiveInitialShopId,
     initialCategory,
     initialFilter,
     initialSort,
@@ -324,6 +389,7 @@ export function InventoryDashboardClient({
   // Synced URL parameters on interaction without Next.js page re-rendering lag
   useEffect(() => {
     const params = new URLSearchParams();
+    if (isViewingOtherStore && selectedShopId) params.set("shopId", selectedShopId);
     if (category) params.set("category", category.toLowerCase());
     if (filter) params.set("filter", filter);
     if (sort && sort !== "SKU") params.set("sort", sort);
@@ -335,12 +401,12 @@ export function InventoryDashboardClient({
     // Using history.replaceState so that the URL is updated for bookmarks/shares 
     // but Next.js does not trigger a full Server Component execution roundtrip.
     window.history.replaceState(null, "", newUrl);
-  }, [category, filter, sort, searchQuery]);
+  }, [category, filter, sort, searchQuery, isViewingOtherStore, selectedShopId]);
 
-  // Reset pagination when filter/search/category/toggle changes
+  // Reset pagination when filter/search/category/toggle/store changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [category, filter, searchQuery, includeInactive]);
+  }, [category, filter, searchQuery, includeInactive, selectedShopId]);
 
   // Read search parameter query on initial mount (in case they entered through a shared URL with ?q=...)
   useEffect(() => {
@@ -457,13 +523,16 @@ export function InventoryDashboardClient({
 
   // Export CSV Handler
   const handleExportCSV = () => {
-    if (hasServerPagination && !isOfflineMode) {
+    if ((hasServerPagination || isViewingOtherStore) && !isOfflineMode) {
       const qs = new URLSearchParams({
         category,
         filter,
         q: debouncedSearch,
         includeInactive: includeInactive ? "true" : "false",
       });
+      if (selectedShopId) {
+        qs.set("shopId", selectedShopId);
+      }
       window.location.href = `/api/inventory/export?${qs.toString()}`;
       return;
     }
@@ -606,7 +675,39 @@ export function InventoryDashboardClient({
           </p>
         </div>
 
-        <div className="flex gap-2.5 items-center">
+        <div className="flex flex-wrap gap-2.5 items-center">
+          {showStoreDropdown && (
+            <div className="relative">
+              <Store
+                className={`pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 ${
+                  isViewingOtherStore ? "text-[#2563eb]" : "text-slate-400"
+                }`}
+              />
+              <select
+                aria-label="Select store inventory"
+                value={selectedShopId}
+                onChange={(e) => setSelectedShopId(e.target.value)}
+                className={`h-9 pl-8 pr-8 rounded-xl border text-xs font-bold shadow-xs appearance-none cursor-pointer transition-all focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 ${
+                  isViewingOtherStore
+                    ? "border-[#2563eb] bg-blue-50/60 text-[#2563eb]"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                }`}
+              >
+                {availableShops.map((shop) => (
+                  <option key={shop.id} value={shop.id}>
+                    {shop.displayName}
+                    {shop.id === ownShopId ? " (Your Store)" : ""}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 ${
+                  isViewingOtherStore ? "text-[#2563eb]" : "text-slate-400"
+                }`}
+              />
+            </div>
+          )}
+
           <Button 
             variant="outline" 
             className="font-bold text-xs shadow-xs h-9 cursor-pointer border-slate-200"
@@ -696,6 +797,67 @@ export function InventoryDashboardClient({
           </div>
         </div>
       </div>
+
+      {/* Cross-Store Live Cloud Banner */}
+      {isViewingOtherStore && (
+        <div
+          className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border text-xs ${
+            isOfflineMode
+              ? "bg-amber-50/80 border-amber-200 text-amber-900"
+              : "bg-blue-50/70 border-blue-200 text-blue-950"
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {isOfflineMode ? (
+              <WifiOff className="h-4 w-4 text-amber-600 shrink-0" />
+            ) : (
+              <Cloud className="h-4 w-4 text-[#2563eb] shrink-0" />
+            )}
+            <p className="font-semibold leading-snug">
+              {isOfflineMode ? (
+                <>
+                  You are offline. Cross-store inventory for{" "}
+                  <span className="font-extrabold">{selectedShop?.displayName || "this branch"}</span>{" "}
+                  is live cloud-only and not synced locally.
+                </>
+              ) : (
+                <>
+                  Viewing{" "}
+                  <span className="font-extrabold text-[#2563eb]">
+                    {selectedShop?.displayName || "Sister Branch"}
+                  </span>{" "}
+                  inventory in live cloud mode (not synced to this device). Any updates apply directly to this store.
+                </>
+              )}
+            </p>
+          </div>
+          {ownShopId && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSelectedShopId(ownShopId)}
+              className="h-7 px-2.5 text-[11px] font-bold bg-white border-blue-200 text-[#2563eb] hover:bg-blue-50 shrink-0 cursor-pointer self-start sm:self-auto"
+            >
+              <RotateCcw className="h-3 w-3 mr-1" />
+              Back to My Store
+            </Button>
+          )}
+        </div>
+      )}
+
+      {fetchError && (
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
+          <span>{fetchError}</span>
+          <button
+            type="button"
+            onClick={() => setFetchError(null)}
+            className="text-rose-500 hover:text-rose-700 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Interactive KPIs Grid */}
       {(() => {

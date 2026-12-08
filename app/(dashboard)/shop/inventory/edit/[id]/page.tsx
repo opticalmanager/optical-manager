@@ -18,6 +18,7 @@ import { StockLedger } from "@/components/shop/StockLedger";
 
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
+import { resolveAuthorizedInventoryShop } from "@/lib/tenant-guard";
 
 interface PageProps {
   params: Promise<{
@@ -69,6 +70,13 @@ export default async function EditItemPage({ params }: PageProps) {
 
   if (!baseItem) {
     redirect("/shop/inventory?error=offline_item_unavailable");
+  }
+
+  // Enforce cross-store inventory authorization when editing an item belonging to another store
+  try {
+    await resolveAuthorizedInventoryShop(user, baseItem.shopId);
+  } catch {
+    redirect("/shop/inventory?error=forbidden_store");
   }
 
   // Fetch details and movements in parallel

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/services/auth.service";
-import { resolveAuthorizedShop } from "@/lib/tenant-guard";
+import { resolveAuthorizedInventoryShop } from "@/lib/tenant-guard";
 import { hasModulePermission } from "@/utils/permissions";
 import { getInventoryPaginated } from "@/services/inventory.service";
 import { getShowOnlyActiveSkuCounts } from "@/services/customization.service";
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     let shopId: string;
     try {
-      shopId = await resolveAuthorizedShop(user, searchParams.get("shopId"));
+      shopId = await resolveAuthorizedInventoryShop(user, searchParams.get("shopId"));
     } catch (authErr: any) {
       return NextResponse.json(
         { error: authErr?.message || "Forbidden" },
