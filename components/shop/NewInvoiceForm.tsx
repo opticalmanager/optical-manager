@@ -62,6 +62,10 @@ import {
   resolveProductSearchDisplayToken,
 } from "@/lib/invoice-product-helpers";
 import {
+  isExemptCustomLensCategory,
+  validateOrderItemAgainstInventoryPolicy,
+} from "@/lib/order-inventory-policy";
+import {
   safeParseDate,
   safeToISODate,
   safeToISOTimestamp,
@@ -583,9 +587,11 @@ function formatDateTimeLocal(d: Date | string = new Date()): string {
 export function NewInvoiceForm({
   isGstAutofetchEnabled: initialGstAutofetchEnabled,
   initialTaxRule,
+  allowCustomProductOrder = true,
 }: {
   isGstAutofetchEnabled?: boolean;
   initialTaxRule?: "EXCLUDE" | "INCLUDE";
+  allowCustomProductOrder?: boolean;
 } = {}) {
 
   const router = useRouter();
@@ -2487,8 +2493,26 @@ export function NewInvoiceForm({
       }
     }
 
-    // Verify stock bounds strictly on active/filled rows
+    // Verify custom/non-inventory order policy & stock bounds strictly on active/filled rows
     for (const item of validItems) {
+      const policyCheck = validateOrderItemAgainstInventoryPolicy(
+        {
+          description: item.description || item.searchQuery,
+          category: item.category,
+          inventoryId: item.inventoryId,
+          quantity: Number(item.quantity) || 0,
+          availableStock: item.inventoryId ? item.maxQty : null,
+        },
+        allowCustomProductOrder
+      );
+      if (!policyCheck.allowed) {
+        toast.error(
+          policyCheck.reason ||
+            `"${item.description || item.searchQuery}" is not available in store inventory.`
+        );
+        return;
+      }
+
       const isNegAllowed = item.allowNegativeStock !== false;
       if (item.inventoryId && !isNegAllowed && (item.quantity as number) > item.maxQty) {
         toast.error(
@@ -3177,6 +3201,14 @@ export function NewInvoiceForm({
             >
               {isInterState ? "Inter-State (IGST)" : "Intra-State (CGST + SGST)"}
             </span>
+            {!allowCustomProductOrder && (
+              <span
+                className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200"
+                title="Custom non-inventory product booking is turned OFF in Owner Customization Settings. Only in-stock inventory items can be billed (Lenses category is exempt)."
+              >
+                Inventory Only (Lenses Exempt)
+              </span>
+            )}
             <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-50 text-[#2563eb] border border-blue-200/80">
               {billableLineItems.length} {billableLineItems.length === 1 ? "Item" : "Items"}
             </span>
@@ -3268,19 +3300,36 @@ export function NewInvoiceForm({
                               </span>
                             </div>
                           )}
+                          {!allowCustomProductOrder &&
+                            isLineItemFilled(item) &&
+                            !item.inventoryId &&
+                            !isExemptCustomLensCategory(item.category) && (
+                              <div className="flex items-center mt-0.5 overflow-hidden">
+                                <span
+                                  className="inline-flex items-center gap-0.5 text-[8.5px] font-bold px-1 py-px rounded truncate max-w-full text-rose-700 bg-rose-50 border border-rose-300"
+                                  title="Custom non-inventory product booking is disabled. Select an item from inventory or choose Lenses category."
+                                >
+                                  🚫 Not in inventory (Select item or Lenses)
+                                </span>
+                              </div>
+                            )}
                           {item.inventoryId && (item.maxQty <= 0 || (typeof item.quantity === "number" && item.quantity > item.maxQty)) && (
                             <div className="flex items-center mt-0.5 overflow-hidden">
                               <span
                                 className={`inline-flex items-center gap-0.5 text-[8.5px] font-bold px-1 py-px rounded truncate max-w-full ${
-                                  item.allowNegativeStock !== false
-                                    ? "text-amber-800 bg-amber-50 border border-amber-300"
-                                    : "text-rose-700 bg-rose-50 border border-rose-300"
+                                  (!allowCustomProductOrder && !isExemptCustomLensCategory(item.category)) || item.allowNegativeStock === false
+                                    ? "text-rose-700 bg-rose-50 border border-rose-300"
+                                    : "text-amber-800 bg-amber-50 border border-amber-300"
                                 }`}
-                                title={item.allowNegativeStock !== false ? `Backorder: on-hand stock is ${item.maxQty}` : `Out of stock: available stock is ${item.maxQty}`}
+                                title={
+                                  (!allowCustomProductOrder && !isExemptCustomLensCategory(item.category)) || item.allowNegativeStock === false
+                                    ? `Out of stock: available stock is ${Math.max(0, item.maxQty)}`
+                                    : `Backorder: on-hand stock is ${item.maxQty}`
+                                }
                               >
-                                {item.allowNegativeStock !== false
-                                  ? `⚠️ Backorder (${item.maxQty} on hand)`
-                                  : `🚫 Out of stock (${item.maxQty} left)`}
+                                {(!allowCustomProductOrder && !isExemptCustomLensCategory(item.category)) || item.allowNegativeStock === false
+                                  ? `🚫 Out of stock (${Math.max(0, item.maxQty)} left)`
+                                  : `⚠️ Backorder (${item.maxQty} on hand)`}
                               </span>
                             </div>
                           )}

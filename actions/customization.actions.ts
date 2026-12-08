@@ -32,6 +32,7 @@ export async function saveCustomizationSettingsAction(data: {
       revalidatePath("/owner/settings/customization");
       revalidatePath("/shop/dashboard");
       revalidatePath("/shop/invoices");
+      revalidatePath("/shop/invoices/new");
       revalidatePath("/shop/inventory");
     }
 

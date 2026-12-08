@@ -1190,3 +1190,12 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Clicking **Enter Lens Fitting** / **See Lens Fitting** opens `/shop/orders/[id]/lens-fitting` pre-filled with the order's Job Card No., patient details, Rx power reference, and billed lens items.
    - Staff record `Job Date`, `Due Date`, `Order Time`, `Challan No.`, `Challan Date`, searchable **Dealer / Optical Lab** (linked to active suppliers), `Remarks`, and toggle the 5 workflow stages (**Ordered to Lab**, **Received from Lab**, **QC Checked**, **Fitting Ready** + Ready Time, **Delivered to Patient**) or exception flags (`Cancel`, `Return`, `DMG`), along with per-item Brand, Description, Rate, Qty, and Return status.
    - Saving persists the job card to PostgreSQL (`lens_fittings` + `lens_fitting_items`), optionally syncs order fulfillment status, and updates the Quick Action popup immediately to **See Lens Fitting**.
+
+---
+
+## 21. Custom / Non-Inventory Product Order Booking Control (`/owner/settings/customization` -> `/shop/invoices/new`)
+1. **Owner Customization Setting**:
+   - In **Owner Settings -> Customization -> Sales & Orders**, owners can toggle **Allow Custom / Non-Inventory Product Orders** ON (default) or OFF globally for the organization or per store via **Target Scope**.
+2. **POS Enforcement & Lenses Exemption**:
+   - When ON (default), staff can book orders with custom/unlisted products as usual.
+   - When OFF, `/shop/invoices/new` displays an **Inventory Only (Lenses Exempt)** indicator, flags unlisted or out-of-stock non-lens rows inline, and blocks order booking until in-stock inventory items are selected. Selecting the **Lenses** category remains exempt so custom lens entries can still be billed freely.

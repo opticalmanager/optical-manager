@@ -699,4 +699,10 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 
 ### 29. Optical Lens Fitting Job Card Engine (`services/lens-fitting.service.ts`, `lib/lens-fitting-utils.ts`, `components/shop/LensFittingForm.tsx`)
 - **Lens Order Detection (`isLensLineItem`, `hasLensProductInOrder`)**: Detects orders containing spectacle/ophthalmic lens items (`LENS` category or lens descriptors such as index/coating/brand terms while excluding frames, sunglasses, solutions, and accessories) during `getOrdersPaginated` and `QuickEditModal`.
-- **Transactional Job Card Persistence (`upsertLensFittingRecord`, `saveLensFittingAction`)**: Atomically upserts 1:1 `lens_fittings` (`onConflictDoUpdate` on `invoice_id`) and replaces child `lens_fitting_items`, computes totals via `computeLensFittingTotals`, enforces sister-branch read-only & RBAC checks, and optionally synchronizes `invoices.fulfillmentStatus` (`IN_PROCESSING` / `READY` / `DELIVERED` / `CANCELLED`).
+- **Transactional Job Card Persistence (`upsertLensFittingRecord`, `saveLensFittingAction`)**: Atomically upserts 1:1 `lens_fittings` (`onConflictDoUpdate` on `invoice_id`) and replaces child `lens_fitting_items`, computes totals via `computeLensFittingTotals`, enforces sister-branch read-only & RBAC checks, and optionally synchronizes `invoices.fulfillmentStatus` (`PROCESSING` / `READY` / `DELIVERED`).
+
+---
+
+### 30. Custom / Non-Inventory Product Order Booking Policy (`lib/order-inventory-policy.ts`, `services/customization.service.ts`)
+- **Configurable Org/Shop Toggle (`sales.allow_custom_product_order`)**: Configured in `/owner/settings/customization` under **Sales & Orders** (default `true` for full backwards compatibility; supports both Organization-wide defaults and per-Shop overrides via `getAllowCustomProductOrder`).
+- **Dual Client + Server Enforcement (`NewInvoiceForm.tsx`, `actions/patient.actions.ts`)**: When turned OFF, `validateOrderItemAgainstInventoryPolicy` blocks booking non-inventory (`inventoryId === null`) or out-of-stock/insufficient-stock items on `/shop/invoices/new` and inside `registerPatientAndInvoiceAction`. Items whose selected category is **Lenses** (`isExemptCustomLensCategory`) remain exempt so staff can always enter custom lens orders.

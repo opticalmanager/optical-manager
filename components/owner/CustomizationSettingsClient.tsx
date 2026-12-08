@@ -27,7 +27,10 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { toast } from "sonner";
-import { saveCustomizationSettingsAction } from "@/actions/customization.actions";
+import {
+  saveCustomizationSettingsAction,
+  getCustomizationSettingsAction,
+} from "@/actions/customization.actions";
 import type {
   CustomizationConfig,
   ModuleConfig,
@@ -37,6 +40,7 @@ import type {
 interface ShopOption {
   id: string;
   name: string;
+  settings?: unknown;
 }
 
 interface CustomizationSettingsClientProps {
@@ -142,9 +146,29 @@ export function CustomizationSettingsClient({
     JSON.stringify(initialConfig)
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const [isLoadingScope, setIsLoadingScope] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const isDirty = JSON.stringify(config) !== initialSavedState;
+
+  const handleScopeChange = async (nextScope: string) => {
+    setSelectedShopId(nextScope);
+    setIsLoadingScope(true);
+    try {
+      const targetShopId = nextScope === "org" ? null : nextScope;
+      const res = await getCustomizationSettingsAction(targetShopId);
+      if (res.success && res.data) {
+        setConfig(res.data);
+        setInitialSavedState(JSON.stringify(res.data));
+      } else {
+        toast.error(res.message || "Failed to load settings for selected scope.");
+      }
+    } catch {
+      toast.error("Failed to load settings for selected scope.");
+    } finally {
+      setIsLoadingScope(false);
+    }
+  };
 
   const handleTabChange = (newTab: keyof CustomizationConfig) => {
     setActiveTab(newTab);
@@ -285,8 +309,9 @@ export function CustomizationSettingsClient({
               <div className="relative">
                 <select
                   value={selectedShopId}
-                  onChange={(e) => setSelectedShopId(e.target.value)}
-                  className="h-9 pl-8 pr-8 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb] transition-all cursor-pointer shadow-2xs appearance-none"
+                  disabled={isLoadingScope || isPending}
+                  onChange={(e) => handleScopeChange(e.target.value)}
+                  className="h-9 pl-8 pr-8 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb] transition-all cursor-pointer shadow-2xs appearance-none disabled:opacity-60"
                 >
                   <option value="org">🏢 All Shops ({organizationName} Default)</option>
                   {shops.map((shop) => (

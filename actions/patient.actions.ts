@@ -13,6 +13,11 @@ import { patientVisitSchema } from "@/utils/validators";
 import { safeParseDate, safeToISODate } from "@/lib/invoice-helpers";
 import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
 import { linkPrescriptionsToOrder, persistMultiModePrescriptions, upsertPatientPrescriptionSlot } from "@/lib/prescription-server";
+import { getAllowCustomProductOrder } from "@/services/customization.service";
+import {
+  isExemptCustomLensCategory,
+  validateOrderItemAgainstInventoryPolicy,
+} from "@/lib/order-inventory-policy";
 import { revalidatePath } from "next/cache";
 
 export type ActionResponse = {
@@ -250,6 +255,11 @@ export async function registerPatientAndInvoiceAction(
         message: "Invoice billing information is required for this action.",
       };
     }
+
+    const allowCustomProductOrder = await getAllowCustomProductOrder(
+      user.organizationId!,
+      shopId
+    );
 
     // Start transaction with concurrency collision retry protection
     let attempts = 0;
@@ -521,12 +531,15 @@ export async function registerPatientAndInvoiceAction(
       for (const item of data.invoiceItems!) {
         const itemSubtotal = item.quantity * item.unitPrice;
         let validInventoryId = item.inventoryId && isUuid(item.inventoryId) ? item.inventoryId : null;
+        const isExemptLens = isExemptCustomLensCategory(item.category);
 
         if (validInventoryId) {
           // Decrement stock atomically for existing catalog product
           const [invItem] = await tx
             .select({
               id: inventory.id,
+              shopId: inventory.shopId,
+              isActive: inventory.isActive,
               quantity: inventory.quantity,
               name: inventory.name,
               productName: inventory.productName,
@@ -540,7 +553,26 @@ export async function registerPatientAndInvoiceAction(
             )
             .limit(1);
 
-          if (invItem && invItem.quantity < item.quantity) {
+          if (!allowCustomProductOrder && !isExemptLens) {
+            if (!invItem || !invItem.isActive || invItem.shopId !== shopId) {
+              throw new Error(
+                `"${item.description}" was not found in active store inventory. Select an in-stock item from inventory, or set category to Lenses for custom lens orders.`
+              );
+            }
+            const policyCheck = validateOrderItemAgainstInventoryPolicy(
+              {
+                description: invItem.productName || invItem.name || item.description,
+                category: item.category,
+                inventoryId: invItem.id,
+                quantity: item.quantity,
+                availableStock: invItem.quantity,
+              },
+              allowCustomProductOrder
+            );
+            if (!policyCheck.allowed) {
+              throw new Error(policyCheck.reason);
+            }
+          } else if (invItem && invItem.quantity < item.quantity) {
             const isAllowed = await resolveNegativeStockPermission(
               validInventoryId,
               user.organizationId!
@@ -564,6 +596,22 @@ export async function registerPatientAndInvoiceAction(
             invoiceTimestamp
           );
         } else {
+          const policyCheck = validateOrderItemAgainstInventoryPolicy(
+            {
+              description: item.description,
+              category: item.category,
+              inventoryId: null,
+              quantity: item.quantity,
+            },
+            allowCustomProductOrder
+          );
+          if (!policyCheck.allowed) {
+            throw new Error(
+              policyCheck.reason ||
+                `"${item.description}" is not available in store inventory.`
+            );
+          }
+
           // Auto-ingest custom on-demand item into inventory with initial negative stock (-quantity) and allowNegativeStock = true
           validInventoryId = await ingestCustomProductToInventory(
             {

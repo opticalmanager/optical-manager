@@ -1,6 +1,7 @@
 import { db } from "@/lib/drizzle";
 import { organizations, shops } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { parseShopSettings } from "@/utils/shop-settings";
 
 export interface ModuleCustomizationItem {
   id: string;
@@ -205,6 +206,16 @@ export const DEFAULT_CUSTOMIZATION_CONFIG: CustomizationConfig = {
         name: "Internal Workshop Notes",
         description: "Allow lab technicians and fitting staff to attach private workshop notes.",
         category: "fields",
+        enabled: true,
+        type: "toggle",
+        scope: "all",
+      },
+      {
+        id: "allow_custom_product_order",
+        name: "Allow Custom / Non-Inventory Product Orders",
+        description:
+          "Permit booking customer orders on the New Invoice page even when a product is not in store inventory. When turned OFF, only in-stock inventory products can be billed (Lenses category is always exempt and permits custom lens entries).",
+        category: "workflow",
         enabled: true,
         type: "toggle",
         scope: "all",
@@ -544,7 +555,8 @@ export async function getCustomizationSettings(
       .where(eq(shops.id, shopId))
       .limit(1);
 
-    shopCustomization = ((shop?.settings as any)?.customization as Partial<CustomizationConfig>) || {};
+    const parsedShopSettings = parseShopSettings(shop?.settings);
+    shopCustomization = (parsedShopSettings?.customization as Partial<CustomizationConfig>) || {};
   }
 
   // Deep merge default config with org config and shop overrides
@@ -600,7 +612,7 @@ export async function updateCustomizationSettings(
         return { success: false, message: "Shop not found." };
       }
 
-      const currentSettings = (shop.settings as Record<string, any>) || {};
+      const currentSettings = parseShopSettings(shop.settings);
       const updatedSettings = {
         ...currentSettings,
         customization: config,
@@ -659,5 +671,22 @@ export async function getShowOnlyActiveSkuCounts(organizationId: string): Promis
     return Boolean(toggle?.enabled);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Checks whether custom/non-inventory product order booking is enabled for the organization/shop.
+ * Defaults to true for backwards compatibility.
+ */
+export async function getAllowCustomProductOrder(
+  organizationId: string,
+  shopId?: string | null
+): Promise<boolean> {
+  try {
+    const config = await getCustomizationSettings(organizationId, shopId);
+    const toggle = config.sales.items.find((item) => item.id === "allow_custom_product_order");
+    return toggle ? Boolean(toggle.enabled) : true;
+  } catch {
+    return true;
   }
 }

@@ -6,6 +6,7 @@ import { db } from "@/lib/drizzle";
 import { shops } from "@/db/schema";
 import { organizationAddons } from "@/db/schema/addons";
 import { resolveShopTaxRule } from "@/utils/shop-settings";
+import { getAllowCustomProductOrder } from "@/services/customization.service";
 import { eq, and } from "drizzle-orm";
 
 export const metadata = {
@@ -27,6 +28,7 @@ export default async function NewInvoicePage() {
 
   let isGstAutofetchEnabled = false;
   let initialTaxRule: "EXCLUDE" | "INCLUDE" = "EXCLUDE";
+  let allowCustomProductOrder = true;
   let orgId = user?.organizationId;
 
   if (user?.shopId) {
@@ -70,11 +72,21 @@ export default async function NewInvoicePage() {
     }
   }
 
+  if (orgId) {
+    try {
+      allowCustomProductOrder = await getAllowCustomProductOrder(orgId, user?.shopId);
+    } catch (err) {
+      console.error("[NewInvoicePage] Error resolving custom product order policy:", err);
+      allowCustomProductOrder = true;
+    }
+  }
+
   return (
     <div className="p-0">
       <NewInvoiceForm
         isGstAutofetchEnabled={isGstAutofetchEnabled}
         initialTaxRule={initialTaxRule}
+        allowCustomProductOrder={allowCustomProductOrder}
       />
     </div>
   );

@@ -51,7 +51,7 @@ export default async function CustomizationSettingsPage() {
     <CustomizationSettingsClient
       initialConfig={customizationConfig}
       organizationName={organization?.name || "Optical Store"}
-      shops={shops.map((s) => ({ id: s.id, name: s.name }))}
+      shops={shops.map((s) => ({ id: s.id, name: s.name, settings: s.settings }))}
     />
   );
 }
