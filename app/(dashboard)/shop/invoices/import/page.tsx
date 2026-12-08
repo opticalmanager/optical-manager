@@ -8,6 +8,7 @@ import { eq, and, isNull } from "drizzle-orm";
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
 import { BulkInvoiceImportClient } from "@/components/shop/BulkInvoiceImportClient";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +53,7 @@ export default async function BulkInvoiceImportPage() {
   try {
     const shop = await getShopById(shopId, organizationId);
     if (shop?.name) {
-      shopName = shop.name;
+      shopName = getInternalShopDisplayName(shop, "Store Outlet");
     }
   } catch {}
 

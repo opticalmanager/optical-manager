@@ -543,6 +543,7 @@ export async function exportCustomersCSVData(
       email: customers.email,
       referredBy: customers.referredBy,
       registeredBranch: shops.name,
+      registeredBranchSettings: shops.settings,
       createdAt: customers.createdAt,
       pendingDues: sql<string>`COALESCE((SELECT SUM(i.balance_due)::text FROM invoices i WHERE i.customer_id = ${customers.id} AND i.shop_id = ${filters.shopId} AND i.deleted_at IS NULL AND i.status != 'CANCELLED'), '0.00')`,
       orderStatus: sql<string>`COALESCE((
@@ -592,7 +593,9 @@ export async function exportCustomersCSVData(
         r.fullName,
         r.phone,
         r.email || "",
-        r.registeredBranch || "",
+        r.registeredBranch
+          ? getInternalShopDisplayName({ name: r.registeredBranch, settings: r.registeredBranchSettings })
+          : "",
         r.referredBy || "",
         r.orderStatus || "DELIVERED",
         Number(r.pendingDues || 0).toFixed(2),
@@ -769,6 +772,7 @@ export async function getCustomerOrders(
       notes: invoices.notes,
       shopId: invoices.shopId,
       shopName: shops.name,
+      shopSettings: shops.settings,
     })
     .from(invoices)
     .innerJoin(customers, eq(invoices.customerId, customers.id))
@@ -888,7 +892,7 @@ export async function getCustomerOrders(
       receiptId: ord.receiptId,
       receipts: ordReceipts,
       shopId: ord.shopId,
-      shopName: ord.shopName || null,
+      shopName: ord.shopName ? getInternalShopDisplayName({ name: ord.shopName, settings: ord.shopSettings }) : null,
     };
   });
 }

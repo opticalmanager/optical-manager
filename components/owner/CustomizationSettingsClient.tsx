@@ -3,6 +3,7 @@
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 import {
   LayoutGrid,
   Package,
@@ -290,7 +291,7 @@ export function CustomizationSettingsClient({
                   <option value="org">🏢 All Shops ({organizationName} Default)</option>
                   {shops.map((shop) => (
                     <option key={shop.id} value={shop.id}>
-                      🏬 {shop.name} (Shop Override)
+                      🏬 {getInternalShopDisplayName(shop)} (Shop Override)
                     </option>
                   ))}
                 </select>

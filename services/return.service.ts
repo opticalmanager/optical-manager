@@ -12,6 +12,7 @@ import {
 } from "@/db/schema";
 import { eq, and, or, ilike, sql, desc, inArray, gte, lte } from "drizzle-orm";
 import { extractTrailingSerial } from "@/utils/document-series";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export interface ReturnDashboardKPIs {
   totalReturns: number;
@@ -211,6 +212,7 @@ export async function getInvoiceForReturnForm(
       customerEmail: customers.email,
       customerAddress: customers.address,
       shopName: shops.name,
+      shopSettings: shops.settings,
       shopAddress: shops.address,
     })
     .from(invoices)
@@ -285,6 +287,7 @@ export async function getInvoiceForReturnForm(
 
   return {
     ...invoice,
+    shopName: getInternalShopDisplayName({ name: invoice.shopName, settings: invoice.shopSettings }),
     items: enrichedItems,
   };
 }

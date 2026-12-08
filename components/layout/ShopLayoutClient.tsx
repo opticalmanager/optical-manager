@@ -35,7 +35,28 @@ export function ShopLayoutClient({
     }
   }, []);
 
-  const internalShopName = getInternalShopDisplayName(shop, "Corporate Outlet");
+  const [offlineResolvedShopName, setOfflineResolvedShopName] = useState<string | null>(null);
+  const internalShopName =
+    offlineResolvedShopName || getInternalShopDisplayName(shop, "Corporate Outlet");
+
+  // If SSR timed out and passed fallback shop, hydrate nickname/name from local IndexedDB
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const activeShopId = shop?.id || user?.shopId;
+    if (!activeShopId) return;
+    if (shop && shop.name !== "Corporate Outlet") {
+      setOfflineResolvedShopName(null);
+      return;
+    }
+    offlineDB.cached_shop_profile
+      .get(activeShopId)
+      .then((cached) => {
+        if (cached) {
+          setOfflineResolvedShopName(getInternalShopDisplayName(cached, "Corporate Outlet"));
+        }
+      })
+      .catch(() => {});
+  }, [shop, user?.shopId]);
 
   // Persist user and active shop context into local offline databanks
   useEffect(() => {

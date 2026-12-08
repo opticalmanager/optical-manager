@@ -4,6 +4,7 @@ import { getShopAppointmentsData } from "@/services/appointment.service";
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
 import AppointmentsWorkspaceClient from "@/components/shop/AppointmentsWorkspaceClient";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export const metadata = {
   title: "Appointments | Optical Manager",
@@ -68,5 +69,5 @@ export default async function ShopAppointmentsPage() {
     console.warn("[ShopAppointmentsPage] Failed to fetch appointments from database (offline/timeout fallback):", err);
   }
 
-  return <AppointmentsWorkspaceClient data={data} shopName={shop?.name} />;
+  return <AppointmentsWorkspaceClient data={data} shopName={getInternalShopDisplayName(shop, "Optical Store")} />;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 import { 
   Sparkles, 
   TrendingUp, 
@@ -350,7 +351,7 @@ export function AiGrowthCopilotTab() {
                     : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
                 }`}
               >
-                {shop.name}
+                {getInternalShopDisplayName(shop)}
               </button>
             ))}
           </div>

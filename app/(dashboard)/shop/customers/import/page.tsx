@@ -4,6 +4,7 @@ import { getShopsByOrganization, getShopById } from "@/services/shop.service";
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
 import { BulkCustomerImportClient } from "@/components/shop/BulkCustomerImportClient";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export const metadata = {
   title: "Bulk Customer Import | Optical Manager",
@@ -34,14 +35,14 @@ export default async function BulkCustomerImportPage() {
       const orgShops = await getShopsByOrganization(user.organizationId);
       if (orgShops.length > 0) {
         shopId = orgShops[0].id;
-        shopName = orgShops[0].name;
+        shopName = getInternalShopDisplayName(orgShops[0], "Optical Shop");
       }
     } catch {}
   } else if (shopId && user.organizationId) {
     try {
       const shop = await getShopById(shopId, user.organizationId);
       if (shop) {
-        shopName = shop.name;
+        shopName = getInternalShopDisplayName(shop, "Optical Shop");
       }
     } catch {}
   }

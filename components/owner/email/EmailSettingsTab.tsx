@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { testEmailConnectionAction, saveShopSignatureAction } from "@/actions/email-settings.actions";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 interface EmailSettingsTabProps {
   emailConfig: any;
@@ -127,7 +128,7 @@ export function EmailSettingsTab({ emailConfig, shops, onDisconnect }: EmailSett
               return (
                 <div key={shop.id} className="border border-slate-200 rounded-lg p-3 space-y-2 bg-slate-50/50">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900">{shop.name}</span>
+                    <span className="font-bold text-slate-900">{getInternalShopDisplayName(shop)}</span>
                     <button
                       onClick={() => handleOpenEditSignature(shop.id, sig)}
                       className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
