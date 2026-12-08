@@ -6,6 +6,7 @@ import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import { OfflineProvider } from "@/components/providers/OfflineProvider";
 import { offlineDB } from "@/lib/offline/db";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 interface ShopLayoutClientProps {
   children: React.ReactNode;
@@ -34,11 +35,13 @@ export function ShopLayoutClient({
     }
   }, []);
 
+  const internalShopName = getInternalShopDisplayName(shop, "Corporate Outlet");
+
   // Persist user and active shop context into local offline databanks
   useEffect(() => {
     if (user) {
       const activeShopId = shop?.id || user?.shopId || null;
-      const effectiveOrgName = organizationName || shop?.name || "Optical Store";
+      const effectiveOrgName = organizationName || internalShopName || "Optical Store";
 
       offlineDB.saveUserSession({
         id: user.id,
@@ -47,7 +50,7 @@ export function ShopLayoutClient({
         role: user.role,
         shopId: activeShopId,
         organizationId: user.organizationId,
-        shopName: shop?.name || "Corporate Outlet",
+        shopName: internalShopName,
       });
       if (typeof window !== "undefined") {
         if (effectiveOrgName) {
@@ -64,13 +67,13 @@ export function ShopLayoutClient({
             email: user.email,
             role: user.role,
             shopId: activeShopId,
-            shopName: shop?.name || "Corporate Outlet",
+            shopName: internalShopName,
             organizationName: effectiveOrgName,
           })
         );
       }
     }
-  }, [user, shop, organizationName]);
+  }, [user, shop, organizationName, internalShopName]);
 
   const handleToggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -91,7 +94,7 @@ export function ShopLayoutClient({
         {/* Desktop Sidebar (visible on desktop monitors) */}
         <div className="hidden lg:flex shrink-0 transition-all duration-300 h-full print:hidden" data-sidebar="true">
           <Sidebar 
-            shopName={shop?.name || undefined} 
+            shopName={shop ? internalShopName : undefined} 
             shopAddress={shop?.address || undefined} 
             isCollapsed={isCollapsed}
             onToggleCollapse={handleToggleCollapse}
@@ -113,7 +116,7 @@ export function ShopLayoutClient({
             {/* Drawer Menu Container */}
             <div className="relative flex w-64 max-w-xs flex-1 flex-col bg-slate-50 border-r border-slate-200 animate-in slide-in-from-left duration-300 shadow-2xl h-full">
               <Sidebar
-                shopName={shop?.name || undefined}
+                shopName={shop ? internalShopName : undefined}
                 shopAddress={shop?.address || undefined}
                 showCloseButton
                 onClose={() => setIsSidebarOpen(false)}
@@ -129,7 +132,7 @@ export function ShopLayoutClient({
         <div className="flex flex-1 flex-col overflow-hidden print:block print:overflow-visible print:h-auto print:static min-w-0">
           <Topbar
             user={user}
-            shopName={shop?.name || "Corporate Outlet"}
+            shopName={internalShopName}
             onMenuClick={() => setIsSidebarOpen(true)}
           />
           <main className="flex-1 overflow-y-auto bg-[#F6F7F9] p-4 md:p-8 print:p-0 print:m-0 print:overflow-visible print:h-auto print:bg-white print:block">

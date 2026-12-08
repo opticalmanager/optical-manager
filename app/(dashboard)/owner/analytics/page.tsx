@@ -86,6 +86,7 @@ export default async function OwnerAnalyticsPage({ searchParams }: PageProps) {
           .select({
             id: shops.id,
             name: shops.name,
+            settings: shops.settings,
             isActive: shops.isActive,
           })
           .from(shops)

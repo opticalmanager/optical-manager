@@ -99,6 +99,7 @@ export default async function OwnerReportsPage({ searchParams }: PageProps) {
           .select({
             id: shops.id,
             name: shops.name,
+            settings: shops.settings,
             isActive: shops.isActive,
           })
           .from(shops)

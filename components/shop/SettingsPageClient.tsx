@@ -75,8 +75,11 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
   const [activeTab, setActiveTab] = useState<string | null>(null); // "store" | "communication" | "tax" | "access" | "expenses" | "reports" | "customers"
   const [activeSubTab, setActiveSubTab] = useState<string>(""); // e.g. "profile" | "hours" | "whatsapp" | "gst-rates"
 
+  const parsedShopSettings = parseShopSettings(shop?.settings);
+
   // 1. Profile state
   const [profileName, setProfileName] = useState(shop?.name || "");
+  const [profileNickname, setProfileNickname] = useState(parsedShopSettings.nickname || "");
   const [profilePhone, setProfilePhone] = useState(shop?.phone || "");
   const [profileEmail, setProfileEmail] = useState(shop?.email || "");
   const [profileAddress, setProfileAddress] = useState(shop?.address || "");
@@ -87,8 +90,6 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
   const [bankBranch, setBankBranch] = useState(shop?.bankBranch || "");
   const [bankAccountNumber, setBankAccountNumber] = useState(shop?.bankAccountNumber || "");
   const [bankIfsc, setBankIfsc] = useState(shop?.bankIfsc || "");
-
-  const parsedShopSettings = parseShopSettings(shop?.settings);
 
   // 2. Business Hours state
   const defaultHours = {
@@ -385,8 +386,10 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
   // Profile Save
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedNickname = profileNickname.trim();
     const data = new FormData();
     data.append("name", profileName);
+    data.append("nickname", trimmedNickname);
     data.append("phone", profilePhone);
     data.append("email", profileEmail);
     data.append("address", profileAddress);
@@ -401,7 +404,28 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
     startTransition(async () => {
       const res = await updateShopProfileAction(shop.id, undefined, data);
       if (res?.success) {
+        if (shop?.id && typeof window !== "undefined") {
+          try {
+            const existing = await offlineDB.cached_shop_profile.get(shop.id);
+            const currentSettings = parseShopSettings(existing?.settings || shop.settings);
+            if (trimmedNickname) {
+              currentSettings.nickname = trimmedNickname;
+            } else {
+              delete currentSettings.nickname;
+            }
+            if (existing) {
+              await offlineDB.cached_shop_profile.update(shop.id, {
+                name: profileName.trim(),
+                phone: profilePhone,
+                address: profileAddress,
+                settings: currentSettings,
+                updatedAt: new Date().toISOString(),
+              });
+            }
+          } catch {}
+        }
         toast.success(res.message);
+        router.refresh();
       } else {
         toast.error(res?.message || "Failed to update profile.");
       }
@@ -477,7 +501,7 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
       color: "text-blue-600 bg-blue-50 border-blue-100", 
       accentBorder: "hover:border-blue-300",
       description: "Manage branch profile, contact info, business hours, and invoice numbering sequences.",
-      badge: profileName ? `Branch: ${profileName}` : "Branch Configured",
+      badge: (profileNickname.trim() || profileName) ? `Branch: ${profileNickname.trim() || profileName}` : "Branch Configured",
       badgeTone: "bg-blue-50 text-blue-700 border-blue-200/60",
       actionLabel: "Configure Store"
     },
@@ -704,7 +728,9 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
                       </h4>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="space-y-1">
-                          <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Shop / Outlet Name</label>
+                          <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">
+                            Legal / Print Store Name <span className="text-rose-500">*</span>
+                          </label>
                           <input 
                             type="text" 
                             value={profileName} 
@@ -712,6 +738,25 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
                             className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
                             required
                           />
+                          <p className="text-[10px] text-slate-400 font-medium">
+                            Printed on tax invoices, order forms, prescriptions &amp; customer bookings.
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">
+                            Store Nickname <span className="text-slate-400 font-semibold normal-case">(Internal Only)</span>
+                          </label>
+                          <input 
+                            type="text" 
+                            value={profileNickname} 
+                            onChange={(e) => setProfileNickname(e.target.value)}
+                            placeholder="e.g. Gaur City / Sector-104"
+                            maxLength={120}
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
+                          />
+                          <p className="text-[10px] text-slate-400 font-medium">
+                            Shown on store cards, sidebar &amp; internal selectors instead of legal name.
+                          </p>
                         </div>
                         <div className="space-y-1">
                           <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Contact Phone</label>
@@ -722,7 +767,7 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
                             className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
                           />
                         </div>
-                        <div className="col-span-2 space-y-1">
+                        <div className="space-y-1">
                           <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Business Email</label>
                           <input 
                             type="email" 
@@ -731,7 +776,7 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
                             className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
                           />
                         </div>
-                        <div className="col-span-2 space-y-1">
+                        <div className="md:col-span-2 space-y-1">
                           <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Full Outlet Address</label>
                           <textarea 
                             value={profileAddress} 

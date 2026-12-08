@@ -3,6 +3,7 @@ import { getDashboardData, type DashboardData } from "@/services/dashboard.servi
 import { getShopById, getShopsByOrganization } from "@/services/shop.service";
 import { TimeframeType } from "@/services/order.service";
 import StoreOverviewClient from "@/components/shop/StoreOverviewClient";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export const metadata = {
   title: "Store Overview | Optical Manager",
@@ -104,6 +105,7 @@ export default async function ShopDashboardPage({ searchParams }: PageProps) {
     <StoreOverviewClient 
       data={data} 
       shopName={shop?.name || "Vision Plus Outlet"} 
+      internalShopName={getInternalShopDisplayName(shop, "Vision Plus Outlet")}
       currentTimeframe={timeframe} 
       shopId={shopId}
     />

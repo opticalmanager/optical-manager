@@ -67,6 +67,7 @@ export function ShopManagerSettings({ initialShops }: ShopManagerSettingsProps) 
 
   // Form states
   const [shopName, setShopName] = useState("");
+  const [shopNickname, setShopNickname] = useState("");
   const [shopPhone, setShopPhone] = useState("");
   const [shopAddress, setShopAddress] = useState("");
 
@@ -83,6 +84,7 @@ export function ShopManagerSettings({ initialShops }: ShopManagerSettingsProps) 
   const handleOpenEditShop = (shop: ShopWithManager) => {
     setSelectedShop(shop);
     setShopName(shop.name);
+    setShopNickname((shop as any).nickname || "");
     setShopPhone(shop.phone || "");
     setShopAddress(shop.address || "");
     setActiveModal("edit_shop");
@@ -172,8 +174,11 @@ export function ShopManagerSettings({ initialShops }: ShopManagerSettingsProps) 
 
     setIsSubmitting(true);
     try {
+      const cleanName = shopName.trim();
+      const cleanNickname = shopNickname.trim();
       const res = await updateShopDetails(selectedShop.id, {
-        name: shopName,
+        name: cleanName,
+        nickname: cleanNickname || null,
         phone: shopPhone,
         address: shopAddress,
       });
@@ -182,7 +187,7 @@ export function ShopManagerSettings({ initialShops }: ShopManagerSettingsProps) 
         setShopsList((prev) =>
           prev.map((s) =>
             s.id === selectedShop.id
-              ? { ...s, name: shopName, phone: shopPhone, address: shopAddress }
+              ? { ...s, name: cleanName, nickname: cleanNickname || null, phone: shopPhone, address: shopAddress }
               : s
           )
         );
@@ -300,7 +305,9 @@ export function ShopManagerSettings({ initialShops }: ShopManagerSettingsProps) 
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <Store className="w-4 h-4 text-indigo-600" />
-                        <h4 className="font-bold text-slate-900 text-sm leading-none">{shop.name}</h4>
+                        <h4 className="font-bold text-slate-900 text-sm leading-none">
+                          {(shop as any).nickname?.trim() || shop.name}
+                        </h4>
                         <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase ${
                           shop.isActive
                             ? "bg-emerald-50 border border-emerald-200 text-emerald-700"
@@ -419,12 +426,26 @@ export function ShopManagerSettings({ initialShops }: ShopManagerSettingsProps) 
             <form onSubmit={handleEditShopSubmit} className="p-5 space-y-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold uppercase tracking-wide text-slate-500 block">
-                  Shop Name
+                  Legal / Print Store Name
                 </label>
                 <input
                   type="text"
                   value={shopName}
                   onChange={(e) => setShopName(e.target.value)}
+                  className="w-full border border-slate-200 bg-white px-3 py-2 text-sm rounded-lg outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 font-medium text-slate-800"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold uppercase tracking-wide text-slate-500 block">
+                  Store Nickname <span className="text-[10px] font-normal normal-case text-slate-400">(Internal Only)</span>
+                </label>
+                <input
+                  type="text"
+                  value={shopNickname}
+                  onChange={(e) => setShopNickname(e.target.value)}
+                  placeholder="e.g. Gaur City / Sector-104"
+                  maxLength={120}
                   className="w-full border border-slate-200 bg-white px-3 py-2 text-sm rounded-lg outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 font-medium text-slate-800"
                 />
               </div>

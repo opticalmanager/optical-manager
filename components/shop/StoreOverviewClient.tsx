@@ -45,6 +45,7 @@ import { PortionedTimeframeBar } from "@/components/dashboard/PortionedTimeframe
 interface StoreOverviewClientProps {
   data: DashboardData;
   shopName?: string;
+  internalShopName?: string;
   currentTimeframe?: string;
   shopId?: string;
 }
@@ -84,9 +85,11 @@ function getRelativeTimeString(dateIso: string) {
 export default function StoreOverviewClient({ 
   data: initialData, 
   shopName = "Vision Plus Outlet", 
+  internalShopName,
   currentTimeframe = "24h",
   shopId,
 }: StoreOverviewClientProps) {
+  const displayCounterName = internalShopName || shopName;
   const router = useRouter();
   const { data, progress, selectPortion, togglePause } = usePortionedDashboard({
     initialData,
@@ -354,7 +357,7 @@ export default function StoreOverviewClient({
           </div>
           <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-1.5">
             <span>Managing counter:</span>
-            <strong className="text-slate-800 font-bold">{shopName}</strong>
+            <strong className="text-slate-800 font-bold">{displayCounterName}</strong>
             <span className="text-slate-300">•</span>
             <span>Real-time POS queue & fulfillment tracking</span>
           </p>

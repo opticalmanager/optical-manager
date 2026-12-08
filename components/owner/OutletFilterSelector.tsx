@@ -3,10 +3,13 @@
 import React from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Store, Layers, ChevronDown } from "lucide-react";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export interface ShopOption {
   id: string;
   name: string;
+  nickname?: string | null;
+  settings?: unknown;
   isActive?: boolean;
 }
 
@@ -35,10 +38,11 @@ export function OutletFilterSelector({
     router.push(`${pathname}?${params.toString()}`);
   };
 
+  const selectedShopObj = shops.find((s) => s.id === currentShopId);
   const selectedShopName =
     currentShopId === "all"
       ? "All Outlets (Combined)"
-      : shops.find((s) => s.id === currentShopId)?.name || "Selected Outlet";
+      : getInternalShopDisplayName(selectedShopObj, "Selected Outlet");
 
   const totalCount = totalBranchCount || shops.length;
 
@@ -76,7 +80,7 @@ export function OutletFilterSelector({
             <option value="all">🏢 All Outlets (Combined)</option>
             {shops.map((shop) => (
               <option key={shop.id} value={shop.id}>
-                🏬 {shop.name}
+                🏬 {getInternalShopDisplayName(shop)}
               </option>
             ))}
           </select>

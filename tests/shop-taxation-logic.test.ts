@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   parseShopSettings,
   resolveShopTaxRule,
+  getShopNickname,
+  getInternalShopDisplayName,
   isNetTaxableSubtotalInvoice,
   resolveInvoiceLineDisplay,
 } from "../utils/shop-settings";
@@ -88,5 +90,27 @@ describe("Shop Settings Normalization & GST Inclusive Logic", () => {
     assert.equal(display.taxable, 857.14);
     assert.equal(display.gst, 42.86);
     assert.equal(display.amount, 900.0);
+  });
+
+  it("resolves internal store nickname when set while keeping legal store name untouched", () => {
+    const shopWithNickname = {
+      name: "PRECISION OPTICS",
+      settings: { nickname: "Gaur City Store" },
+    };
+    assert.equal(getShopNickname(shopWithNickname.settings), "Gaur City Store");
+    assert.equal(getInternalShopDisplayName(shopWithNickname), "Gaur City Store");
+    assert.equal(shopWithNickname.name, "PRECISION OPTICS");
+
+    const shopWithBlankNickname = {
+      name: "PRECISION OPTICS",
+      settings: JSON.stringify({ nickname: "   " }),
+    };
+    assert.equal(getShopNickname(shopWithBlankNickname.settings), "");
+    assert.equal(getInternalShopDisplayName(shopWithBlankNickname), "PRECISION OPTICS");
+
+    assert.equal(
+      getInternalShopDisplayName({ name: "Spectrum", nickname: "Spectrum Metro" }),
+      "Spectrum Metro"
+    );
   });
 });

@@ -12,6 +12,7 @@ import {
   formatDocumentNumber,
   extractTrailingSerial,
 } from "@/utils/document-series";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 /**
  * Generate a sequential registration ID supporting custom series or standard OP-shopNum-YYYY-NNNN.
@@ -384,6 +385,7 @@ export async function getCustomersPaginated(
         id: customers.id,
         shopId: customers.shopId,
         shopName: shops.name,
+        shopSettings: shops.settings,
         organizationId: customers.organizationId,
         registrationId: customers.registrationId,
         fullName: customers.fullName,
@@ -495,7 +497,7 @@ export async function getCustomersPaginated(
     return {
       id: row.id,
       shopId: row.shopId,
-      shopName: row.shopName || null,
+      shopName: row.shopName ? getInternalShopDisplayName({ name: row.shopName, settings: row.shopSettings }) : null,
       organizationId: row.organizationId,
       registrationId: row.registrationId,
       fullName: row.fullName,
@@ -949,7 +951,7 @@ export async function getCustomerProfileData(
       )
       .orderBy(desc(customerCreditLedger.createdAt)),
     db
-      .select({ id: shops.id, name: shops.name })
+      .select({ id: shops.id, name: shops.name, settings: shops.settings })
       .from(shops)
       .where(eq(shops.organizationId, organizationId)),
   ]);
@@ -957,7 +959,7 @@ export async function getCustomerProfileData(
   const customerRaw = customerResult[0] || null;
   if (!customerRaw) return null;
 
-  const shopNameMap = new Map(orgShopsList.map((s) => [s.id, s.name]));
+  const shopNameMap = new Map(orgShopsList.map((s) => [s.id, getInternalShopDisplayName(s)]));
   const customer = {
     ...customerRaw,
     shopName: shopNameMap.get(customerRaw.shopId) || null,

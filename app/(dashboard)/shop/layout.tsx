@@ -5,6 +5,7 @@ import { getOrganizationById } from "@/services/organization.service";
 import { getPendingIncomingTransferCount } from "@/services/stock-transfer.service";
 import { ShopLayoutClient } from "@/components/layout/ShopLayoutClient";
 import { exitShopConsoleAction } from "@/actions/auth.actions";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 import { Sparkles, ArrowLeft } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +74,7 @@ export default async function ShopDashboardLayout({
 
   const effectiveOrganizationName =
     organization?.name || shop?.name || "OPTICAL STORE";
+  const internalShopName = getInternalShopDisplayName(shop, "Corporate Outlet");
 
   let pendingTransferCount = 0;
   if (user.shopId && user.organizationId) {
@@ -93,7 +95,7 @@ export default async function ShopDashboardLayout({
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-4 h-4 text-indigo-200 shrink-0 animate-pulse" />
             <span className="text-[11px] sm:text-xs font-bold tracking-wider uppercase truncate">
-              Owner Console <span className="mx-1.5 text-indigo-400">•</span> Managing Branch: <strong className="font-extrabold text-white text-xs sm:text-sm normal-case">{shop?.name || "Corporate Outlet"}</strong>
+              Owner Console <span className="mx-1.5 text-indigo-400">•</span> Managing Branch: <strong className="font-extrabold text-white text-xs sm:text-sm normal-case">{internalShopName}</strong>
             </span>
           </div>
           <form action={exitShopConsoleAction} className="shrink-0">

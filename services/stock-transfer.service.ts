@@ -22,6 +22,7 @@ import {
   type TransferableInventoryItem,
   type StockTransferStatus,
 } from "@/lib/stock-transfer-utils";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export interface TransferShopSummary {
   id: string;
@@ -426,6 +427,7 @@ export async function getStockTransferWorkspaceData(
       .select({
         id: shops.id,
         name: shops.name,
+        settings: shops.settings,
         address: shops.address,
         phone: shops.phone,
         gstin: shops.gstin,
@@ -474,7 +476,7 @@ export async function getStockTransferWorkspaceData(
   const activeShop: TransferShopSummary | null = activeShopRow
     ? {
         id: activeShopRow.id,
-        name: activeShopRow.name,
+        name: getInternalShopDisplayName(activeShopRow),
         address: activeShopRow.address,
         phone: activeShopRow.phone,
         gstin: activeShopRow.gstin,
@@ -485,7 +487,7 @@ export async function getStockTransferWorkspaceData(
     .filter((s) => s.id !== shopId && s.isActive !== false)
     .map((s) => ({
       id: s.id,
-      name: s.name,
+      name: getInternalShopDisplayName(s),
       address: s.address,
       phone: s.phone,
       gstin: s.gstin,
@@ -496,9 +498,9 @@ export async function getStockTransferWorkspaceData(
     transferNumber: t.transferNumber,
     transferDate: t.transferDate,
     fromShopId: t.fromShopId,
-    fromShopName: shopMap.get(t.fromShopId)?.name || "Source Store",
+    fromShopName: getInternalShopDisplayName(shopMap.get(t.fromShopId), "Source Store"),
     toShopId: t.toShopId,
-    toShopName: shopMap.get(t.toShopId)?.name || "Destination Store",
+    toShopName: getInternalShopDisplayName(shopMap.get(t.toShopId), "Destination Store"),
     sourcePurchaseNumber: t.sourcePurchaseNumber,
     status: t.status,
     totalItems: t.totalItems,
@@ -591,12 +593,12 @@ export async function getStockTransferDetail(
     transferNumber: transfer.transferNumber,
     transferDate: transfer.transferDate,
     fromShopId: transfer.fromShopId,
-    fromShopName: fromShop?.name || "Source Store",
+    fromShopName: getInternalShopDisplayName(fromShop, "Source Store"),
     fromShopAddress: fromShop?.address || null,
     fromShopPhone: fromShop?.phone || null,
     fromShopGstin: fromShop?.gstin || null,
     toShopId: transfer.toShopId,
-    toShopName: toShop?.name || "Destination Store",
+    toShopName: getInternalShopDisplayName(toShop, "Destination Store"),
     toShopAddress: toShop?.address || null,
     toShopPhone: toShop?.phone || null,
     toShopGstin: toShop?.gstin || null,
@@ -838,9 +840,9 @@ export async function createStockTransfer(input: {
         balanceAfter: updatedSrc.quantity,
         referenceType: "STOCK_TRANSFER",
         referenceNumber: createdTransfer.transferNumber,
-        vendorParty: `To: ${toShop.name}`,
+        vendorParty: `To: ${getInternalShopDisplayName(toShop)}`,
         costPriceAtTime: p.costPrice,
-        notes: `Dispatched to ${toShop.name} via Challan #${createdTransfer.transferNumber}`,
+        notes: `Dispatched to ${getInternalShopDisplayName(toShop)} via Challan #${createdTransfer.transferNumber}`,
         performedBy: input.userId || null,
       });
     }

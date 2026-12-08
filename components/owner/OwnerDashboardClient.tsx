@@ -26,10 +26,13 @@ import { DashboardData } from "@/services/dashboard.service";
 import DashboardDonut from "./DashboardDonut";
 import { usePortionedDashboard } from "@/hooks/usePortionedDashboard";
 import { PortionedTimeframeBar } from "@/components/dashboard/PortionedTimeframeBar";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export interface ShopOption {
   id: string;
   name: string;
+  nickname?: string | null;
+  settings?: unknown;
   slug?: string | null;
   isActive?: boolean;
 }
@@ -306,7 +309,7 @@ export default function OwnerDashboardClient({
   const selectedShopLabel =
     currentShopId === "all"
       ? `All Branches (${shops.length})`
-      : selectedShopObj?.name || "Selected Branch";
+      : getInternalShopDisplayName(selectedShopObj, "Selected Branch");
 
   return (
     <div className="space-y-3.5 select-none max-w-[1440px] mx-auto pb-8">
@@ -390,7 +393,7 @@ export default function OwnerDashboardClient({
                             : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                         )}
                       >
-                        <span className="truncate">{shop.name}</span>
+                        <span className="truncate">{getInternalShopDisplayName(shop)}</span>
                         {currentShopId === shop.id && (
                           <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB] shrink-0" />
                         )}

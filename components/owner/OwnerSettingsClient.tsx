@@ -43,6 +43,7 @@ import { CategoryGstRatesSettings } from "@/components/shop/CategoryGstRatesSett
 import { DocumentSeriesSettings } from "@/components/shop/DocumentSeriesSettings";
 import { offlineDB } from "@/lib/offline/db";
 import { Input } from "@/components/ui/input";
+import { getInternalShopDisplayName } from "@/utils/shop-settings";
 import { getStateFromGSTIN } from "@/utils/gstin";
 import { Button } from "@/components/ui/button";
 import { AlertCircle } from "lucide-react";
@@ -1085,7 +1086,7 @@ export function OwnerSettingsClient({ organization, shops }: OwnerSettingsClient
                     >
                       {shopsList.map((shop) => (
                         <option key={shop.id} value={shop.id}>
-                          {shop.name}
+                          {getInternalShopDisplayName(shop)}
                         </option>
                       ))}
                     </select>
@@ -1374,7 +1375,7 @@ export function OwnerSettingsClient({ organization, shops }: OwnerSettingsClient
                     >
                       {shopsList.map((shop, idx) => (
                         <option key={shop.id} value={shop.id}>
-                          Branch #{idx + 1}: {shop.name}
+                          Branch #{idx + 1}: {getInternalShopDisplayName(shop)}
                         </option>
                       ))}
                     </select>
@@ -1398,7 +1399,7 @@ export function OwnerSettingsClient({ organization, shops }: OwnerSettingsClient
                   <DocumentSeriesSettings
                     key={currentShop.id}
                     shopId={currentShop.id}
-                    shopName={currentShop.name}
+                    shopName={getInternalShopDisplayName(currentShop)}
                     shopNumber={currentShopIndex !== -1 ? currentShopIndex + 1 : 1}
                     initialSeries={currentShop.settings?.documentSeries}
                     onSaved={() => {
