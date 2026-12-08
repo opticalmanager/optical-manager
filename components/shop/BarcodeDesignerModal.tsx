@@ -40,6 +40,7 @@ import {
   getDefaultStoreHeader,
   formatStoreHeaderForLabel,
   generateOpticalTagTSPL,
+  generateBulkOpticalTagsTSPL,
   downloadTSPLPrnFile,
   resolvePrintPageDimensionsMm,
   isPrecisionOpticsOrg,
@@ -158,10 +159,11 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
   const [rotation, setRotation] = useState<0 | 180>(0);
   const [layoutStyle, setLayoutStyle] = useState<"standard" | "precision-optics">("standard");
 
-  // Restore saved preferences automatically on mount
+  // Restore saved preferences automatically on mount & whenever modal opens
   useEffect(() => {
     const saved = loadBarcodePreferences();
     const storeHeader = getDefaultStoreHeader();
+    const cachedOrgName = typeof window !== "undefined" ? localStorage.getItem("om_organization_name") : null;
     if (saved) {
       if (saved.preset && LABEL_SPECS[saved.preset]) {
         setLabelSize(saved.preset);
@@ -175,6 +177,9 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
       }
       if (saved.rotation === 180 || saved.rotation === 0) {
         setRotation(saved.rotation);
+      }
+      if (saved.layoutStyle === "precision-optics") {
+        setLayoutStyle("precision-optics");
       }
       if (saved.showBrand !== undefined) setShowBrand(saved.showBrand);
       if (saved.showItemName !== undefined) setShowItemName(saved.showItemName);
@@ -198,6 +203,28 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
       setCustomHeader(storeHeader);
     }
 
+    const applyPrecisionOpticsDefaults = (orgName?: string | null) => {
+      if (!isPrecisionOpticsOrg(orgName)) return false;
+      const dGumSpec = LABEL_SPECS[DEFAULT_BARCODE_PRESET];
+      setLayoutStyle("precision-optics");
+      setLabelSize(DEFAULT_BARCODE_PRESET);
+      setPaperSize("continuous");
+      if (dGumSpec.dGumConfig) {
+        setDGumConfig(dGumSpec.dGumConfig);
+      }
+      setRotation(0);
+      saveBarcodePreferences({
+        preset: DEFAULT_BARCODE_PRESET,
+        paperSize: "continuous",
+        rotation: 0,
+        layoutStyle: "precision-optics",
+        precisionOpticsProfileApplied: true,
+      });
+      return true;
+    };
+
+    applyPrecisionOpticsDefaults(cachedOrgName);
+
     // Live server query for organization name to guarantee zero-latency accuracy
     getActiveOrganizationNameAction().then((name) => {
       if (name && name.trim()) {
@@ -214,28 +241,12 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
 
         // Precision Optics TSC TE244 D-Gum roll has its narrow rat-tail on the left (0–31mm),
         // printing [Brand / Model / Color+Size] on the middle flap and [MRP.<price> / Barcode / SKU] on the right flap.
-        if (isPrecisionOpticsOrg(name)) {
-          const dGumSpec = LABEL_SPECS[DEFAULT_BARCODE_PRESET];
-          setLayoutStyle("precision-optics");
-          setLabelSize(DEFAULT_BARCODE_PRESET);
-          setPaperSize("continuous");
-          if (dGumSpec.dGumConfig) {
-            setDGumConfig(dGumSpec.dGumConfig);
-          }
-          setRotation(0);
-          saveBarcodePreferences({
-            preset: DEFAULT_BARCODE_PRESET,
-            paperSize: "continuous",
-            rotation: 0,
-            layoutStyle: "precision-optics",
-            precisionOpticsProfileApplied: true,
-          });
-        }
+        applyPrecisionOpticsDefaults(name);
       }
     });
 
     setIsLoaded(true);
-  }, []);
+  }, [isOpen]);
 
   // Auto-persist barcode preferences whenever key designer options change
   useEffect(() => {
@@ -522,26 +533,41 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
       item.productCode || displaySku
     );
 
-    const tspl = generateOpticalTagTSPL({
-      spec: currentSpec,
-      dGumConfig: currentSpec.type === "dgum-flap" ? dGumConfig : currentSpec.dGumConfig,
-      dpi: desktopPrinter.dpi,
-      rotation,
-      shopName: formatStoreHeaderForLabel(customHeader || defaultCustomHeader, 15),
-      customHeader: formatStoreHeaderForLabel(customHeader || defaultCustomHeader, 15),
-      category: item.category ? item.category.trim().toUpperCase() : "FRAME",
-      modelName: displayTitle,
-      priceText: priceText,
-      barcodeSku: displaySku,
-      copies: qty,
-      isGaplessContinuous: false,
-      ribbonInstalled: true,
-      showBrand,
-      showItemName,
-      showPrice,
-      showSKU,
-      showBarcodeText,
-    });
+    const tspl = generateBulkOpticalTagsTSPL(
+      [
+        {
+          item: {
+            id: item.id,
+            name: item.name,
+            category: item.category,
+            brand: item.brand,
+            model: item.model,
+            sku: displaySku,
+            productCode: item.productCode || displaySku,
+            price: item.price,
+            colorCode: item.colorCode || null,
+            size: item.size || null,
+          },
+          quantity: qty,
+        },
+      ],
+      {
+        spec: currentSpec,
+        dGumConfig: currentSpec.type === "dgum-flap" ? dGumConfig : currentSpec.dGumConfig,
+        dpi: desktopPrinter.dpi,
+        rotation,
+        layoutStyle,
+        shopName: formatStoreHeaderForLabel(customHeader || defaultCustomHeader, 15),
+        customHeader: formatStoreHeaderForLabel(customHeader || defaultCustomHeader, 15),
+        isGaplessContinuous: false,
+        ribbonInstalled: true,
+        showBrand,
+        showItemName,
+        showPrice,
+        showSKU,
+        showBarcodeText,
+      }
+    );
 
     const activeDims = resolvePrintPageDimensionsMm(currentSpec, "continuous", dGumConfig);
     downloadTSPLPrnFile(tspl, `tsc_${displaySku}_${activeDims.width}x${activeDims.height}mm.prn`);
@@ -1194,12 +1220,71 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
                       </div>
 
                       {/* Physical Die-Cut NTK D-Gum Label Shape (Scaled 540px × 72px for 81mm × 12mm) */}
-                      <div
-                        className="w-full max-w-[540px] h-[72px] flex items-center select-none font-sans relative transition-transform duration-300"
-                        style={{
-                          transform: rotation === 180 ? "rotate(180deg)" : "none",
-                        }}
-                      >
+                      {layoutStyle === "precision-optics" ? (
+                        <div
+                          className="w-full max-w-[540px] h-[72px] flex items-center select-none font-sans relative transition-transform duration-300"
+                          style={{
+                            transform: rotation === 180 ? "rotate(180deg)" : "none",
+                          }}
+                        >
+                          {/* Zone 1: Left 31mm Unprinted Rat-Tail */}
+                          <div
+                            style={{ width: `${(31 / 81) * 100}%` }}
+                            className="h-full flex items-center justify-end overflow-hidden relative pr-0"
+                          >
+                            <div className="w-full h-[18px] bg-amber-50 border-t-2 border-b-2 border-l-2 border-dashed border-amber-400 rounded-l-full shadow-2xs flex items-center justify-center px-1 text-center">
+                              <span className="text-[6.5px] font-mono font-bold text-amber-800 tracking-wider uppercase select-none truncate">
+                                Rat-Tail (Blank)
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Zone 2 & 3: Right 50mm Head (25mm Spec Flap + 25mm MRP/Barcode/SKU Flap) */}
+                          <div
+                            style={{ width: `${(50 / 81) * 100}%` }}
+                            className="h-full bg-white rounded-r-md shadow-md flex items-stretch overflow-hidden relative border border-slate-300 font-bold"
+                          >
+                            {/* Middle Flap: Brand / Model / Color + Size */}
+                            <div
+                              style={{ width: "50%" }}
+                              className="h-full flex flex-col justify-between p-1.5 text-left overflow-hidden bg-white border-r border-dashed border-slate-300"
+                            >
+                              <span className="text-[8px] uppercase text-black font-extrabold truncate block leading-tight">
+                                {(item.brand || item.name || item.category || "").toUpperCase()}
+                              </span>
+                              <span className="text-[7px] uppercase text-black font-bold truncate block leading-tight">
+                                {(item.model || (item.name?.toUpperCase() !== (item.brand || "").toUpperCase() ? item.name : "") || "").toUpperCase()}
+                              </span>
+                              <div className="flex items-center justify-between text-[7px] text-black font-bold leading-tight">
+                                <span className="truncate">{(item.colorCode || "").toUpperCase()}</span>
+                                <span className="shrink-0 pr-1">{(item.size || "").toUpperCase()}</span>
+                              </div>
+                            </div>
+
+                            {/* Right Flap: MRP.<price> / Barcode / SKU */}
+                            <div
+                              style={{ width: "50%" }}
+                              className="h-full flex flex-col items-center justify-between text-center overflow-hidden bg-white py-1 px-1"
+                            >
+                              <span className="text-[8px] font-extrabold text-black leading-none">
+                                {item.price && parseFloat(item.price) > 0 ? `MRP.${Math.round(parseFloat(item.price))}` : ""}
+                              </span>
+                              <div className="w-full flex items-center justify-center overflow-hidden">
+                                <BarcodeSVG text={displaySku} height={15} barScale={0.8} className="w-[105px] h-4 flex items-center justify-center overflow-hidden" />
+                              </div>
+                              <span className="text-[7px] font-mono tracking-wider font-bold text-black leading-none truncate">
+                                {displaySku}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          className="w-full max-w-[540px] h-[72px] flex items-center select-none font-sans relative transition-transform duration-300"
+                          style={{
+                            transform: rotation === 180 ? "rotate(180deg)" : "none",
+                          }}
+                        >
                         {/* Left 50mm Head: 25mm Text Flap (Zone 1) + 25mm Barcode Flap (Zone 2) */}
                         <div
                           style={{ width: `${(50 / 81) * 100}%` }}
@@ -1264,6 +1349,7 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
                           </div>
                         </div>
                       </div>
+                      )}
 
                       {/* Bottom Dimension Rulers matching physical specifications (25.0mm + 25.0mm + 31.0mm) */}
                       <div className="w-full max-w-[540px] flex items-center justify-between text-[8px] font-mono font-bold text-slate-400 mt-1.5 px-1">
