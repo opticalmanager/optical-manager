@@ -6,6 +6,8 @@ import { getOrganizationById } from "@/services/organization.service";
 import { getShopsByOrganization } from "@/services/shop.service";
 import { TimeframeType } from "@/services/order.service";
 import OwnerDashboardClient from "@/components/owner/OwnerDashboardClient";
+import { orgScopeKey, sanitizeTimeframe, resolveEffectivePreference } from "@/lib/ui-preferences";
+import { getServerScopedPreference } from "@/lib/ui-preferences-server";
 
 export const metadata = {
   title: "Owner Dashboard | Optical Manager",
@@ -26,7 +28,15 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
   }
 
   const params = await searchParams;
-  const timeframe = (params.timeframe || "90d") as TimeframeType;
+  const savedOwnerTimeframe = await getServerScopedPreference(
+    orgScopeKey(user.organizationId),
+    "ownerDashboardTimeframe"
+  );
+  const timeframe = resolveEffectivePreference(
+    sanitizeTimeframe(params.timeframe),
+    savedOwnerTimeframe,
+    "90d"
+  ) as TimeframeType;
   const targetShopId = params.shopId || "all";
 
   let data: DashboardData = {
@@ -102,6 +112,7 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
       shopName={organization?.name || "Optical Network"}
       currentTimeframe={timeframe}
       currentShopId={targetShopId}
+      organizationId={user.organizationId}
       shops={shops}
     />
   );

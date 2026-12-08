@@ -41,6 +41,7 @@ import { offlineDB } from "@/lib/offline/db";
 import { openWhatsAppChat } from "@/utils/whatsapp-parser";
 import { usePortionedDashboard } from "@/hooks/usePortionedDashboard";
 import { PortionedTimeframeBar } from "@/components/dashboard/PortionedTimeframeBar";
+import { shopScopeKey, sanitizeTimeframe, saveClientUiPreference } from "@/lib/ui-preferences";
 
 interface StoreOverviewClientProps {
   data: DashboardData;
@@ -323,6 +324,10 @@ export default function StoreOverviewClient({
   };
 
   const handleTimeframeChange = (newTf: string) => {
+    const clean = sanitizeTimeframe(newTf);
+    if (clean) {
+      saveClientUiPreference(shopScopeKey(shopId), "dashboardTimeframe", clean);
+    }
     router.push(`/shop/dashboard?timeframe=${newTf}`);
   };
 

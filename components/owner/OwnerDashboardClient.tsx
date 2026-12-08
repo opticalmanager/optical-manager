@@ -26,6 +26,7 @@ import { DashboardData } from "@/services/dashboard.service";
 import DashboardDonut from "./DashboardDonut";
 import { usePortionedDashboard } from "@/hooks/usePortionedDashboard";
 import { PortionedTimeframeBar } from "@/components/dashboard/PortionedTimeframeBar";
+import { orgScopeKey, sanitizeTimeframe, saveClientUiPreference } from "@/lib/ui-preferences";
 import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
 export interface ShopOption {
@@ -43,6 +44,7 @@ interface OwnerDashboardClientProps {
   shopName?: string;
   currentTimeframe?: string;
   currentShopId?: string;
+  organizationId?: string;
   shops?: ShopOption[];
 }
 
@@ -63,6 +65,7 @@ export default function OwnerDashboardClient({
   shopName = "Optical Network",
   currentTimeframe = "90d",
   currentShopId = "all",
+  organizationId,
   shops = [],
 }: OwnerDashboardClientProps) {
   const router = useRouter();
@@ -255,6 +258,10 @@ export default function OwnerDashboardClient({
   // Navigation handlers for timeframe and shop scope
   const handleTimeframeSelect = (val: string) => {
     setDatePickerOpen(false);
+    const clean = sanitizeTimeframe(val);
+    if (clean) {
+      saveClientUiPreference(orgScopeKey(organizationId), "ownerDashboardTimeframe", clean);
+    }
     const shopQuery = currentShopId && currentShopId !== "all" ? `&shopId=${currentShopId}` : "";
     router.push(`/owner?timeframe=${val}${shopQuery}`);
   };

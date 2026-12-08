@@ -4,6 +4,8 @@ import { getShopById, getShopsByOrganization } from "@/services/shop.service";
 import { TimeframeType } from "@/services/order.service";
 import StoreOverviewClient from "@/components/shop/StoreOverviewClient";
 import { getInternalShopDisplayName } from "@/utils/shop-settings";
+import { shopScopeKey, sanitizeTimeframe, resolveEffectivePreference } from "@/lib/ui-preferences";
+import { getServerScopedPreference } from "@/lib/ui-preferences-server";
 
 export const metadata = {
   title: "Store Overview | Optical Manager",
@@ -43,7 +45,15 @@ export default async function ShopDashboardPage({ searchParams }: PageProps) {
   }
 
   const params = await searchParams;
-  const timeframe = (params.timeframe || "24h") as TimeframeType;
+  const savedDashboardTimeframe = await getServerScopedPreference(
+    shopScopeKey(shopId),
+    "dashboardTimeframe"
+  );
+  const timeframe = resolveEffectivePreference(
+    sanitizeTimeframe(params.timeframe),
+    savedDashboardTimeframe,
+    "24h"
+  ) as TimeframeType;
 
   let data: DashboardData = {
     kpis: {

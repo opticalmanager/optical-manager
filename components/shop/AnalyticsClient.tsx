@@ -33,6 +33,12 @@ import CategorySalesChart from "./CategorySalesChart";
 import CompareModal from "./CompareModal";
 import TopCustomersTable from "./TopCustomersTable";
 import { DashboardData } from "@/services/dashboard.service";
+import {
+  shopScopeKey,
+  orgScopeKey,
+  sanitizeTimeframe,
+  saveClientUiPreference,
+} from "@/lib/ui-preferences";
 
 interface AnalyticsClientProps {
   data: DashboardData;
@@ -42,6 +48,7 @@ interface AnalyticsClientProps {
   currentPeriodA?: string;
   currentPeriodB?: string;
   shopId?: string;
+  organizationId?: string;
 }
 
 const timeframeOptions = [
@@ -75,6 +82,7 @@ export default function AnalyticsClient({
   currentPeriodA,
   currentPeriodB,
   shopId,
+  organizationId,
 }: AnalyticsClientProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -120,6 +128,14 @@ export default function AnalyticsClient({
       setIsCustomRange(true);
     } else {
       setIsCustomRange(false);
+      const clean = sanitizeTimeframe(val);
+      if (clean) {
+        if (pathname?.startsWith("/owner")) {
+          saveClientUiPreference(orgScopeKey(organizationId), "ownerAnalyticsTimeframe", clean);
+        } else {
+          saveClientUiPreference(shopScopeKey(shopId), "analyticsTimeframe", clean);
+        }
+      }
       const shopParam = shopId && shopId !== "all" && pathname?.startsWith("/owner") ? `&shopId=${shopId}` : "";
       router.push(`${pathname || "/shop/analytics"}?timeframe=${val}&compare=${currentCompareMode}${shopParam}`);
     }

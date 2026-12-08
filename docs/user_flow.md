@@ -1199,3 +1199,11 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
 2. **POS Enforcement & Lenses Exemption**:
    - When ON (default), staff can book orders with custom/unlisted products as usual.
    - When OFF, `/shop/invoices/new` displays an **Inventory Only (Lenses Exempt)** indicator, flags unlisted or out-of-stock non-lens rows inline, and blocks order booking until in-stock inventory items are selected. Selecting the **Lenses** category remains exempt so custom lens entries can still be billed freely.
+
+---
+
+## 22. Smart Remembered Period & POS GST Selections
+1. **Remembered Period Dropdowns**:
+   - Selecting a time period on **Orders** (`/shop/orders`), **Shop Dashboard** (`/shop/dashboard`), **Shop Analytics** (`/shop/analytics`), **Owner Dashboard** (`/owner`), or **Owner Analytics** (`/owner/analytics`) automatically remembers that period per store/organization so returning to the page loads the exact same period immediately on SSR without flicker.
+2. **Remembered New Invoice GST Mode (`/shop/invoices/new`)**:
+   - Switching between **GST: Excluded** and **GST: Included** on the New Invoice page is remembered per store (`shop:<shopId>`). Revisiting `/shop/invoices/new` automatically initializes the store's last used GST mode (falling back to the store's configured default taxation mode if not yet customized).

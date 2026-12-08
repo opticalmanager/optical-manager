@@ -7,6 +7,8 @@ import { AccessDenied } from "@/components/shop/AccessDenied";
 import { Card, CardContent } from "@/components/ui/card";
 import { ReminderCardAction } from "./ReminderCardAction";
 import { TimeframeDropdown } from "./TimeframeDropdown";
+import { shopScopeKey, sanitizeTimeframe, resolveEffectivePreference } from "@/lib/ui-preferences";
+import { getServerScopedPreference } from "@/lib/ui-preferences-server";
 import { OrdersTableClient } from "./OrdersTableClient";
 import { DeletedRecordsModal } from "./DeletedRecordsModal";
 import { OrdersSearchInput } from "@/components/shop/orders/OrdersSearchInput";
@@ -44,7 +46,6 @@ export default async function OrdersDashboardPage({
   const search = params.search || "";
   const tab = (params.tab || "ALL").toUpperCase();
   const page = parseInt(params.page || "1", 10);
-  const timeframe = params.timeframe || "30d";
   const filter = (params.filter || "ALL").toUpperCase();
   const paymentMethod = (params.paymentMethod || "ALL").toUpperCase();
   const hasDues = params.hasDues === "true" || params.hasDues === "1";
@@ -78,6 +79,16 @@ export default async function OrdersDashboardPage({
       </div>
     );
   }
+
+  const savedOrdersTimeframe = await getServerScopedPreference(
+    shopScopeKey(shopId),
+    "ordersTimeframe"
+  );
+  const timeframe = resolveEffectivePreference(
+    sanitizeTimeframe(params.timeframe),
+    savedOrdersTimeframe,
+    "30d"
+  );
  
   // Fetch KPI aggregates and paginated order list with fast-fail timeout for offline resilience
   const canDelete = user ? canUserDeleteOrders(user) : false;
@@ -173,7 +184,7 @@ export default async function OrdersDashboardPage({
                 Total Orders
               </span>
               <div className="pointer-events-auto">
-                <TimeframeDropdown currentTimeframe={timeframe} />
+                <TimeframeDropdown currentTimeframe={timeframe} shopId={shopId} />
               </div>
             </div>
             <div className="relative z-10 mt-3 flex items-baseline gap-2 pointer-events-none">

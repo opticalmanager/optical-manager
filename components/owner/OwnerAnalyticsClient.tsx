@@ -9,6 +9,7 @@ interface OwnerAnalyticsClientProps {
   data: DashboardData;
   shops: ShopOption[];
   currentShopId: string;
+  organizationId?: string;
   currentTimeframe: string;
   currentCompareMode?: string;
   currentGranularity?: string;
@@ -20,6 +21,7 @@ export function OwnerAnalyticsClient({
   data,
   shops,
   currentShopId,
+  organizationId,
   currentTimeframe,
   currentCompareMode,
   currentGranularity,
@@ -44,6 +46,7 @@ export function OwnerAnalyticsClient({
         currentPeriodA={currentPeriodA}
         currentPeriodB={currentPeriodB}
         shopId={currentShopId}
+        organizationId={organizationId}
       />
     </div>
   );

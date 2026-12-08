@@ -3,12 +3,18 @@
 import { useState, useRef, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Calendar } from "lucide-react";
+import {
+  shopScopeKey,
+  sanitizeTimeframe,
+  saveClientUiPreference,
+} from "@/lib/ui-preferences";
 
 interface TimeframeDropdownProps {
   currentTimeframe: string;
+  shopId?: string | null;
 }
 
-export function TimeframeDropdown({ currentTimeframe }: TimeframeDropdownProps) {
+export function TimeframeDropdown({ currentTimeframe, shopId }: TimeframeDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -39,6 +45,10 @@ export function TimeframeDropdown({ currentTimeframe }: TimeframeDropdownProps) 
 
   const handleSelect = (val: string) => {
     setIsOpen(false);
+    const clean = sanitizeTimeframe(val);
+    if (clean) {
+      saveClientUiPreference(shopScopeKey(shopId), "ordersTimeframe", clean);
+    }
     const params = new URLSearchParams(searchParams.toString());
     params.set("timeframe", val);
     params.set("page", "1");

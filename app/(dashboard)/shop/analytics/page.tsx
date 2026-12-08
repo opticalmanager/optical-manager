@@ -4,6 +4,8 @@ import { TimeframeType } from "@/services/order.service";
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
 import AnalyticsClient from "@/components/shop/AnalyticsClient";
+import { shopScopeKey, sanitizeTimeframe, resolveEffectivePreference } from "@/lib/ui-preferences";
+import { getServerScopedPreference } from "@/lib/ui-preferences-server";
 
 export const metadata = {
   title: "Analytics & Telemetry | Optical Manager",
@@ -51,7 +53,19 @@ export default async function ShopAnalyticsPage({ searchParams }: PageProps) {
   }
 
   const params = await searchParams;
-  const timeframe = (params.timeframe || "7d") as TimeframeType | "custom";
+  const savedAnalyticsTimeframe = await getServerScopedPreference(
+    shopScopeKey(shopId),
+    "analyticsTimeframe"
+  );
+  const timeframe = (
+    params.timeframe === "custom"
+      ? "custom"
+      : resolveEffectivePreference(
+          sanitizeTimeframe(params.timeframe),
+          savedAnalyticsTimeframe,
+          "7d"
+        )
+  ) as TimeframeType | "custom";
   const compareMode = (params.compare || "none") as any;
 
   const opts: DashboardOptions = {

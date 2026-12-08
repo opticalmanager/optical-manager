@@ -7,6 +7,8 @@ import { shops } from "@/db/schema";
 import { organizationAddons } from "@/db/schema/addons";
 import { resolveShopTaxRule } from "@/utils/shop-settings";
 import { getAllowCustomProductOrder } from "@/services/customization.service";
+import { shopScopeKey, resolveEffectivePreference } from "@/lib/ui-preferences";
+import { getServerScopedPreference } from "@/lib/ui-preferences-server";
 import { eq, and } from "drizzle-orm";
 
 export const metadata = {
@@ -45,7 +47,16 @@ export default async function NewInvoicePage() {
         if (!orgId && shop.organizationId) {
           orgId = shop.organizationId;
         }
-        initialTaxRule = resolveShopTaxRule(shop.settings);
+        const shopDefaultTaxRule = resolveShopTaxRule(shop.settings);
+        const savedTaxRule = await getServerScopedPreference(
+          shopScopeKey(user.shopId),
+          "invoiceTaxRule"
+        );
+        initialTaxRule = resolveEffectivePreference(
+          undefined,
+          savedTaxRule,
+          shopDefaultTaxRule
+        );
       }
     } catch (err) {
       console.error("[NewInvoicePage] Error resolving shop settings:", err);
@@ -87,6 +98,7 @@ export default async function NewInvoicePage() {
         isGstAutofetchEnabled={isGstAutofetchEnabled}
         initialTaxRule={initialTaxRule}
         allowCustomProductOrder={allowCustomProductOrder}
+        initialShopId={user?.shopId || undefined}
       />
     </div>
   );

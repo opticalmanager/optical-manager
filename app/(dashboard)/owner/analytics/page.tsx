@@ -3,6 +3,8 @@ import { getCurrentUser } from "@/services/auth.service";
 import { getDashboardData, DashboardOptions } from "@/services/dashboard.service";
 import { TimeframeType } from "@/services/order.service";
 import { OwnerAnalyticsClient } from "@/components/owner/OwnerAnalyticsClient";
+import { orgScopeKey, sanitizeTimeframe, resolveEffectivePreference } from "@/lib/ui-preferences";
+import { getServerScopedPreference } from "@/lib/ui-preferences-server";
 import { db } from "@/lib/drizzle";
 import { shops } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -35,7 +37,19 @@ export default async function OwnerAnalyticsPage({ searchParams }: PageProps) {
 
   const params = await searchParams;
   const currentShopId = params.shopId || "all";
-  const timeframe = (params.timeframe || "7d") as TimeframeType | "custom";
+  const savedOwnerAnalyticsTimeframe = await getServerScopedPreference(
+    orgScopeKey(user.organizationId),
+    "ownerAnalyticsTimeframe"
+  );
+  const timeframe = (
+    params.timeframe === "custom"
+      ? "custom"
+      : resolveEffectivePreference(
+          sanitizeTimeframe(params.timeframe),
+          savedOwnerAnalyticsTimeframe,
+          "7d"
+        )
+  ) as TimeframeType | "custom";
   const compareMode = (params.compare || "none") as any;
 
   // Fetch list of active organization shops and analytics with offline timeout resilience
@@ -107,6 +121,7 @@ export default async function OwnerAnalyticsPage({ searchParams }: PageProps) {
       data={data}
       shops={orgShops}
       currentShopId={currentShopId}
+      organizationId={user.organizationId}
       currentTimeframe={timeframe}
       currentCompareMode={compareMode}
       currentGranularity={params.granularity}

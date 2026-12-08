@@ -706,3 +706,9 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 ### 30. Custom / Non-Inventory Product Order Booking Policy (`lib/order-inventory-policy.ts`, `services/customization.service.ts`)
 - **Configurable Org/Shop Toggle (`sales.allow_custom_product_order`)**: Configured in `/owner/settings/customization` under **Sales & Orders** (default `true` for full backwards compatibility; supports both Organization-wide defaults and per-Shop overrides via `getAllowCustomProductOrder`).
 - **Dual Client + Server Enforcement (`NewInvoiceForm.tsx`, `actions/patient.actions.ts`)**: When turned OFF, `validateOrderItemAgainstInventoryPolicy` blocks booking non-inventory (`inventoryId === null`) or out-of-stock/insufficient-stock items on `/shop/invoices/new` and inside `registerPatientAndInvoiceAction`. Items whose selected category is **Lenses** (`isExemptCustomLensCategory`) remain exempt so staff can always enter custom lens orders.
+
+---
+
+### 31. Zero-Flicker Scoped User UI Preference Persistence (`lib/ui-preferences.ts`, `lib/ui-preferences-server.ts`)
+- **Shop & Org Scoped Cookie (`om_ui_prefs`)**: Persists user selections per store (`shop:<shopId>`) and per organization (`org:<orgId>`) in a compact, sanitized, LRU-capped cookie readable directly on SSR via `getServerScopedPreference` and updated synchronously on client selection via `saveClientUiPreference` (zero hydration flash, zero extra round-trips).
+- **Precedence (`resolveEffectivePreference`)**: Explicit URL query param -> remembered user preference for that store/org -> system/store default. Applied across Orders (`/shop/orders`), Shop Dashboard (`/shop/dashboard`), Shop Analytics (`/shop/analytics`), Owner Dashboard (`/owner`), Owner Analytics (`/owner/analytics`), and New Invoice GST mode (`invoiceTaxRule`: `"EXCLUDE"` | `"INCLUDE"`).

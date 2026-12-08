@@ -66,6 +66,11 @@ import {
   validateOrderItemAgainstInventoryPolicy,
 } from "@/lib/order-inventory-policy";
 import {
+  shopScopeKey,
+  saveClientUiPreference,
+  readClientUiPreference,
+} from "@/lib/ui-preferences";
+import {
   safeParseDate,
   safeToISODate,
   safeToISOTimestamp,
@@ -588,10 +593,12 @@ export function NewInvoiceForm({
   isGstAutofetchEnabled: initialGstAutofetchEnabled,
   initialTaxRule,
   allowCustomProductOrder = true,
+  initialShopId,
 }: {
   isGstAutofetchEnabled?: boolean;
   initialTaxRule?: "EXCLUDE" | "INCLUDE";
   allowCustomProductOrder?: boolean;
+  initialShopId?: string;
 } = {}) {
 
   const router = useRouter();
@@ -933,11 +940,18 @@ export function NewInvoiceForm({
           setShopState(foundState);
         }
 
-        if (foundSettings && initialTaxRule === undefined) {
-          const resolvedOfflineRule = resolveShopTaxRule(foundSettings);
-          defaultTaxRuleRef.current = resolvedOfflineRule;
-          if (!hasManualTaxRuleOverrideRef.current) {
-            applyTaxRuleChange(resolvedOfflineRule, false);
+        if (initialTaxRule === undefined) {
+          const savedClientRule = readClientUiPreference(
+            shopScopeKey(initialShopId || shopId),
+            "invoiceTaxRule"
+          );
+          const resolvedOfflineRule =
+            savedClientRule || (foundSettings ? resolveShopTaxRule(foundSettings) : undefined);
+          if (resolvedOfflineRule) {
+            defaultTaxRuleRef.current = resolvedOfflineRule;
+            if (!hasManualTaxRuleOverrideRef.current) {
+              applyTaxRuleChange(resolvedOfflineRule, false);
+            }
           }
         }
       } catch (err) {
@@ -1929,6 +1943,11 @@ export function NewInvoiceForm({
   };
 
   const handleTaxRuleChange = (nextRule: "EXCLUDE" | "INCLUDE") => {
+    defaultTaxRuleRef.current = nextRule;
+    const effectiveShopId = initialShopId || shopId;
+    if (effectiveShopId) {
+      saveClientUiPreference(shopScopeKey(effectiveShopId), "invoiceTaxRule", nextRule);
+    }
     applyTaxRuleChange(nextRule, true);
   };
 
