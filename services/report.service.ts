@@ -15,7 +15,8 @@ import {
   stockMovements,
   shops,
   salesReturns,
-  salesReturnItems
+  salesReturnItems,
+  productCategories
 } from "@/db/schema";
 import { eq, and, gte, lte, sql, desc, sum, count, inArray, isNull, ne } from "drizzle-orm";
 import {
@@ -32,6 +33,7 @@ import {
 import {
   classifyGSTCustomer,
   formatReportItemCategory,
+  resolveCategoryFallbackHsn,
   summarizeInvoiceLineItems,
   type GSTInvoiceLineItem,
 } from "@/lib/gst-report-helpers";
@@ -516,6 +518,7 @@ export async function getGSTReport(
       customerState: customers.state,
       customerCity: customers.city,
       shopId: invoices.shopId,
+      organizationId: invoices.organizationId,
       shopName: shops.name,
       shopGstin: shops.gstin,
       shopAddress: shops.address,
@@ -572,6 +575,40 @@ export async function getGSTReport(
     itemsByInvoice.set(item.invoiceId, existing);
   }
 
+  // Build organization-level category -> HSN fallback map so items with null inventory.hsnCode
+  // or custom unlinked line items still resolve their category's configured HSN code.
+  const orgIds = Array.from(
+    new Set(
+      [organizationId, ...rawInvoices.map((r) => r.organizationId)].filter(
+        (id): id is string => Boolean(id)
+      )
+    )
+  );
+  const orgCatHsnMaps = new Map<string, Map<string, string>>();
+  if (orgIds.length > 0) {
+    const catRows = await db
+      .select({
+        organizationId: productCategories.organizationId,
+        code: productCategories.code,
+        name: productCategories.name,
+        hsnCode: productCategories.hsnCode,
+      })
+      .from(productCategories)
+      .where(inArray(productCategories.organizationId, orgIds));
+
+    for (const c of catRows) {
+      const cleanHsn = (c.hsnCode || "").trim();
+      if (!cleanHsn) continue;
+      let map = orgCatHsnMaps.get(c.organizationId);
+      if (!map) {
+        map = new Map<string, string>();
+        orgCatHsnMaps.set(c.organizationId, map);
+      }
+      if (c.code) map.set(c.code.trim().toUpperCase(), cleanHsn);
+      if (c.name) map.set(c.name.trim().toUpperCase(), cleanHsn);
+    }
+  }
+
   const b2bInvoices: GSTInvoiceRow[] = [];
   const b2cInvoices: GSTInvoiceRow[] = [];
   const legacyItems: GSTReportItem[] = [];
@@ -615,7 +652,16 @@ export async function getGSTReport(
         invSgst += sgst;
         invIgst += igst;
 
-        const hsn = (it.hsnCode || "").trim();
+        const orgCatMap = orgCatHsnMaps.get(inv.organizationId);
+        let hsn = (it.hsnCode || "").trim();
+        const resolvedCategory = formatReportItemCategory(
+          it.category,
+          it.description,
+          hsn && hsn !== "N/A" ? hsn : null
+        );
+        if (!hsn || hsn === "N/A") {
+          hsn = resolveCategoryFallbackHsn(it.category, resolvedCategory, orgCatMap) || "";
+        }
         if (!hsn || hsn === "N/A") {
           invMissingHsn = true;
         } else {
@@ -624,11 +670,6 @@ export async function getGSTReport(
 
         // HSN summary grouping
         const hsnKey = hsn || "N/A";
-        const resolvedCategory = formatReportItemCategory(
-          it.category,
-          it.description,
-          hsnKey === "N/A" ? null : hsnKey
-        );
         const cgstPct = parseFloat(it.cgstPercent) || 0;
         const sgstPct = parseFloat(it.sgstPercent) || 0;
         const igstPct = parseFloat(it.igstPercent) || 0;
@@ -2426,7 +2467,7 @@ export async function getReportExportPayload(
     ]);
     return { sheetName: "Item Wise Report", headers, rows };
   } else if (normType === "gst") {
-    const data = await getGSTReport(shopId, startDate, endDate);
+    const data = await getGSTReport(shopId, startDate, endDate, organizationId);
     const headers = ["Invoice No", "Date of Sale", "Customer Name", "HSN Code", "Taxable Subtotal (₹)", "CGST (₹)", "SGST (₹)", "IGST (₹)", "Total Tax (₹)", "Total Amount (₹)"];
     const rows = data.items.map((i) => [
       i.invoiceNumber,

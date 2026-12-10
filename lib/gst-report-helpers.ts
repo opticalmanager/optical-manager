@@ -116,6 +116,69 @@ export function formatReportItemCategory(
   return "Custom / Uncategorized";
 }
 
+const DEFAULT_CATEGORY_HSN_CODES: Record<string, string> = {
+  FRAME: "90049000",
+  FRAMES: "90049000",
+  LENS: "90015000",
+  LENSES: "90015000",
+  CONTACT_LENS: "90013000",
+  "CONTACT LENS": "90013000",
+  "CONTACT LENSES": "90013000",
+  ACCESSORY: "90049000",
+  ACCESSORIES: "90049000",
+  SOLUTION: "33079000",
+  SOLUTIONS: "33079000",
+  SUNGLASSES: "90041000",
+  SUNGLASS: "90041000",
+};
+
+const CATEGORY_ALIAS_KEYS: Record<string, string[]> = {
+  FRAME: ["FRAME", "FRAMES"],
+  FRAMES: ["FRAME", "FRAMES"],
+  LENS: ["LENS", "LENSES"],
+  LENSES: ["LENS", "LENSES"],
+  CONTACT_LENS: ["CONTACT_LENS", "CONTACT LENS", "CONTACT LENSES"],
+  "CONTACT LENS": ["CONTACT_LENS", "CONTACT LENS", "CONTACT LENSES"],
+  "CONTACT LENSES": ["CONTACT_LENS", "CONTACT LENS", "CONTACT LENSES"],
+  ACCESSORY: ["ACCESSORY", "ACCESSORIES"],
+  ACCESSORIES: ["ACCESSORY", "ACCESSORIES"],
+  SOLUTION: ["SOLUTION", "SOLUTIONS"],
+  SOLUTIONS: ["SOLUTION", "SOLUTIONS"],
+  SUNGLASSES: ["SUNGLASSES", "SUNGLASS"],
+  SUNGLASS: ["SUNGLASSES", "SUNGLASS"],
+};
+
+/**
+ * Resolves the fallback HSN code for an item when `inventory.hsnCode` is missing,
+ * checking the organization's `product_categories` map first and falling back to
+ * standard optical category HSN codes.
+ */
+export function resolveCategoryFallbackHsn(
+  rawCategory?: string | null,
+  resolvedCategory?: string | null,
+  orgCategoryHsnMap?: Map<string, string>
+): string | null {
+  const candidates = [rawCategory, resolvedCategory]
+    .map((v) => (v || "").trim().toUpperCase())
+    .filter(Boolean);
+
+  for (const key of candidates) {
+    const keysToCheck = CATEGORY_ALIAS_KEYS[key] || [key, key.replace(/\s+/g, "_")];
+    if (orgCategoryHsnMap) {
+      for (const k of keysToCheck) {
+        const found = orgCategoryHsnMap.get(k);
+        if (found) return found;
+      }
+    }
+    for (const k of keysToCheck) {
+      if (DEFAULT_CATEGORY_HSN_CODES[k]) {
+        return DEFAULT_CATEGORY_HSN_CODES[k];
+      }
+    }
+  }
+  return null;
+}
+
 export interface GSTInvoiceLineItem {
   description: string;
   category: string;
