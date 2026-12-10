@@ -29,6 +29,12 @@ import {
   HSN_DESCRIPTIONS,
   INSPECTION_REASON_LABELS
 } from "@/lib/gst-utils";
+import {
+  classifyGSTCustomer,
+  formatReportItemCategory,
+  summarizeInvoiceLineItems,
+  type GSTInvoiceLineItem,
+} from "@/lib/gst-report-helpers";
 
 export interface ReportDateRange {
   startDate?: string;
@@ -125,6 +131,7 @@ export interface GSTInvoiceRow {
   hasMissingHsn: boolean;
   isZeroTax: boolean;
   isInvalidGstin: boolean;
+  lineItems: GSTInvoiceLineItem[];
 }
 
 export interface GSTSummaryTotals {
@@ -527,12 +534,13 @@ export async function getGSTReport(
     )
     .orderBy(desc(invoices.createdAt));
 
-  // 2. Query line items with HSN codes for these invoices
+  // 2. Query line items with HSN codes & categories for these invoices
   const rawItems = await db
     .select({
       invoiceId: invoiceItems.invoiceId,
       description: invoiceItems.description,
       quantity: invoiceItems.quantity,
+      unitPrice: invoiceItems.unitPrice,
       subtotal: invoiceItems.subtotal,
       discountAmount: invoiceItems.discountAmount,
       cgstPercent: invoiceItems.cgstPercent,
@@ -542,6 +550,7 @@ export async function getGSTReport(
       igstPercent: invoiceItems.igstPercent,
       igstAmount: invoiceItems.igstAmount,
       hsnCode: inventory.hsnCode,
+      category: inventory.category,
     })
     .from(invoiceItems)
     .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
@@ -587,6 +596,7 @@ export async function getGSTReport(
     let invIgst = 0;
     const hsnSet = new Set<string>();
     let invMissingHsn = false;
+    const invoiceLineItems: GSTInvoiceLineItem[] = [];
 
     if (items.length > 0) {
       for (const it of items) {
@@ -598,6 +608,7 @@ export async function getGSTReport(
         const igst = parseFloat(it.igstAmount) || 0;
         const itemTax = cgst + sgst + igst;
         const qty = it.quantity || 1;
+        const unitPrice = parseFloat(it.unitPrice) || (qty > 0 ? sub / qty : sub);
 
         invTaxable += taxable;
         invCgst += cgst;
@@ -613,6 +624,31 @@ export async function getGSTReport(
 
         // HSN summary grouping
         const hsnKey = hsn || "N/A";
+        const resolvedCategory = formatReportItemCategory(
+          it.category,
+          it.description,
+          hsnKey === "N/A" ? null : hsnKey
+        );
+        const cgstPct = parseFloat(it.cgstPercent) || 0;
+        const sgstPct = parseFloat(it.sgstPercent) || 0;
+        const igstPct = parseFloat(it.igstPercent) || 0;
+        const lineGstRate = Math.round(igstPct > 0 ? igstPct : cgstPct + sgstPct);
+
+        invoiceLineItems.push({
+          description: it.description || "Optical Item",
+          category: resolvedCategory,
+          hsnCode: hsnKey,
+          quantity: qty,
+          unitPrice,
+          discountAmount: disc,
+          taxableValue: taxable,
+          gstRatePercent: lineGstRate,
+          cgstAmount: cgst,
+          sgstAmount: sgst,
+          igstAmount: igst,
+          totalTax: itemTax,
+          lineTotal: taxable + itemTax,
+        });
         const descText = HSN_DESCRIPTIONS[hsnKey] || (hsnKey === "N/A" ? "Unclassified Optical Goods" : "Optical Goods & Accessories");
         const existingHsn = hsnMap.get(hsnKey) || {
           hsnCode: hsnKey,
@@ -688,6 +724,22 @@ export async function getGSTReport(
         totalTax: tax,
         totalAmount: invTaxable + tax,
       });
+
+      invoiceLineItems.push({
+        description: "Invoice Summary Item",
+        category: "Custom / Uncategorized",
+        hsnCode: "N/A",
+        quantity: 1,
+        unitPrice: invTaxable,
+        discountAmount: disc,
+        taxableValue: invTaxable,
+        gstRatePercent: invTaxable > 0 ? Math.round((tax / invTaxable) * 100) : 0,
+        cgstAmount: invCgst,
+        sgstAmount: invSgst,
+        igstAmount: 0,
+        totalTax: tax,
+        lineTotal: invTaxable + tax,
+      });
     }
 
     const invTotalTax = invCgst + invSgst + invIgst;
@@ -701,14 +753,12 @@ export async function getGSTReport(
     if (invMissingHsn) missingHsnCount++;
     if (invTaxable > 0 && invTotalTax === 0) zeroTaxCount++;
 
-    const rawGstin = (inv.customerGstin || "").trim();
-    const hasGstin = rawGstin.length > 0 && rawGstin.toUpperCase() !== "URP" && rawGstin.toUpperCase() !== "UNREGISTERED";
-    const isGstinValid = isValidGSTIN(rawGstin);
-    if (hasGstin && !isGstinValid) {
+    const gstClassification = classifyGSTCustomer(inv.customerGstin);
+    if (gstClassification.isInvalidGstin) {
       invalidGstinCount++;
     }
 
-    const isB2B = isGstinValid;
+    const isB2B = gstClassification.isB2B;
     const placeOfSupply = getPlaceOfSupply(inv.customerState, inv.customerGstin, inv.shopGstin, inv.shopAddress);
     const supplyType = getSupplyType(placeOfSupply, inv.shopGstin, inv.shopAddress);
     const isB2CLarge = !isB2B && supplyType === "Inter-State" && invTotalVal > 250000;
@@ -730,7 +780,7 @@ export async function getGSTReport(
       invoiceValue: invTotalVal,
       customerName: inv.customerName,
       customerPhone: inv.customerPhone,
-      customerGstin: hasGstin ? rawGstin : null,
+      customerGstin: gstClassification.hasGstin ? gstClassification.normalizedGstin : null,
       customerState: inv.customerState,
       customerCity: inv.customerCity,
       supplierGstin: inv.shopGstin,
@@ -755,7 +805,8 @@ export async function getGSTReport(
       hsnCodes: Array.from(hsnSet),
       hasMissingHsn: invMissingHsn,
       isZeroTax: invTaxable > 0 && invTotalTax === 0,
-      isInvalidGstin: hasGstin && !isGstinValid,
+      isInvalidGstin: gstClassification.isInvalidGstin,
+      lineItems: invoiceLineItems,
     };
 
     if (isB2B) {
@@ -1949,10 +2000,14 @@ export async function getDeadStockReport(shopId: string, organizationId?: string
   };
 }
 
-export interface ReportExportPayload {
+export interface ReportExportSheet {
   sheetName: string;
   headers: string[];
   rows: (string | number)[][];
+}
+
+export interface ReportExportPayload extends ReportExportSheet {
+  extraSheets?: ReportExportSheet[];
 }
 
 /**
@@ -2025,6 +2080,9 @@ export async function getReportExportPayload(
       "Customer State",
       "Invoice No",
       "Date of Sale",
+      "Products Sold",
+      "Categories",
+      "HSN Codes",
       "Invoice Value (₹)",
       "Place of Supply",
       "Supply Type",
@@ -2040,28 +2098,89 @@ export async function getReportExportPayload(
       "Payment Status",
       "Public Invoice Link"
     ];
-    const rows = data.b2bInvoices.map((inv) => [
-      inv.customerGstin || "N/A",
-      inv.customerName,
-      inv.customerState || getStateFromGSTIN(inv.customerGstin)?.name || "—",
-      inv.invoiceNumber,
-      formatDateOfSale(inv.invoiceDate),
-      parseFloat(inv.invoiceValue.toFixed(2)),
-      inv.placeOfSupply,
-      inv.supplyType,
-      inv.reverseCharge,
-      inv.invoiceType,
-      inv.effectiveRate,
-      parseFloat(inv.taxableValue.toFixed(2)),
-      parseFloat(inv.cessAmount.toFixed(2)),
-      parseFloat(inv.cgstAmount.toFixed(2)),
-      parseFloat(inv.sgstAmount.toFixed(2)),
-      parseFloat(inv.igstAmount.toFixed(2)),
-      inv.paymentMethod,
-      inv.paymentStatus,
-      getLivePublicInvoiceUrl(inv.invoiceId, origin),
-    ]);
-    return { sheetName: "B2B Invoices", headers, rows };
+    const rows = data.b2bInvoices.map((inv) => {
+      const itemSummary = summarizeInvoiceLineItems(inv.lineItems);
+      return [
+        inv.customerGstin || "N/A",
+        inv.customerName,
+        inv.customerState || getStateFromGSTIN(inv.customerGstin)?.name || "—",
+        inv.invoiceNumber,
+        formatDateOfSale(inv.invoiceDate),
+        itemSummary.productsSummary,
+        itemSummary.categoriesSummary,
+        itemSummary.hsnSummary,
+        parseFloat(inv.invoiceValue.toFixed(2)),
+        inv.placeOfSupply,
+        inv.supplyType,
+        inv.reverseCharge,
+        inv.invoiceType,
+        inv.effectiveRate,
+        parseFloat(inv.taxableValue.toFixed(2)),
+        parseFloat(inv.cessAmount.toFixed(2)),
+        parseFloat(inv.cgstAmount.toFixed(2)),
+        parseFloat(inv.sgstAmount.toFixed(2)),
+        parseFloat(inv.igstAmount.toFixed(2)),
+        inv.paymentMethod,
+        inv.paymentStatus,
+        getLivePublicInvoiceUrl(inv.invoiceId, origin),
+      ];
+    });
+    const itemHeaders = [
+      "GSTIN / UIN",
+      "Receiver Name",
+      "Invoice No",
+      "Date of Sale",
+      "Product / Item Sold",
+      "Category",
+      "HSN Code",
+      "Qty",
+      "Unit Rate (₹)",
+      "Discount (₹)",
+      "Taxable Value (₹)",
+      "GST Rate (%)",
+      "CGST (₹)",
+      "SGST (₹)",
+      "IGST (₹)",
+      "Total Tax (₹)",
+      "Line Total (₹)",
+    ];
+    const itemRows: (string | number)[][] = [];
+    for (const inv of data.b2bInvoices) {
+      const dateStr = formatDateOfSale(inv.invoiceDate);
+      for (const item of inv.lineItems) {
+        itemRows.push([
+          inv.customerGstin || "N/A",
+          inv.customerName,
+          inv.invoiceNumber,
+          dateStr,
+          item.description,
+          item.category,
+          item.hsnCode,
+          item.quantity,
+          parseFloat(item.unitPrice.toFixed(2)),
+          parseFloat(item.discountAmount.toFixed(2)),
+          parseFloat(item.taxableValue.toFixed(2)),
+          item.gstRatePercent,
+          parseFloat(item.cgstAmount.toFixed(2)),
+          parseFloat(item.sgstAmount.toFixed(2)),
+          parseFloat(item.igstAmount.toFixed(2)),
+          parseFloat(item.totalTax.toFixed(2)),
+          parseFloat(item.lineTotal.toFixed(2)),
+        ]);
+      }
+    }
+    return {
+      sheetName: "B2B Invoices",
+      headers,
+      rows,
+      extraSheets: [
+        {
+          sheetName: "B2B Products & HSN",
+          headers: itemHeaders,
+          rows: itemRows,
+        },
+      ],
+    };
   } else if (normType === "b2c") {
     const data = await getGSTReport(shopId, startDate, endDate, organizationId);
     const headers = [
@@ -2071,6 +2190,9 @@ export async function getReportExportPayload(
       "Customer State",
       "Invoice No",
       "Date of Sale",
+      "Products Sold",
+      "Categories",
+      "HSN Codes",
       "Place of Supply",
       "Supply Type",
       "Rate (%)",
@@ -2083,26 +2205,90 @@ export async function getReportExportPayload(
       "Payment Status",
       "Public Invoice Link"
     ];
-    const rows = data.b2cInvoices.map((inv) => [
-      inv.isB2CLarge ? "B2C-Large" : "B2C-Small",
-      inv.customerName,
-      inv.customerPhone || "N/A",
-      inv.customerState || "Not Provided (Walk-in)",
-      inv.invoiceNumber,
-      formatDateOfSale(inv.invoiceDate),
-      inv.placeOfSupply,
-      inv.supplyType,
-      inv.effectiveRate,
-      parseFloat(inv.taxableValue.toFixed(2)),
-      parseFloat(inv.cgstAmount.toFixed(2)),
-      parseFloat(inv.sgstAmount.toFixed(2)),
-      parseFloat(inv.igstAmount.toFixed(2)),
-      parseFloat(inv.invoiceValue.toFixed(2)),
-      inv.paymentMethod,
-      inv.paymentStatus,
-      getLivePublicInvoiceUrl(inv.invoiceId, origin),
-    ]);
-    return { sheetName: "B2C Invoices", headers, rows };
+    const rows = data.b2cInvoices.map((inv) => {
+      const itemSummary = summarizeInvoiceLineItems(inv.lineItems);
+      return [
+        inv.isB2CLarge ? "B2C-Large" : "B2C-Small",
+        inv.customerName,
+        inv.customerPhone || "N/A",
+        inv.customerState || "Not Provided (Walk-in)",
+        inv.invoiceNumber,
+        formatDateOfSale(inv.invoiceDate),
+        itemSummary.productsSummary,
+        itemSummary.categoriesSummary,
+        itemSummary.hsnSummary,
+        inv.placeOfSupply,
+        inv.supplyType,
+        inv.effectiveRate,
+        parseFloat(inv.taxableValue.toFixed(2)),
+        parseFloat(inv.cgstAmount.toFixed(2)),
+        parseFloat(inv.sgstAmount.toFixed(2)),
+        parseFloat(inv.igstAmount.toFixed(2)),
+        parseFloat(inv.invoiceValue.toFixed(2)),
+        inv.paymentMethod,
+        inv.paymentStatus,
+        getLivePublicInvoiceUrl(inv.invoiceId, origin),
+      ];
+    });
+    const itemHeaders = [
+      "Tax Category",
+      "Customer Name",
+      "Contact Phone",
+      "Invoice No",
+      "Date of Sale",
+      "Product / Item Sold",
+      "Category",
+      "HSN Code",
+      "Qty",
+      "Unit Rate (₹)",
+      "Discount (₹)",
+      "Taxable Value (₹)",
+      "GST Rate (%)",
+      "CGST (₹)",
+      "SGST (₹)",
+      "IGST (₹)",
+      "Total Tax (₹)",
+      "Line Total (₹)",
+    ];
+    const itemRows: (string | number)[][] = [];
+    for (const inv of data.b2cInvoices) {
+      const dateStr = formatDateOfSale(inv.invoiceDate);
+      const taxCat = inv.isB2CLarge ? "B2C-Large" : "B2C-Small";
+      for (const item of inv.lineItems) {
+        itemRows.push([
+          taxCat,
+          inv.customerName,
+          inv.customerPhone || "N/A",
+          inv.invoiceNumber,
+          dateStr,
+          item.description,
+          item.category,
+          item.hsnCode,
+          item.quantity,
+          parseFloat(item.unitPrice.toFixed(2)),
+          parseFloat(item.discountAmount.toFixed(2)),
+          parseFloat(item.taxableValue.toFixed(2)),
+          item.gstRatePercent,
+          parseFloat(item.cgstAmount.toFixed(2)),
+          parseFloat(item.sgstAmount.toFixed(2)),
+          parseFloat(item.igstAmount.toFixed(2)),
+          parseFloat(item.totalTax.toFixed(2)),
+          parseFloat(item.lineTotal.toFixed(2)),
+        ]);
+      }
+    }
+    return {
+      sheetName: "B2C Invoices",
+      headers,
+      rows,
+      extraSheets: [
+        {
+          sheetName: "B2C Products & HSN",
+          headers: itemHeaders,
+          rows: itemRows,
+        },
+      ],
+    };
   } else if (normType === "gstr1" || normType === "gstr1-portal") {
     const data = await getGSTReport(shopId, startDate, endDate, organizationId);
     const headers = [
@@ -2410,7 +2596,7 @@ export async function exportReportToExcel(
   organizationId?: string,
   origin: string = ""
 ): Promise<Buffer> {
-  const { sheetName, headers, rows } = await getReportExportPayload(
+  const payload = await getReportExportPayload(
     shopId,
     reportType,
     startDate,
@@ -2419,26 +2605,36 @@ export async function exportReportToExcel(
     origin
   );
 
-  // Build sheet
-  const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-
-  // Compute responsive, generous column widths with minimum padding
-  const colWidths = headers.map((header, colIdx) => {
-    let maxLen = header.length;
-    for (const r of rows) {
-      const valStr = String(r[colIdx] ?? "");
-      if (valStr.length > maxLen) {
-        maxLen = valStr.length;
-      }
-    }
-    // Generous column width: minimum 14 chars, maximum 60 chars for URLs
-    return { wch: Math.min(Math.max(maxLen + 4, 14), 60) };
-  });
-
-  worksheet["!cols"] = colWidths;
+  const sheetsToWrite: ReportExportSheet[] = [
+    {
+      sheetName: payload.sheetName,
+      headers: payload.headers,
+      rows: payload.rows,
+    },
+    ...(payload.extraSheets || []),
+  ];
 
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31));
+
+  for (const sheet of sheetsToWrite) {
+    const worksheet = XLSX.utils.aoa_to_sheet([sheet.headers, ...sheet.rows]);
+
+    // Compute responsive, generous column widths with minimum padding
+    const colWidths = sheet.headers.map((header, colIdx) => {
+      let maxLen = header.length;
+      for (const r of sheet.rows) {
+        const valStr = String(r[colIdx] ?? "");
+        if (valStr.length > maxLen) {
+          maxLen = valStr.length;
+        }
+      }
+      // Generous column width: minimum 14 chars, maximum 60 chars for URLs/descriptions
+      return { wch: Math.min(Math.max(maxLen + 4, 14), 60) };
+    });
+
+    worksheet["!cols"] = colWidths;
+    XLSX.utils.book_append_sheet(workbook, worksheet, sheet.sheetName.slice(0, 31));
+  }
 
   const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
   return buffer as Buffer;

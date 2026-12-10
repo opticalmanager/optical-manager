@@ -726,3 +726,14 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 - **Strict Local IndexedDB Isolation (`components/shop/InventoryDashboardClient.tsx`)**:
   - Local offline sync (`offlineDB.cached_inventory`) remains strictly scoped to the user's own assigned `shopId` so multi-branch catalogs never bloat browser storage or freeze client PCs at scale.
   - Switching to another branch fetches paginated data and KPIs live from `/api/inventory/list?shopId=...` without writing to or reading from IndexedDB; if offline while viewing another branch, an explicit live-cloud-required banner is shown with a one-click return to the user's own store.
+
+
+---
+
+## B2B & B2C GST Excel Export & Classification Integrity
+
+- **Strict B2B vs B2C Classification (`lib/gst-report-helpers.ts` -> `classifyGSTCustomer`)**:
+  - Any invoice whose customer carries a non-placeholder GSTIN (`URP`, `UNREGISTERED`, `N/A`, `NA`, `NONE`, `NIL`, `NULL`, `-`, `0` excluded) is strictly classified as **B2B** (`isB2B = true`), preventing B2B customers with minor GSTIN format typos from leaking into B2C reports while preserving `isInvalidGstin` warnings for CA review.
+- **2-Sheet B2B & B2C Excel Workbooks (`services/report.service.ts` -> `exportReportToExcel`)**:
+  - **Sheet 1 (`B2B Invoices` / `B2C Invoices`)**: Invoice-level GST register with `Products Sold`, `Categories`, and `HSN Codes` summary columns alongside exact invoice totals (zero double-counting).
+  - **Sheet 2 (`B2B Products & HSN` / `B2C Products & HSN`)**: Line-item breakdown with 1 row per product sold including `Product / Item Sold`, `Category` (resolved via `formatReportItemCategory` from `inventory.category` or HSN/description fallback for custom items), `HSN Code`, `Qty`, `Unit Rate (₹)`, `Discount (₹)`, `Taxable Value (₹)`, `GST Rate (%)`, `CGST (₹)`, `SGST (₹)`, `IGST (₹)`, `Total Tax (₹)`, and `Line Total (₹)`.
