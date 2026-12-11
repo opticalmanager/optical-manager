@@ -1377,14 +1377,16 @@ export function buildOneDGumFlapTagHtml(
     const colorLine = (item.colorCode || "").trim().toUpperCase();
     const sizeLine = (item.size || "").trim().toUpperCase();
     const mrpText = numPrice > 0 ? `MRP ${Math.round(numPrice)}` : "";
+    const encoded = encodeCode128Pattern(skuCode);
+    const optimalDotMm = Math.min(0.175, Number((19.0 / Math.max(80, encoded.totalModules)).toFixed(3)));
     const compactBarcode = buildCrispIntegerDotBarcodeSvg(skuCode, {
-      dotMm: 0.125,
-      heightDots: 30,
+      dotMm: optimalDotMm,
+      heightDots: 28,
     });
     const poTailMm = tailLengthMm; // 31mm left rat-tail
-    const poMidMm = Math.max(22, s1Mm - 1); // 24mm middle spec flap (leaves clean clearance before 56mm fold)
-    const poFoldGapMm = 4.0; // 4mm safety clearance past the physical fold crease so barcode never wraps onto back
-    const poRightMm = Math.max(20, totalLengthMm - poTailMm - poMidMm - poFoldGapMm);
+    const poMidMm = Math.max(22, s1Mm - 1.5); // 23.5mm middle spec flap (leaves clean clearance before 56mm fold)
+    const poFoldGapMm = 4.0; // 4.0mm safety clearance past the physical fold crease so barcode never wraps onto back
+    const poRightMm = Math.max(21, totalLengthMm - poTailMm - poMidMm - poFoldGapMm);
 
     return `
       <div class="optical-tag-page barcode-dgum-label barcode-dgum-horizontal" style="
@@ -2163,8 +2165,19 @@ function buildTsplSlotCommands(
           : Math.max(20, metrics.rollWidthMm - headWidthMm);
       const midStartX = calX + toDots(tailMm + 1.5);
       const sizeX = calX + toDots(tailMm + leftMm - 5.0);
-      const rightFlapX = calX + toDots(tailMm + leftMm + 4.5);
-      const compactBarcodeDots = Math.max(28, toDots(3.8));
+
+      // Center the barcode + MRP + SKU dynamically inside the 25mm right flap with >=4mm fold margin
+      const rightFlapStartMm = tailMm + leftMm; // 56mm fold crease
+      const rightFlapWidthMm = Math.max(22, metrics.rollWidthMm - rightFlapStartMm); // 25mm
+      const { totalModules } = encodeCode128Pattern(entry.skuCode);
+      const narrowDots = totalModules * 0.25 <= rightFlapWidthMm - 6 ? 2 : 1;
+      const barcodeWidthMm = totalModules * narrowDots * (1 / dpm);
+      const centeredBarcodeXMm =
+        rightFlapStartMm + Math.max(4.0, (rightFlapWidthMm - barcodeWidthMm) / 2);
+      const rightFlapX = calX + toDots(centeredBarcodeXMm);
+      const textCenterXMm = rightFlapStartMm + Math.max(4.5, (rightFlapWidthMm - 12) / 2);
+      const rightTextX = calX + toDots(textCenterXMm);
+      const compactBarcodeDots = Math.max(36, toDots(4.8));
 
       if (entry.brandText) {
         cmds.push(`TEXT ${midStartX},${calY + toDots(0.8)},"2",0,${fontScale},${fontScale},"${sanitize(entry.brandText)}"`);
@@ -2180,12 +2193,12 @@ function buildTsplSlotCommands(
       }
 
       if (entry.mrpText) {
-        cmds.push(`TEXT ${rightFlapX + toDots(1.8)},${calY + toDots(0.6)},"2",0,${fontScale},${fontScale},"${sanitize(entry.mrpText)}"`);
+        cmds.push(`TEXT ${rightTextX},${calY + toDots(0.4)},"2",0,${fontScale},${fontScale},"${sanitize(entry.mrpText)}"`);
       }
       cmds.push(
-        `BARCODE ${rightFlapX},${calY + toDots(3.2)},"128",${compactBarcodeDots},0,0,1,2,"${sanitize(entry.skuCode)}"`
+        `BARCODE ${rightFlapX},${calY + toDots(3.0)},"128",${compactBarcodeDots},0,0,${narrowDots},${narrowDots * 2},"${sanitize(entry.skuCode)}"`
       );
-      cmds.push(`TEXT ${rightFlapX + toDots(1.8)},${calY + toDots(7.8)},"2",0,${fontScale},${fontScale},"${sanitize(entry.skuCode)}"`);
+      cmds.push(`TEXT ${rightTextX},${calY + toDots(8.3)},"2",0,${fontScale},${fontScale},"${sanitize(entry.skuCode)}"`);
       return cmds;
     }
 
@@ -2332,6 +2345,7 @@ export function generateBulkOpticalTagsTSPL(
     `SIZE ${metrics.rollWidthMm} mm, ${metrics.rollHeightMm} mm`,
     mediaSensorCmd,
     ribbonCmd,
+    ...(options.layoutStyle === "precision-optics" ? ["SPEED 3", "DENSITY 12"] : []),
     directionCmd,
     "REFERENCE 0,0",
     "OFFSET 0 mm",

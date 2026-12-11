@@ -2267,17 +2267,23 @@ export function NewInvoiceForm({
         try {
           const offlineRaw = await searchInventoryOffline(shopId || "", q);
           let candidates = rankProductSuggestions(offlineRaw || [], q);
+          const qUpper = q.toUpperCase();
+          const hasExactOfflineMatch = candidates.some(
+            (c) =>
+              (c.sku || "").trim().toUpperCase() === qUpper ||
+              (c.productCode || "").trim().toUpperCase() === qUpper
+          );
 
-          if (navigator.onLine && isOnline && candidates.length === 0) {
+          if (navigator.onLine && isOnline && (!hasExactOfflineMatch || candidates.length === 0)) {
             const res = await fetch(
               `/api/search?q=${encodeURIComponent(q)}&shopId=${encodeURIComponent(shopId || "")}`
             );
             if (res.ok) {
               const data = await res.json();
-              candidates = rankProductSuggestions(
-                (data.inventory || []).map(normalizeCloudInventoryRecord),
-                q
-              );
+              const cloudCandidates = (data.inventory || []).map(normalizeCloudInventoryRecord);
+              if (cloudCandidates.length > 0) {
+                candidates = rankProductSuggestions([...cloudCandidates, ...candidates], q);
+              }
             }
           }
 

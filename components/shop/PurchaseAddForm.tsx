@@ -441,14 +441,58 @@ export function PurchaseAddForm({
     });
   };
 
-  // Enter-key keyboard navigation between table cells
-  const handleCellKeyDown = (
+  // Enter-key keyboard navigation between table cells (with instant barcode-scanner lookup on col 0)
+  const handleCellKeyDown = async (
     e: React.KeyboardEvent<HTMLElement>,
     rowIndex: number,
     colIndex: number
   ) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
+
+      if (colIndex === 0) {
+        const currentRow = rows[rowIndex];
+        const query = (currentRow?.productCode || "").trim();
+        if (query && !currentRow?.inventoryId) {
+          const qUpper = query.toUpperCase();
+          const findBestMatch = (list: InventoryItem[]) =>
+            list.find(
+              (it) =>
+                (it.sku || "").trim().toUpperCase() === qUpper ||
+                (it.productCode || "").trim().toUpperCase() === qUpper
+            ) || list[0];
+
+          if (currentRow.suggestions && currentRow.suggestions.length > 0) {
+            const picked = findBestMatch(currentRow.suggestions);
+            if (picked) {
+              handleSelectSuggestion(rowIndex, picked);
+              return;
+            }
+          }
+
+          try {
+            const vendorParam = vendorName ? `&vendor=${encodeURIComponent(vendorName)}` : "";
+            const res = await fetch(
+              `/api/inventory/search?q=${encodeURIComponent(query)}${vendorParam}`
+            );
+            if (res.ok) {
+              const items: InventoryItem[] = await res.json();
+              if (items.length > 0) {
+                handleSelectSuggestion(rowIndex, findBestMatch(items));
+                return;
+              }
+              updateRow(rowIndex, {
+                suggestions: [],
+                isSearching: false,
+                showSuggestions: false,
+                showAddBadge: true,
+              });
+            }
+          } catch {
+            // Fall through to standard cell navigation
+          }
+        }
+      }
 
       // Column sequence:
       // 0: productCode
