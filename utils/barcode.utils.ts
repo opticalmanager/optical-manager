@@ -1378,21 +1378,23 @@ export function buildOneDGumFlapTagHtml(
     const sizeLine = (item.size || "").trim().toUpperCase();
     const mrpText = numPrice > 0 ? `MRP ${Math.round(numPrice)}` : "";
     const encoded = encodeCode128Pattern(skuCode);
-    const optimalDotMm = Math.min(0.175, Number((19.0 / Math.max(80, encoded.totalModules)).toFixed(3)));
+    const optimalDotMm = Math.min(0.185, Number((22.0 / Math.max(80, encoded.totalModules)).toFixed(3)));
     const compactBarcode = buildCrispIntegerDotBarcodeSvg(skuCode, {
       dotMm: optimalDotMm,
       heightDots: 28,
     });
+    // Precision Optics physical roll: ~90mm total (31mm left rat-tail + 29mm middle spec flap up to ~60mm fold + 30mm right barcode flap)
+    const poTotalMm = Math.max(totalLengthMm, 90);
     const poTailMm = tailLengthMm; // 31mm left rat-tail
-    const poMidMm = Math.max(22, s1Mm - 1.5); // 23.5mm middle spec flap (leaves clean clearance before 56mm fold)
-    const poFoldGapMm = 4.0; // 4.0mm safety clearance past the physical fold crease so barcode never wraps onto back
-    const poRightMm = Math.max(21, totalLengthMm - poTailMm - poMidMm - poFoldGapMm);
+    const poMidMm = 25.0; // 31mm – 56mm spec content (4mm clear before 60mm fold)
+    const poFoldGapMm = 4.0; // 56mm – 60mm pre-fold safety margin
+    const poRightMm = poTotalMm - poTailMm - poMidMm - poFoldGapMm; // 30mm (60mm – 90mm, centered at 75mm)
 
     return `
       <div class="optical-tag-page barcode-dgum-label barcode-dgum-horizontal" style="
-        width: ${totalLengthMm}mm !important;
-        max-width: ${totalLengthMm}mm !important;
-        min-width: ${totalLengthMm}mm !important;
+        width: ${poTotalMm}mm !important;
+        max-width: ${poTotalMm}mm !important;
+        min-width: ${poTotalMm}mm !important;
         height: ${tagWidthMm}mm !important;
         max-height: ${tagWidthMm}mm !important;
         min-height: ${tagWidthMm}mm !important;
@@ -1788,9 +1790,13 @@ export function buildBulkLabelsHtml(
     // Industrial Standard Continuous Roll (Zebra / TSC / Citizen / TVS / Godex / Xprinter)
     const isDGum = spec.type === "dgum-flap";
     const dGumCfg = options?.dGumConfig || spec.dGumConfig;
-    const rollWidth = (isDGum && dGumCfg?.media?.mediaWidthMm)
+    const baseRollWidth = (isDGum && dGumCfg?.media?.mediaWidthMm)
       ? dGumCfg.media.mediaWidthMm
       : (spec.rollWidthMm ?? spec.widthMm);
+    const rollWidth =
+      options?.layoutStyle === "precision-optics"
+        ? Math.max(baseRollWidth, 90)
+        : baseRollWidth;
     const rollHeight = (isDGum && dGumCfg?.media?.feedLengthMm)
       ? dGumCfg.media.feedLengthMm
       : (spec.rollHeightMm ?? spec.heightMm);
@@ -2159,25 +2165,31 @@ function buildTsplSlotCommands(
     const foldXMm = leftMm;
 
     if (options.layoutStyle === "precision-optics") {
-      const tailMm =
-        spec.type === "dgum-flap"
-          ? (metrics.effectiveDGum.tailLengthMm ?? 31)
-          : Math.max(20, metrics.rollWidthMm - headWidthMm);
-      const midStartX = calX + toDots(tailMm + 1.5);
-      const sizeX = calX + toDots(tailMm + leftMm - 5.0);
+      // Precision Optics physical roll: ~90mm total (31mm left rat-tail + 29mm middle spec flap + 30mm right barcode flap).
+      // Fold crease sits at ~60mm; right flap spans 60mm–90mm with center at 75.0mm.
+      const poTotalMm = Math.max(metrics.rollWidthMm, 90);
+      const poTailMm = 31;
+      const foldCreaseMm = 60;
+      const rightFlapWidthMm = poTotalMm - foldCreaseMm; // 30mm (60mm – 90mm)
+      const rightFlapCenterMm = foldCreaseMm + rightFlapWidthMm / 2; // 75.0mm
 
-      // Center the barcode + MRP + SKU dynamically inside the 25mm right flap with >=4mm fold margin
-      const rightFlapStartMm = tailMm + leftMm; // 56mm fold crease
-      const rightFlapWidthMm = Math.max(22, metrics.rollWidthMm - rightFlapStartMm); // 25mm
+      const midStartX = calX + toDots(poTailMm + 1.5);
+      const sizeX = calX + toDots(foldCreaseMm - 6.0);
+
       const { totalModules } = encodeCode128Pattern(entry.skuCode);
-      const narrowDots = totalModules * 0.25 <= rightFlapWidthMm - 6 ? 2 : 1;
+      const narrowDots = totalModules * 0.25 <= rightFlapWidthMm - 4.5 ? 2 : 1;
       const barcodeWidthMm = totalModules * narrowDots * (1 / dpm);
-      const centeredBarcodeXMm =
-        rightFlapStartMm + Math.max(4.0, (rightFlapWidthMm - barcodeWidthMm) / 2);
+      const centeredBarcodeXMm = Math.max(
+        foldCreaseMm + 2.5,
+        rightFlapCenterMm - barcodeWidthMm / 2
+      );
       const rightFlapX = calX + toDots(centeredBarcodeXMm);
-      const textCenterXMm = rightFlapStartMm + Math.max(4.5, (rightFlapWidthMm - 12) / 2);
-      const rightTextX = calX + toDots(textCenterXMm);
       const compactBarcodeDots = Math.max(36, toDots(4.8));
+
+      const mrpWidthMm = (entry.mrpText || "").length * 1.5;
+      const skuWidthMm = (entry.skuCode || "").length * 1.5;
+      const mrpX = calX + toDots(Math.max(foldCreaseMm + 3.0, rightFlapCenterMm - mrpWidthMm / 2));
+      const skuX = calX + toDots(Math.max(foldCreaseMm + 3.0, rightFlapCenterMm - skuWidthMm / 2));
 
       if (entry.brandText) {
         cmds.push(`TEXT ${midStartX},${calY + toDots(0.8)},"2",0,${fontScale},${fontScale},"${sanitize(entry.brandText)}"`);
@@ -2193,12 +2205,12 @@ function buildTsplSlotCommands(
       }
 
       if (entry.mrpText) {
-        cmds.push(`TEXT ${rightTextX},${calY + toDots(0.4)},"2",0,${fontScale},${fontScale},"${sanitize(entry.mrpText)}"`);
+        cmds.push(`TEXT ${mrpX},${calY + toDots(0.4)},"2",0,${fontScale},${fontScale},"${sanitize(entry.mrpText)}"`);
       }
       cmds.push(
         `BARCODE ${rightFlapX},${calY + toDots(3.0)},"128",${compactBarcodeDots},0,0,${narrowDots},${narrowDots * 2},"${sanitize(entry.skuCode)}"`
       );
-      cmds.push(`TEXT ${rightTextX},${calY + toDots(8.3)},"2",0,${fontScale},${fontScale},"${sanitize(entry.skuCode)}"`);
+      cmds.push(`TEXT ${skuX},${calY + toDots(8.3)},"2",0,${fontScale},${fontScale},"${sanitize(entry.skuCode)}"`);
       return cmds;
     }
 
@@ -2341,8 +2353,13 @@ export function generateBulkOpticalTagsTSPL(
   const shopName = options.customHeader || options.shopName || getDefaultStoreHeader("OPTICAL");
   const currencySymbol = options.currencySymbol || "Rs. ";
 
+  const effectiveRollWidthMm =
+    options.layoutStyle === "precision-optics"
+      ? Math.max(metrics.rollWidthMm, 90)
+      : metrics.rollWidthMm;
+
   const lines: string[] = [
-    `SIZE ${metrics.rollWidthMm} mm, ${metrics.rollHeightMm} mm`,
+    `SIZE ${effectiveRollWidthMm} mm, ${metrics.rollHeightMm} mm`,
     mediaSensorCmd,
     ribbonCmd,
     ...(options.layoutStyle === "precision-optics" ? ["SPEED 3", "DENSITY 12"] : []),
