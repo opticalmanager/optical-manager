@@ -1376,14 +1376,15 @@ export function buildOneDGumFlapTagHtml(
     const modelLine = rawModel || (item.name && item.name.trim().toUpperCase() !== brandLine ? item.name.trim().toUpperCase() : "");
     const colorLine = (item.colorCode || "").trim().toUpperCase();
     const sizeLine = (item.size || "").trim().toUpperCase();
-    const mrpText = numPrice > 0 ? `MRP.${Math.round(numPrice)}` : "";
+    const mrpText = numPrice > 0 ? `MRP ${Math.round(numPrice)}` : "";
     const compactBarcode = buildCrispIntegerDotBarcodeSvg(skuCode, {
       dotMm: 0.125,
-      heightDots: 28,
+      heightDots: 30,
     });
-    const poTailMm = Math.max(25, tailLengthMm - 3);
-    const poMidMm = s1Mm + 1.5;
-    const poRightMm = Math.max(22, totalLengthMm - poTailMm - poMidMm);
+    const poTailMm = tailLengthMm; // 31mm left rat-tail
+    const poMidMm = Math.max(22, s1Mm - 1); // 24mm middle spec flap (leaves clean clearance before 56mm fold)
+    const poFoldGapMm = 4.0; // 4mm safety clearance past the physical fold crease so barcode never wraps onto back
+    const poRightMm = Math.max(20, totalLengthMm - poTailMm - poMidMm - poFoldGapMm);
 
     return `
       <div class="optical-tag-page barcode-dgum-label barcode-dgum-horizontal" style="
@@ -1430,7 +1431,7 @@ export function buildOneDGumFlapTagHtml(
           max-height: ${tagWidthMm}mm !important;
           min-height: ${tagWidthMm}mm !important;
           box-sizing: border-box !important;
-          padding: 0.3mm 1.2mm 1.2mm 0.8mm !important;
+          padding: 0.6mm 1.2mm 0.8mm 1.5mm !important;
           display: flex !important;
           flex-direction: column !important;
           justify-content: space-between !important;
@@ -1439,19 +1440,29 @@ export function buildOneDGumFlapTagHtml(
           background: #ffffff !important;
           flex-shrink: 0 !important;
         ">
-          <div style="font-size: 6.0pt !important; font-weight: 800 !important; line-height: 1.02 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+          <div style="font-size: 6.8pt !important; font-weight: 800 !important; line-height: 1.05 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
             ${brandLine}
           </div>
-          <div style="font-size: 5.6pt !important; font-weight: 700 !important; line-height: 1.02 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+          <div style="font-size: 6.4pt !important; font-weight: 700 !important; line-height: 1.05 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
             ${modelLine || "&nbsp;"}
           </div>
-          <div style="display: flex !important; justify-content: space-between !important; align-items: center !important; width: 100% !important; font-size: 5.6pt !important; font-weight: 700 !important; line-height: 1.02 !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+          <div style="display: flex !important; justify-content: space-between !important; align-items: center !important; width: 100% !important; font-size: 6.4pt !important; font-weight: 700 !important; line-height: 1.05 !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
             <span style="white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 14mm !important;">${colorLine}</span>
-            <span style="white-space: nowrap !important; flex-shrink: 0 !important; padding-right: 1.5mm !important;">${sizeLine}</span>
+            <span style="white-space: nowrap !important; flex-shrink: 0 !important; padding-right: 1.0mm !important;">${sizeLine}</span>
           </div>
         </div>
 
-        <!-- Zone 3: Right MRP + Barcode + SKU Flap (${poTailMm + poMidMm} mm – ${totalLengthMm} mm) -->
+        <!-- Fold Safety Spacer (${poFoldGapMm} mm past crease) -->
+        <div style="
+          width: ${poFoldGapMm}mm !important;
+          max-width: ${poFoldGapMm}mm !important;
+          min-width: ${poFoldGapMm}mm !important;
+          height: ${tagWidthMm}mm !important;
+          background: #ffffff !important;
+          flex-shrink: 0 !important;
+        "></div>
+
+        <!-- Zone 3: Right MRP + Barcode + SKU Flap (centered away from fold & outer edge) -->
         <div style="
           width: ${poRightMm}mm !important;
           max-width: ${poRightMm}mm !important;
@@ -1460,7 +1471,7 @@ export function buildOneDGumFlapTagHtml(
           max-height: ${tagWidthMm}mm !important;
           min-height: ${tagWidthMm}mm !important;
           box-sizing: border-box !important;
-          padding: 0.3mm 1.0mm 1.2mm 1.0mm !important;
+          padding: 0.5mm 1.5mm 0.8mm 0.5mm !important;
           display: flex !important;
           flex-direction: column !important;
           justify-content: space-between !important;
@@ -1469,13 +1480,13 @@ export function buildOneDGumFlapTagHtml(
           background: #ffffff !important;
           flex-shrink: 0 !important;
         ">
-          <div style="font-size: 6.2pt !important; font-weight: 800 !important; line-height: 1.0 !important; white-space: nowrap !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+          <div style="font-size: 6.8pt !important; font-weight: 800 !important; line-height: 1.02 !important; white-space: nowrap !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
             ${mrpText}
           </div>
           <div style="width: 100% !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important;">
             ${compactBarcode.svg}
           </div>
-          <div style="font-size: 5.8pt !important; font-weight: 700 !important; line-height: 1.0 !important; letter-spacing: 0.2px !important; white-space: nowrap !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
+          <div style="font-size: 6.4pt !important; font-weight: 700 !important; line-height: 1.02 !important; letter-spacing: 0.2px !important; white-space: nowrap !important; color: #000000 !important; font-family: Arial, Helvetica, sans-serif !important;">
             ${skuCode}
           </div>
         </div>
@@ -2150,32 +2161,31 @@ function buildTsplSlotCommands(
         spec.type === "dgum-flap"
           ? (metrics.effectiveDGum.tailLengthMm ?? 31)
           : Math.max(20, metrics.rollWidthMm - headWidthMm);
-      const poTailMm = Math.max(25, tailMm - 3);
-      const midStartX = calX + toDots(poTailMm + 1.0);
-      const sizeX = calX + toDots(poTailMm + leftMm - 4.5);
-      const rightFlapX = calX + toDots(poTailMm + leftMm + 3.0);
-      const compactBarcodeDots = Math.max(26, toDots(3.8));
+      const midStartX = calX + toDots(tailMm + 1.5);
+      const sizeX = calX + toDots(tailMm + leftMm - 5.0);
+      const rightFlapX = calX + toDots(tailMm + leftMm + 4.5);
+      const compactBarcodeDots = Math.max(28, toDots(3.8));
 
       if (entry.brandText) {
-        cmds.push(`TEXT ${midStartX},${calY + toDots(0.6)},"2",0,${fontScale},${fontScale},"${sanitize(entry.brandText)}"`);
+        cmds.push(`TEXT ${midStartX},${calY + toDots(0.8)},"2",0,${fontScale},${fontScale},"${sanitize(entry.brandText)}"`);
       }
       if (entry.modelText) {
-        cmds.push(`TEXT ${midStartX},${calY + toDots(3.6)},"1",0,${fontScale},${fontScale},"${sanitize(entry.modelText)}"`);
+        cmds.push(`TEXT ${midStartX},${calY + toDots(4.2)},"2",0,${fontScale},${fontScale},"${sanitize(entry.modelText)}"`);
       }
       if (entry.colorText) {
-        cmds.push(`TEXT ${midStartX},${calY + toDots(6.8)},"1",0,${fontScale},${fontScale},"${sanitize(entry.colorText)}"`);
+        cmds.push(`TEXT ${midStartX},${calY + toDots(7.6)},"2",0,${fontScale},${fontScale},"${sanitize(entry.colorText)}"`);
       }
       if (entry.sizeText) {
-        cmds.push(`TEXT ${sizeX},${calY + toDots(6.8)},"1",0,${fontScale},${fontScale},"${sanitize(entry.sizeText)}"`);
+        cmds.push(`TEXT ${sizeX},${calY + toDots(7.6)},"2",0,${fontScale},${fontScale},"${sanitize(entry.sizeText)}"`);
       }
 
       if (entry.mrpText) {
-        cmds.push(`TEXT ${rightFlapX + toDots(2.0)},${calY + toDots(0.5)},"2",0,${fontScale},${fontScale},"${sanitize(entry.mrpText)}"`);
+        cmds.push(`TEXT ${rightFlapX + toDots(1.8)},${calY + toDots(0.6)},"2",0,${fontScale},${fontScale},"${sanitize(entry.mrpText)}"`);
       }
       cmds.push(
-        `BARCODE ${rightFlapX},${calY + toDots(2.8)},"128",${compactBarcodeDots},0,0,1,2,"${sanitize(entry.skuCode)}"`
+        `BARCODE ${rightFlapX},${calY + toDots(3.2)},"128",${compactBarcodeDots},0,0,1,2,"${sanitize(entry.skuCode)}"`
       );
-      cmds.push(`TEXT ${rightFlapX + toDots(2.0)},${calY + toDots(7.3)},"1",0,${fontScale},${fontScale},"${sanitize(entry.skuCode)}"`);
+      cmds.push(`TEXT ${rightFlapX + toDots(1.8)},${calY + toDots(7.8)},"2",0,${fontScale},${fontScale},"${sanitize(entry.skuCode)}"`);
       return cmds;
     }
 
@@ -2345,7 +2355,7 @@ export function generateBulkOpticalTagsTSPL(
     const modelText = rawModel || (item.name && item.name.trim().toUpperCase() !== brandText ? item.name.trim().toUpperCase() : "");
     const colorText = (item.colorCode || "").trim().toUpperCase();
     const sizeText = (item.size || "").trim().toUpperCase();
-    const mrpText = numPrice > 0 ? `MRP.${Math.round(numPrice)}` : "";
+    const mrpText = numPrice > 0 ? `MRP ${Math.round(numPrice)}` : "";
 
     return {
       headerText: shopName,
