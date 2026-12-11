@@ -269,12 +269,14 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
       fontFamily,
       fontWeight,
       rotation,
+      layoutStyle,
     });
   }, [
     isLoaded,
     labelSize,
     paperSize,
     rotation,
+    layoutStyle,
     showBrand,
     showItemName,
     showPrice,
