@@ -51,6 +51,10 @@ import { getActiveOrganizationNameAction } from "@/actions/organization.actions"
 export interface BulkBarcodeProduct {
   id: string;
   name: string;
+  brand?: string | null;
+  model?: string | null;
+  colorCode?: string | null;
+  size?: string | null;
   sku: string | null;
   productCode?: string | null;
   category: string;
@@ -101,6 +105,9 @@ export function PurchaseBulkBarcodeModal({
       if (saved.rotation === 180 || saved.rotation === 0) {
         setRotation(saved.rotation);
       }
+      if (saved.layoutStyle === "precision-optics") {
+        setLayoutStyle("precision-optics");
+      }
       if (saved.customHeader && saved.customHeader.trim().toUpperCase() !== "CLINICAL OPTICAL") {
         setCustomHeader(saved.customHeader);
       } else if (storeHeader && storeHeader !== "OPTICAL STORE") {
@@ -109,6 +116,24 @@ export function PurchaseBulkBarcodeModal({
     } else if (storeHeader && storeHeader !== "OPTICAL STORE") {
       setCustomHeader(storeHeader);
     }
+
+    const applyPrecisionOpticsBulkDefaults = (orgName?: string | null) => {
+      if (!isPrecisionOpticsOrg(orgName)) return;
+      setLayoutStyle("precision-optics");
+      setSelectedPreset(DEFAULT_BARCODE_PRESET);
+      setPaperSize("continuous");
+      setRotation(0);
+      saveBarcodePreferences({
+        preset: DEFAULT_BARCODE_PRESET,
+        paperSize: "continuous",
+        rotation: 0,
+        layoutStyle: "precision-optics",
+        precisionOpticsProfileApplied: true,
+      });
+    };
+
+    const cachedOrgName = typeof window !== "undefined" ? localStorage.getItem("om_organization_name") : null;
+    applyPrecisionOpticsBulkDefaults(cachedOrgName);
 
     // Live server query for organization name
     getActiveOrganizationNameAction().then((name) => {
@@ -124,24 +149,12 @@ export function PurchaseBulkBarcodeModal({
           return prev;
         });
 
-        if (isPrecisionOpticsOrg(name)) {
-          setLayoutStyle("precision-optics");
-          setSelectedPreset(DEFAULT_BARCODE_PRESET);
-          setPaperSize("continuous");
-          setRotation(0);
-          saveBarcodePreferences({
-            preset: DEFAULT_BARCODE_PRESET,
-            paperSize: "continuous",
-            rotation: 0,
-            layoutStyle: "precision-optics",
-            precisionOpticsProfileApplied: true,
-          });
-        }
+        applyPrecisionOpticsBulkDefaults(name);
       }
     });
 
     setIsLoaded(true);
-  }, []);
+  }, [isOpen]);
 
   // Preview tab toggle: Single Label vs Sheet/Roll Preview
   const [activePreviewTab, setActivePreviewTab] = useState<"single" | "sheet">("single");
@@ -311,8 +324,10 @@ export function PurchaseBulkBarcodeModal({
             id: p.id || key,
             name: p.name,
             category: p.category || "FRAME",
-            brand: null,
-            model: null,
+            brand: p.brand ?? null,
+            model: p.model ?? null,
+            colorCode: p.colorCode ?? null,
+            size: p.size ?? null,
             sku: p.sku || fallbackSku,
             productCode: p.productCode || p.sku || null,
             price: p.price,
