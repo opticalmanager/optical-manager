@@ -9,6 +9,7 @@ import {
   isPairPricedOpticalCategory,
   rankProductSuggestions,
   resolveOpticalSelectionPricing,
+  roundUpToNearestRupee,
 } from "../lib/invoice-product-helpers";
 
 test("1. isPairPricedOpticalCategory matches Lens & Contact Lens variants while excluding non-pair accessories/solutions", () => {
@@ -115,4 +116,22 @@ test("4. isLineItemFilled recognizes sellingPrice/rowTotal and NewInvoiceForm gu
   assert.match(formSrc, /tabIndex=\{-1\}[\s\S]*?data-ignore-enter-nav="true"[\s\S]*?onClick=\{\(\) => handleRemoveRow\(index\)\}/);
   assert.match(formSrc, /if \(row\.inventoryId && !isOpen\)/);
   assert.match(formSrc, /const updateLineItem = \(index: number, fields: Partial<LineItem>\) => \{\s*setLineItems\(\(prev\) =>/);
+});
+
+test("5. roundUpToNearestRupee rounds up smartly without floating-point phantom rupees", () => {
+  assert.deepEqual(roundUpToNearestRupee(2689), { exactTotal: 2689, roundedTotal: 2689, roundOff: 0 });
+  assert.deepEqual(roundUpToNearestRupee(2689.0000000005), { exactTotal: 2689, roundedTotal: 2689, roundOff: 0 });
+  assert.deepEqual(roundUpToNearestRupee(2689.2), { exactTotal: 2689.2, roundedTotal: 2690, roundOff: 0.8 });
+  assert.deepEqual(roundUpToNearestRupee(2689.01), { exactTotal: 2689.01, roundedTotal: 2690, roundOff: 0.99 });
+  assert.deepEqual(roundUpToNearestRupee(0), { exactTotal: 0, roundedTotal: 0, roundOff: 0 });
+  assert.deepEqual(roundUpToNearestRupee(-10), { exactTotal: 0, roundedTotal: 0, roundOff: 0 });
+
+  const formSrc = fs.readFileSync(
+    path.join(process.cwd(), "components/shop/NewInvoiceForm.tsx"),
+    "utf8"
+  );
+  // Ensure user-entered sellingPrice / unitPrice is preserved on rowTotal edit instead of back-calculating to 2987.78
+  assert.match(formSrc, /if \(taxRule === "INCLUDE" && existingSelling > 0 && targetTotal <= enteredGrossInc\)/);
+  assert.match(formSrc, /merged\.sellingPrice = existingSelling;/);
+  assert.match(formSrc, /roundUpToNearestRupee\(rawGrandTotal\)/);
 });

@@ -60,6 +60,7 @@ import {
   rankProductSuggestions,
   resolveOpticalSelectionPricing,
   resolveProductSearchDisplayToken,
+  roundUpToNearestRupee,
 } from "@/lib/invoice-product-helpers";
 import {
   isExemptCustomLensCategory,
@@ -451,7 +452,30 @@ function recalculateInvoiceLineItem(
     const totalTax = Number(Math.max(0, targetTotal - taxableSubtotal).toFixed(2));
     const split = splitGstAmount(totalTax, cgstPct, sgstPct, igstPct, isInterState);
 
-    if (merged.discountPercent > 0 && merged.discountPercent < 100) {
+    const existingSelling = Math.max(0, item.sellingPrice ?? 0);
+    const existingUnit = Math.max(0, item.unitPrice ?? 0);
+    const enteredGrossInc = Number((effectiveQty * existingSelling).toFixed(2));
+    const enteredLineSub = Number((effectiveQty * existingUnit).toFixed(2));
+
+    if (taxRule === "INCLUDE" && existingSelling > 0 && targetTotal <= enteredGrossInc) {
+      // Preserve the user's entered MRP/sellingPrice and absorb any total adjustment into discount
+      const undiscountedBase =
+        totalGstRate > 0 ? Number((enteredGrossInc / (1 + totalGstRate / 100)).toFixed(2)) : enteredGrossInc;
+      const discInclusive = Number(Math.max(0, enteredGrossInc - targetTotal).toFixed(2));
+      merged.sellingPrice = existingSelling;
+      merged.unitPrice = Number((undiscountedBase / effectiveQty).toFixed(2));
+      merged.discountPercent =
+        enteredGrossInc > 0 ? Number(Math.min(100, (discInclusive / enteredGrossInc) * 100).toFixed(2)) : 0;
+      merged.discountAmount = Number(Math.max(0, undiscountedBase - taxableSubtotal).toFixed(2));
+    } else if (taxRule === "EXCLUDE" && existingUnit > 0 && taxableSubtotal <= enteredLineSub) {
+      // Preserve the user's entered base unitPrice and absorb any total adjustment into discount
+      const discAmt = Number(Math.max(0, enteredLineSub - taxableSubtotal).toFixed(2));
+      merged.unitPrice = existingUnit;
+      merged.sellingPrice = existingUnit;
+      merged.discountAmount = discAmt;
+      merged.discountPercent =
+        enteredLineSub > 0 ? Number(Math.min(100, (discAmt / enteredLineSub) * 100).toFixed(2)) : 0;
+    } else if (merged.discountPercent > 0 && merged.discountPercent < 100) {
       const undiscountedSubtotal = Number((taxableSubtotal / (1 - merged.discountPercent / 100)).toFixed(2));
       merged.unitPrice = Number((undiscountedSubtotal / effectiveQty).toFixed(2));
       merged.discountAmount = Number(Math.max(0, undiscountedSubtotal - taxableSubtotal).toFixed(2));
@@ -2472,7 +2496,8 @@ export function NewInvoiceForm({
   const summedIGST = billableLineItems.reduce((sum, item) => sum + (item.igstAmount || 0), 0);
 
   const totalGSTTax = summedCGST + summedSGST + summedIGST;
-  const grandTotal = taxableValue + totalGSTTax;
+  const rawGrandTotal = taxableValue + totalGSTTax;
+  const { roundedTotal: grandTotal, roundOff } = roundUpToNearestRupee(rawGrandTotal);
 
   // Store Credit Calculations
   const availableCredit = customerStoreCredit;
@@ -2481,11 +2506,11 @@ export function NewInvoiceForm({
   const appliedCredit = useStoreCredit
     ? Math.min(maxAllowedCredit, Math.max(0, parsedCreditInput))
     : 0;
-  const netPayable = Math.max(0, grandTotal - appliedCredit);
+  const netPayable = roundUpToNearestRupee(Math.max(0, grandTotal - appliedCredit)).roundedTotal;
 
   // Split calculations
   const finalAmountPaid = paymentType === "FULL" ? netPayable : parseFloat(amountPaidOverride) || 0;
-  const finalBalanceDue = Math.max(0, netPayable - finalAmountPaid);
+  const finalBalanceDue = Math.max(0, Number((netPayable - finalAmountPaid).toFixed(2)));
 
   // Handle Form Submission (Save Patient + Unified Invoice)
   const handleSubmitInvoice = async (e: React.FormEvent) => {
@@ -4192,6 +4217,13 @@ export function NewInvoiceForm({
                 <div className="flex justify-between text-emerald-700 font-semibold bg-emerald-50/60 px-2 py-0.5 rounded-md border border-emerald-100">
                   <span>Store Credit Applied</span>
                   <span className="font-bold">-₹{appliedCredit.toFixed(2)}</span>
+                </div>
+              )}
+
+              {roundOff > 0 && (
+                <div className="flex justify-between text-slate-600 font-semibold">
+                  <span>Round Off (Nearest ↑)</span>
+                  <span className="font-bold text-slate-800">+₹{roundOff.toFixed(2)}</span>
                 </div>
               )}
 

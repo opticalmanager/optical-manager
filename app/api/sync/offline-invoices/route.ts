@@ -23,6 +23,7 @@ import {
 import { safeToISODate } from "@/lib/invoice-helpers";
 import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
 import { linkPrescriptionsToOrder, persistMultiModePrescriptions } from "@/lib/prescription-server";
+import { roundUpToNearestRupee } from "@/lib/invoice-product-helpers";
 
 function isUuid(val: string | null | undefined): boolean {
   if (!val || typeof val !== "string") return false;
@@ -242,11 +243,11 @@ export async function POST(request: Request) {
           const extraDiscount = Math.max(0, Number(data.additionalDiscount || 0) || 0);
           const effectiveDiscount = calculatedDiscount + extraDiscount;
           const taxableAmount = Math.max(0, subtotal - calculatedDiscount);
-          const computedGrandTotal = Math.round((taxableAmount + totalTax) * 100) / 100;
-          const grandTotal = Math.max(0, Math.round((computedGrandTotal - extraDiscount) * 100) / 100);
+          const computedGrandTotal = Number((taxableAmount + totalTax).toFixed(2));
+          const grandTotal = roundUpToNearestRupee(Math.max(0, computedGrandTotal - extraDiscount)).roundedTotal;
 
           const appliedCredit = typeof data.creditApplied === "number" ? Math.max(0, data.creditApplied) : 0;
-          const netPayable = Math.max(0, grandTotal - appliedCredit);
+          const netPayable = roundUpToNearestRupee(Math.max(0, grandTotal - appliedCredit)).roundedTotal;
           const amountPaid = typeof data.amountPaid === "number" ? Math.max(0, data.amountPaid) : netPayable;
           const balanceDue = Math.max(0, Math.round((netPayable - amountPaid) * 100) / 100);
           const paymentStatus = balanceDue <= 0 ? "PAID" : "PENDING";

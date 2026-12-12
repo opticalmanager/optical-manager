@@ -13,6 +13,7 @@ import { patientVisitSchema } from "@/utils/validators";
 import { safeParseDate, safeToISODate } from "@/lib/invoice-helpers";
 import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
 import { linkPrescriptionsToOrder, persistMultiModePrescriptions, upsertPatientPrescriptionSlot } from "@/lib/prescription-server";
+import { roundUpToNearestRupee } from "@/lib/invoice-product-helpers";
 import { getAllowCustomProductOrder } from "@/services/customization.service";
 import {
   isExemptCustomLensCategory,
@@ -402,7 +403,7 @@ export async function registerPatientAndInvoiceAction(
         (sum, item) => sum + (item.cgstAmount || 0) + (item.sgstAmount || 0) + (item.igstAmount || 0),
         0
       );
-      const totalVal = subtotalVal - discountVal + taxVal;
+      const { roundedTotal: totalVal } = roundUpToNearestRupee(subtotalVal - discountVal + taxVal);
 
       const invoiceNumber = await generateInvoiceNumber(shopId, tx);
 

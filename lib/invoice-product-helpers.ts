@@ -306,3 +306,22 @@ export function resolveOpticalSelectionPricing(
     unitPrice: safePrice,
   };
 }
+
+export interface RoundedPayableResult {
+  exactTotal: number;
+  roundedTotal: number;
+  roundOff: number;
+}
+
+/**
+ * Smartly rounds a payable invoice total UP to the nearest higher whole rupee integer.
+ * Normalizes to paise first so floating-point noise (e.g. 2689.0000000004) never adds a phantom ₹1.
+ */
+export function roundUpToNearestRupee(rawAmount: number): RoundedPayableResult {
+  const safe = Number.isFinite(rawAmount) ? Math.max(0, rawAmount) : 0;
+  const exactTotal = Number(safe.toFixed(2));
+  const paise = Math.round(exactTotal * 100);
+  const roundedTotal = paise % 100 === 0 ? paise / 100 : Math.ceil(paise / 100);
+  const roundOff = Number((roundedTotal - exactTotal).toFixed(2));
+  return { exactTotal, roundedTotal, roundOff };
+}
