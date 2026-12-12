@@ -1568,6 +1568,7 @@ export interface SingleDayCustomerCollectionItem {
   amountCollectedToday: number;
   balanceRemaining: number;
   itemsSummary: string;
+  soldBy?: string | null;
   notes?: string | null;
 }
 
@@ -1612,6 +1613,7 @@ export async function getSingleDayCollectionReport(
       invoiceTotal: invoices.total,
       invoiceBalanceDue: invoices.balanceDue,
       invoiceCreatedAt: invoices.createdAt,
+      soldBy: invoices.soldBy,
       customerId: customers.id,
       customerName: customers.fullName,
       customerPhone: customers.phone,
@@ -1639,6 +1641,7 @@ export async function getSingleDayCollectionReport(
       amountPaid: invoices.amountPaid,
       balanceDue: invoices.balanceDue,
       paymentMethod: invoices.paymentMethod,
+      soldBy: invoices.soldBy,
       createdAt: invoices.createdAt,
       customerId: customers.id,
       customerName: customers.fullName,
@@ -1764,6 +1767,7 @@ export async function getSingleDayCollectionReport(
       amountCollectedToday: paid,
       balanceRemaining: balRemaining,
       itemsSummary: (itemsMap[rcpt.invoiceId] || []).join(", ") || "Eyewear Products",
+      soldBy: rcpt.soldBy || null,
     });
   }
 
@@ -1811,6 +1815,7 @@ export async function getSingleDayCollectionReport(
           amountCollectedToday: paid,
           balanceRemaining: balRemaining,
           itemsSummary: (itemsMap[inv.id] || []).join(", ") || "Eyewear Products",
+          soldBy: inv.soldBy || null,
         });
       }
     }
@@ -2543,8 +2548,8 @@ export async function getReportExportPayload(
     return { sheetName: "Day-Wise Collection", headers, rows };
   } else if (normType === "daily" || normType === "singleday") {
     const dateStr = startDate || new Date().toISOString().split("T")[0];
-    const data = await getSingleDayCollectionReport(shopId, dateStr);
-    const headers = ["Time", "Customer Name", "Phone", "Invoice No", "Receipt No", "Collection Type", "Items Summary", "Payment Mode", "Bill Amount (₹)", "Amount Paid Today (₹)", "Balance Due (₹)"];
+    const data = await getSingleDayCollectionReport(shopId, dateStr, organizationId);
+    const headers = ["Time", "Customer Name", "Phone", "Invoice No", "Receipt No", "Collection Type", "Items Summary", "Sold By", "Payment Mode", "Bill Amount (₹)", "Amount Paid Today (₹)", "Balance Due (₹)"];
     const rows = data.collections.map((c) => [
       c.time,
       c.customerName,
@@ -2553,6 +2558,7 @@ export async function getReportExportPayload(
       c.receiptNumber || "N/A",
       c.collectionType,
       c.itemsSummary,
+      c.soldBy || "—",
       c.paymentMethod,
       parseFloat(c.totalBillAmount.toFixed(2)),
       parseFloat(c.amountCollectedToday.toFixed(2)),

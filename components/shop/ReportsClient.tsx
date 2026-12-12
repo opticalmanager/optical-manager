@@ -1777,8 +1777,18 @@ export default function ReportsClient({
                     </tr>
                   ) : (
                     filteredDayWise.map((day) => (
-                      <tr key={day.date} className="hover:bg-slate-50/50 transition-colors border-b border-slate-100 last:border-b-0">
-                        <td className="px-3.5 py-2.5 text-xs font-bold text-slate-800">{day.date}</td>
+                      <tr
+                        key={day.date}
+                        onClick={() => {
+                          const sp = shopId && shopId !== "all" ? `&shopId=${encodeURIComponent(shopId)}` : "";
+                          router.push(`/shop/reports/daily?date=${encodeURIComponent(day.date)}${sp}`);
+                        }}
+                        title={`View detailed sales & collection report for ${day.date}`}
+                        className="hover:bg-blue-50/60 transition-colors border-b border-slate-100 last:border-b-0 cursor-pointer group"
+                      >
+                        <td className="px-3.5 py-2.5 text-xs font-bold text-[#2563eb] group-hover:underline">
+                          {day.date}
+                        </td>
                         <td className="px-3.5 py-2.5 text-xs font-extrabold text-[#2563eb] text-center">{day.totalInvoices}</td>
                         <td className="px-3.5 py-2.5 text-xs font-semibold text-slate-600 text-right">{formatCurrency(day.subtotal)}</td>
                         <td className="px-3.5 py-2.5 text-xs font-semibold text-slate-600 text-right">{formatCurrency(day.tax)}</td>

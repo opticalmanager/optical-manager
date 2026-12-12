@@ -27,26 +27,48 @@ import {
   TrendingUp,
   AlertCircle,
   ExternalLink,
+  MessageCircle,
+  FileSpreadsheet,
+  X,
+  Loader2,
+  Send,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/utils";
 import {
   SingleDayCollectionReportData,
   SingleDayCustomerCollectionItem,
 } from "@/services/report.service";
+import { dispatchWhatsAppMessageAction } from "@/actions/desktop-wa.actions";
+import { sendUniversalWhatsAppMessage } from "@/utils/whatsapp-parser";
 
 interface DailyReportClientProps {
   data: SingleDayCollectionReportData;
   shopId: string;
+  shopName?: string;
+  shopPhone?: string;
+  shopSettings?: any;
 }
 
-export default function DailyReportClient({ data, shopId }: DailyReportClientProps) {
+export default function DailyReportClient({
+  data,
+  shopId,
+  shopName = "Optical Store",
+  shopPhone = "",
+  shopSettings = null,
+}: DailyReportClientProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
     "all" | "CASH" | "UPI" | "CARD" | "NEW_ORDERS" | "DUES"
   >("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
+  const [isWaModalOpen, setIsWaModalOpen] = useState(false);
+  const [waPhone, setWaPhone] = useState(() => (shopPhone || "").replace(/\D/g, "").slice(-10));
+  const [isSendingWa, setIsSendingWa] = useState(false);
+
+  const shopQueryParam = shopId && shopId !== "all" ? `&shopId=${encodeURIComponent(shopId)}` : "";
 
   const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
   const isToday = data.date === todayStr;
@@ -54,7 +76,7 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
   // Date Switcher Handlers
   const handleDateChange = (newDate: string) => {
     if (!newDate) return;
-    router.push(`/shop/reports/daily?date=${newDate}`);
+    router.push(`/shop/reports/daily?date=${encodeURIComponent(newDate)}${shopQueryParam}`);
   };
 
   const handlePrevDay = () => {
@@ -79,9 +101,86 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
     handleDateChange(todayStr);
   };
 
-  // Export CSV
-  const handleExportCSV = () => {
-    window.open(`/api/reports/export?type=daily&from=${data.date}&to=${data.date}`, "_blank");
+  // Export Excel / CSV
+  const handleExportExcel = () => {
+    window.open(
+      `/api/reports/export?type=daily&format=xlsx&from=${encodeURIComponent(data.date)}&to=${encodeURIComponent(data.date)}${shopQueryParam}`,
+      "_blank"
+    );
+  };
+
+  // Build concise WhatsApp Daily Closing Report summary
+  const buildWhatsAppSummary = () => {
+    const soldByTotals = new Map<string, number>();
+    for (const c of data.collections) {
+      const seller = (c.soldBy || "").trim();
+      if (seller) {
+        soldByTotals.set(seller, (soldByTotals.get(seller) || 0) + (c.amountCollectedToday || 0));
+      }
+    }
+
+    const lines = [
+      `*${shopName} — Daily Sales & Collection Report*`,
+      `Date: ${data.formattedDate || data.date}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `Total Transactions: ${data.collections.length} (${new Set(data.collections.map((c) => c.invoiceId)).size} invoices)`,
+      `Total Billed: ${formatCurrency(data.totalInvoiced)}`,
+      `Total Collected: *${formatCurrency(data.totalCollected)}*`,
+      `Balance Due: ${formatCurrency(data.totalBalanceRemaining)}`,
+      ``,
+      `*Collection Breakdown*`,
+      `• Cash: ${formatCurrency(data.cashTotal)}`,
+      `• UPI: ${formatCurrency(data.upiTotal)}`,
+      `• Card: ${formatCurrency(data.cardTotal)}`,
+      `• Bank/Other: ${formatCurrency(data.bankTotal)}`,
+    ];
+
+    if (soldByTotals.size > 0) {
+      lines.push(``, `*Sold By Breakdown*`);
+      soldByTotals.forEach((amt, name) => {
+        lines.push(`• ${name}: ${formatCurrency(amt)}`);
+      });
+    }
+
+    if (typeof window !== "undefined") {
+      lines.push(``, `Full Report: ${window.location.href}`);
+    }
+
+    return lines.join("\n");
+  };
+
+  const handleSendWhatsAppReport = async () => {
+    const digits = waPhone.replace(/\D/g, "");
+    if (digits.length !== 10) {
+      toast.error("Please enter a valid 10-digit WhatsApp mobile number.");
+      return;
+    }
+    setIsSendingWa(true);
+    try {
+      const res = await sendUniversalWhatsAppMessage(
+        {
+          phoneNumber: digits,
+          messageText: buildWhatsAppSummary(),
+          templateKey: "utility",
+          recipientName: shopName,
+          shopId: shopId !== "all" ? shopId : undefined,
+          shopSettings,
+          metadata: {
+            reportType: "DAILY_COLLECTION",
+            reportDate: data.date,
+          },
+          showToast: true,
+        },
+        dispatchWhatsAppMessageAction
+      );
+      if (res.success) {
+        setIsWaModalOpen(false);
+      } else if (res.error) {
+        toast.error(res.error);
+      }
+    } finally {
+      setIsSendingWa(false);
+    }
   };
 
   // Copy Phone Number
@@ -123,6 +222,7 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
         item.invoiceNumber.toLowerCase().includes(query) ||
         (item.receiptNumber && item.receiptNumber.toLowerCase().includes(query)) ||
         (item.orderNumber && item.orderNumber.toLowerCase().includes(query)) ||
+        (item.soldBy && item.soldBy.toLowerCase().includes(query)) ||
         item.itemsSummary.toLowerCase().includes(query)
       );
     });
@@ -230,21 +330,31 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
 
           <Button
             type="button"
+            onClick={() => setIsWaModalOpen(true)}
+            variant="outline"
+            className="h-8.5 px-3 text-xs font-bold border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-xl cursor-pointer flex items-center gap-1.5 shadow-2xs"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            WhatsApp
+          </Button>
+
+          <Button
+            type="button"
             onClick={() => window.print()}
             variant="outline"
             className="h-8.5 px-3 text-xs font-bold border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-1.5 shadow-2xs"
           >
             <Printer className="h-3.5 w-3.5 text-slate-500" />
-            Print EOD Slip
+            Export PDF / Print
           </Button>
 
           <Button
             type="button"
-            onClick={handleExportCSV}
+            onClick={handleExportExcel}
             className="h-8.5 px-3.5 text-xs font-bold bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-xl shadow-md shadow-blue-500/20 cursor-pointer flex items-center gap-1.5"
           >
-            <Download className="h-3.5 w-3.5" />
-            Export CSV
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Export Excel
           </Button>
         </div>
       </div>
@@ -479,6 +589,7 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
                 <th className="px-3.5 py-2.5">Invoice / Receipt</th>
                 <th className="px-3.5 py-2.5">Collection Type</th>
                 <th className="px-3.5 py-2.5">Items Ordered</th>
+                <th className="px-3.5 py-2.5">Sold By</th>
                 <th className="px-3.5 py-2.5">Payment Method</th>
                 <th className="px-3.5 py-2.5 text-right">Bill Total</th>
                 <th className="px-3.5 py-2.5 text-right font-extrabold text-emerald-700">
@@ -492,7 +603,7 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
               {filteredCollections.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={11}
                     className="text-center py-12 text-xs font-semibold text-slate-400"
                   >
                     <div className="max-w-sm mx-auto space-y-2">
@@ -615,6 +726,18 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
                         </p>
                       </td>
 
+                      {/* Sold By */}
+                      <td className="px-3.5 py-2.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                        {c.soldBy ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                            <User className="h-2.5 w-2.5 text-slate-500" />
+                            {c.soldBy}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+
                       {/* Payment Method */}
                       <td className="px-3.5 py-2.5">
                         <div className="space-y-0.5">
@@ -686,7 +809,7 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
             {filteredCollections.length > 0 && (
               <tfoot className="bg-slate-50 border-t-2 border-slate-200 text-xs font-bold text-slate-900">
                 <tr>
-                  <td colSpan={6} className="px-3.5 py-2.5 text-right uppercase tracking-wider">
+                  <td colSpan={7} className="px-3.5 py-2.5 text-right uppercase tracking-wider">
                     Total Displayed ({filteredCollections.length} entries):
                   </td>
                   <td className="px-3.5 py-2.5 text-right text-slate-600">
@@ -711,6 +834,73 @@ export default function DailyReportClient({ data, shopId }: DailyReportClientPro
           </table>
         </div>
       </div>
+
+      {/* Share Daily Report on WhatsApp Modal */}
+      {isWaModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4 print:hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-emerald-50/60">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="h-4 w-4 text-emerald-600" />
+                <h3 className="text-sm font-bold text-slate-900">Share Daily Report on WhatsApp</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsWaModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-white text-slate-500 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Recipient WhatsApp Mobile (10 digits)
+                </label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={waPhone}
+                  onKeyPress={(e) => {
+                    if (!/[0-9]/.test(e.key)) e.preventDefault();
+                  }}
+                  onChange={(e) => setWaPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  placeholder="Enter 10-digit mobile number"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Message Preview (Uses Store WhatsApp Utility Route)
+                </span>
+                <pre className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-sans text-slate-700 whitespace-pre-wrap max-h-52 overflow-y-auto">
+                  {buildWhatsAppSummary()}
+                </pre>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsWaModalOpen(false)}
+                className="h-9 px-4 text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={isSendingWa || waPhone.length !== 10}
+                onClick={handleSendWhatsAppReport}
+                className="h-9 px-4 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl cursor-pointer flex items-center gap-1.5"
+              >
+                {isSendingWa ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                Send on WhatsApp
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
