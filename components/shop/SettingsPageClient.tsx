@@ -8,7 +8,7 @@ import {
   Save, Landmark, ShieldCheck, Mail, Trash2, Plus, Clock, 
   Award, X, Check, Star, ShieldAlert,
   Laptop, Download, Copy, RefreshCw, Globe, Zap, Radio, CheckCircle2, AlertCircle, QrCode,
-  Share2, ExternalLink, ChevronRight, Eye, Printer
+  Share2, ExternalLink, ChevronRight, Eye, Printer, Hash
 } from "lucide-react";
 import { toast } from "sonner";
 import { offlineDB } from "@/lib/offline/db";
@@ -18,6 +18,7 @@ import { parseWhatsAppTemplate } from "@/utils/whatsapp-parser";
 import { DEFAULT_WHATSAPP_TEMPLATES } from "@/utils/whatsapp-templates";
 import { CategoryGstRatesSettings } from "@/components/shop/CategoryGstRatesSettings";
 import { DocumentSeriesSettings } from "@/components/shop/DocumentSeriesSettings";
+import { BarcodeSeriesSettings } from "@/components/owner/BarcodeSeriesSettings";
 import { generateShopPairingKeyAction, checkDesktopAssistantStatusAction, triggerDesktopAssistantDisconnectAction } from "@/actions/desktop-wa.actions";
 import { getStateFromGSTIN } from "@/utils/gstin";
 import { parseShopSettings } from "@/utils/shop-settings";
@@ -42,6 +43,7 @@ const SETTING_ITEMS: SettingItem[] = [
   { id: "hours", label: "Business Hours", category: "Store Details" },
   { id: "contact", label: "Contact Info", category: "Store Details" },
   { id: "series", label: "Series & Custom IDs", category: "Store Details" },
+  { id: "barcode-series", label: "Barcode Series", category: "Store Details" },
   { id: "document-templates", label: "Prescription Print Template", category: "Store Details" },
   
   // Communication
@@ -329,7 +331,7 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
   // Sync Search URL view parameters with UI Tabs
   useEffect(() => {
     if (activeView) {
-      if (["profile", "hours", "contact", "series", "document-templates"].includes(activeView)) {
+      if (["profile", "hours", "contact", "series", "barcode-series", "document-templates"].includes(activeView)) {
         setActiveTab("store");
         setActiveSubTab(activeView);
       } else if (["whatsapp-utility", "whatsapp", "social-links", "email"].includes(activeView)) {
@@ -697,6 +699,7 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
                     { id: "profile", label: "Store Profile", icon: Store },
                     { id: "hours", label: "Operating Hours", icon: Clock },
                     { id: "series", label: "Series & Numbering", icon: FileText },
+                    { id: "barcode-series", label: "Barcode Series", icon: Hash },
                     { id: "document-templates", label: "Prescription Template", icon: Eye },
                   ].map((sub) => {
                     const isSelected = activeSubTab === sub.id;
@@ -969,6 +972,14 @@ export function SettingsPageClient({ shop, staff, activeView }: SettingsPageClie
                     shopName={shop.name}
                     shopNumber={1}
                     initialSeries={shop.settings?.documentSeries}
+                    onSaved={() => router.refresh()}
+                  />
+                )}
+
+                {/* Sub-tab 1C-2: Barcode / Product Code Series */}
+                {activeSubTab === "barcode-series" && (
+                  <BarcodeSeriesSettings
+                    lockedShopId={shop.id}
                     onSaved={() => router.refresh()}
                   />
                 )}

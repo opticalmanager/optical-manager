@@ -497,10 +497,7 @@ export async function createPurchaseProductAction(data: CreatePurchaseProductInp
       return { success: false, message: "Unauthorized or missing shop session." };
     }
 
-    const cleanCode = data.productCode?.trim();
-    if (!cleanCode) {
-      return { success: false, message: "Product code is required." };
-    }
+    const cleanCode = data.productCode?.trim() || "";
 
     if (!data.productName?.trim()) {
       return { success: false, message: "Product name is required." };
@@ -516,40 +513,39 @@ export async function createPurchaseProductAction(data: CreatePurchaseProductInp
     } = await import("@/db/schema");
     const { checkProductCodeExists } = await import("@/services/inventory.service");
 
-    const codeExists = await checkProductCodeExists(
-      user.shopId || user.organizationId,
-      cleanCode,
-      undefined,
-      Boolean(user.shopId),
-      data.vendorName?.trim()
-    );
+    if (cleanCode) {
+      const codeExists = await checkProductCodeExists(
+        user.shopId || user.organizationId,
+        cleanCode,
+        undefined,
+        Boolean(user.shopId),
+        data.vendorName?.trim()
+      );
 
-    if (codeExists) {
-      return {
-        success: false,
-        message: data.vendorName?.trim()
-          ? `Product code "${cleanCode}" already exists for vendor "${data.vendorName}".`
-          : `Product code "${cleanCode}" already exists.`,
-      };
+      if (codeExists) {
+        return {
+          success: false,
+          message: data.vendorName?.trim()
+            ? `Product code "${cleanCode}" already exists for vendor "${data.vendorName}".`
+            : `Product code "${cleanCode}" already exists.`,
+        };
+      }
     }
 
     const catUpper = data.category.toUpperCase();
 
-    // Auto-generate or ensure unique internal system SKU
-    const { getNextSkuSequence, ensureUniqueShopSku } = await import("@/services/sku.service");
-    const { generateSKU } = await import("@/lib/utils");
+    // Auto-generate from organization/store Barcode Series when left blank
+    const { ensureUniqueShopSku } = await import("@/services/sku.service");
 
     let canonicalCode = cleanCode;
     if (!canonicalCode) {
-      const seq = await getNextSkuSequence(user.shopId);
-      const rawSku = generateSKU({
-        category: catUpper,
-        brand: data.brand?.trim() || undefined,
-        vendorName: data.vendorName?.trim() || undefined,
-        modelNumber: data.modelNumber?.trim() || data.type?.trim() || undefined,
-        sequentialNumber: seq,
+      const { allocateNextBarcodeCodes } = await import("@/services/barcode-series.service");
+      const [generated] = await allocateNextBarcodeCodes({
+        organizationId: user.organizationId,
+        shopId: user.shopId,
+        categories: [catUpper],
       });
-      canonicalCode = await ensureUniqueShopSku(user.shopId, rawSku);
+      canonicalCode = await ensureUniqueShopSku(user.shopId, generated || "FR00001");
     } else {
       canonicalCode = await ensureUniqueShopSku(user.shopId, canonicalCode);
     }

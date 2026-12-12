@@ -144,8 +144,34 @@ export async function createPurchaseOrder(
       })
       .returning();
 
-    // 3. Prepare contiguous batch sequences for deterministic SKU generation
-    const batchSequences = await getNextSkuSequenceBatch(input.shopId, input.items.length);
+    // 3. Allocate configured Barcode / Product Code Series for any blank Product Code rows
+    const blankIndices: number[] = [];
+    const blankCategories: string[] = [];
+    for (let i = 0; i < input.items.length; i++) {
+      if (!input.items[i].productCode?.trim()) {
+        blankIndices.push(i);
+        blankCategories.push(input.items[i].category || "FRAME");
+      }
+    }
+    const allocatedByIndex = new Map<number, string>();
+    if (blankIndices.length > 0) {
+      const { allocateNextBarcodeCodes } = await import("@/services/barcode-series.service");
+      const allocatedCodes = await allocateNextBarcodeCodes({
+        organizationId: input.organizationId,
+        shopId: input.shopId,
+        categories: blankCategories,
+      });
+      blankIndices.forEach((rowIdx, pos) => {
+        if (allocatedCodes[pos]) {
+          allocatedByIndex.set(rowIdx, allocatedCodes[pos]);
+        }
+      });
+    }
+
+    const batchSequences =
+      blankIndices.length > allocatedByIndex.size
+        ? await getNextSkuSequenceBatch(input.shopId, input.items.length)
+        : [];
 
     // 4. Process each line item
     const insertedItems: PurchaseOrderItem[] = [];
@@ -154,8 +180,9 @@ export async function createPurchaseOrder(
       const itemInput = input.items[i];
       let linkedInventoryId = itemInput.inventoryId || null;
 
-      // Determine canonical SKU/barcode for this item
-      let canonicalCode = itemInput.productCode?.trim() || "";
+      // Determine canonical SKU/barcode for this item (custom user code > barcode series > fallback)
+      const userEnteredCode = itemInput.productCode?.trim() || "";
+      let canonicalCode = userEnteredCode || allocatedByIndex.get(i) || "";
       if (!canonicalCode) {
         const rawCandidate = generateSKU({
           category: itemInput.category || "FRAME",
@@ -164,6 +191,9 @@ export async function createPurchaseOrder(
           sequentialNumber: batchSequences[i] || (i + 1),
         });
         canonicalCode = await ensureUniqueShopSku(input.shopId, rawCandidate);
+      } else if (!userEnteredCode) {
+        // Final concurrency safety net for auto-allocated barcode series codes
+        canonicalCode = await ensureUniqueShopSku(input.shopId, canonicalCode);
       }
 
       // If status is COMPLETED, update or create inventory and log stock movements

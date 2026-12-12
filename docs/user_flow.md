@@ -1154,6 +1154,10 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Staff choose any preset (`81×12 mm D-Gum`, `100×15 mm D-Gum`, `Vertical 1-Up/2-Up/3-Up`, `50×25 mm`, `38×25 mm`, `40×30 mm`, `50×50 mm`) on Continuous Roll or A4/A5 sheet without hardcoded `81×12 mm` locks.
    - `DesktopPrinterBar` automatically detects the local print bridge on `http://127.0.0.1:47821`. Clicking **Print** dispatches directly to the configured Windows printer with zero print dialogs and exact physical millimeter dimensions (or falls back via `PRINT_PENDING` Supabase Cloud Relay for cross-device counter printing, or standard browser print if the Desktop Assistant is offline).
    - **Download PDF (`PurchaseBulkBarcodeModal`)**: Exports a print-ready vector PDF (`Barcodes_<Invoice>_<W>x<H>mm.pdf` for continuous rolls or `Barcodes_<Invoice>_A4/A5.pdf` for sheets) scaled cleanly 1:1 to physical label millimeters with crisp vector Code 128/Code 39 bars; `BarcodeDesignerModal` retains `.PRN` download alongside silent print.
+3. **Barcode / Product Code Number Series (`Owner Settings → Custom Number Series → Barcode / Product Code Series` & `Store Settings → Barcode Series`)**:
+   - Supports Organization-wide defaults (`organizations.settings.barcodeSeries`) and per-store overrides (`shops.settings.barcodeSeries`) via a scope dropdown.
+   - Configurable **Category-Wise** (`FR`, `SG`, `CL`, `GL`, `SL`, `AC`) or **Single Global** series with **Prefix**, **Suffix** (e.g. `Z`, `S`, `A`), **Separator**, **Padding Digits**, and **Next #**, plus live preview badges.
+   - **Optional `Product Code` on Purchases & Imports**: Staff can enter custom product codes manually or leave `Product Code` blank; blank entries are automatically assigned collision-safe codes from the active store/organization Barcode Series.
 
 ---
 

@@ -1151,6 +1151,21 @@ export function PurchaseAddForm({
           quantity: qty,
           totalPurchasePrice: tp,
           retailPrice: Number(r.retailPrice) || 0,
+          ...(String(r.category || "").toUpperCase() === "CONTACT_LENS"
+            ? {
+                contactLensSpecs: {
+                  modality: r.modality || null,
+                  boxQuantity: r.boxQuantity || null,
+                  baseCurve: r.baseCurve || null,
+                  diameter: r.diameter || null,
+                  color: r.contactColor || r.color || null,
+                  sphere: r.sphere || null,
+                  cylinder: r.cylinder || null,
+                  axis: r.axis || null,
+                  addPower: r.addPower || null,
+                },
+              }
+            : {}),
         };
       }),
     };
@@ -1479,7 +1494,9 @@ export function PurchaseAddForm({
             <thead className="bg-slate-100 text-slate-700 font-bold text-[10px] uppercase tracking-wider border-b border-slate-200 select-none">
               <tr>
                 <th className="py-2 px-1 w-[3%] text-center border-r border-slate-200">#</th>
-                <th className="py-2 px-1.5 w-[13%] border-r border-slate-200">Product Code</th>
+                <th className="py-2 px-1.5 w-[13%] border-r border-slate-200">
+                  Product Code <span className="text-[9px] font-medium text-slate-400 normal-case">(Auto)</span>
+                </th>
                 <th className="py-2 px-1.5 w-[10%] border-r border-slate-200">Category</th>
                 <th className="py-2 px-1.5 w-[13%] border-r border-slate-200 text-left">Details</th>
                 <th className="py-2 px-1.5 w-[8%] text-right border-r border-slate-200">Base Price</th>

@@ -41,6 +41,7 @@ import { toast } from "sonner";
 import { updateOrganizationAction } from "@/actions/organization.actions";
 import { CategoryGstRatesSettings } from "@/components/shop/CategoryGstRatesSettings";
 import { DocumentSeriesSettings } from "@/components/shop/DocumentSeriesSettings";
+import { BarcodeSeriesSettings } from "@/components/owner/BarcodeSeriesSettings";
 import { offlineDB } from "@/lib/offline/db";
 import { Input } from "@/components/ui/input";
 import { getInternalShopDisplayName } from "@/utils/shop-settings";
@@ -166,6 +167,7 @@ export function OwnerSettingsClient({ organization, shops }: OwnerSettingsClient
   const [igstRate, setIgstRate] = useState("18");
   const [gstinNumber, setGstinNumber] = useState("");
   const [invoicePrefix, setInvoicePrefix] = useState("OM-INV-");
+  const [seriesTab, setSeriesTab] = useState<"document" | "barcode">("document");
   const [isSavingTax, setIsSavingTax] = useState(false);
 
   // Form states for Loyalty & Customer Groups Modal
@@ -1360,6 +1362,38 @@ export function OwnerSettingsClient({ organization, shops }: OwnerSettingsClient
 
             {/* Scrollable Content */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {/* Segmented Tab Switcher: Invoice/Document Series vs Barcode/Product Code Series */}
+              <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80 w-fit">
+                <button
+                  type="button"
+                  onClick={() => setSeriesTab("document")}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    seriesTab === "document"
+                      ? "bg-white text-[#2563eb] shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Invoice &amp; Document Series
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeriesTab("barcode")}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    seriesTab === "barcode"
+                      ? "bg-white text-[#2563eb] shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Barcode / Product Code Series
+                </button>
+              </div>
+
+              {seriesTab === "barcode" ? (
+                <BarcodeSeriesSettings
+                  onSaved={() => router.refresh()}
+                />
+              ) : (
+                <>
               {/* Branch Selector if multiple branches */}
               {shopsList.length > 1 && (
                 <div className="space-y-1.5 p-3 bg-slate-50 rounded-xl border border-slate-200/70">
@@ -1411,6 +1445,8 @@ export function OwnerSettingsClient({ organization, shops }: OwnerSettingsClient
                   />
                 );
               })()}
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -284,6 +284,9 @@ export function PurchaseAddProductModal({
     initialData?.contactColor || initialData?.color || "Clear"
   );
   const [sphere, setSphere] = useState(initialData?.sphere || "-0.00");
+  const [cylinder, setCylinder] = useState(initialData?.cylinder || "");
+  const [axis, setAxis] = useState(initialData?.axis || "");
+  const [addPower, setAddPower] = useState(initialData?.addPower || "N/A");
 
   // Accessory / Solution Specifics
   const [accessoryType, setAccessoryType] = useState(
@@ -362,6 +365,9 @@ export function PurchaseAddProductModal({
         setDiameter(initialData.diameter || "14.2");
         setContactColor(initialData.contactColor || initialData.color || "Clear");
         setSphere(initialData.sphere || "-0.00");
+        setCylinder(initialData.cylinder || "");
+        setAxis(initialData.axis || "");
+        setAddPower(initialData.addPower || "N/A");
 
         // Accessory
         setAccessoryType(
@@ -404,6 +410,9 @@ export function PurchaseAddProductModal({
         setDiameter("14.2");
         setContactColor("Clear");
         setSphere("-0.00");
+        setCylinder("");
+        setAxis("");
+        setAddPower("N/A");
         setAccessoryType("Eyeglass Case / Hard Case");
         setSizeVolume("");
         setQuantity(1);
@@ -535,12 +544,23 @@ export function PurchaseAddProductModal({
         .join(" | ");
     }
     if (cat === "CONTACT_LENS") {
+      const cleanCyl = cylinder.trim();
+      const hasCyl = Boolean(cleanCyl && !/^[-+]?0(?:\.0+)?$/.test(cleanCyl));
+      const powerParts = [
+        sphere.trim() ? `SPH:${sphere.trim()}` : "",
+        hasCyl ? `CYL:${cleanCyl}` : "",
+        hasCyl && axis.trim() ? `AXIS:${axis.trim()}°` : "",
+        addPower && addPower !== "N/A" ? `ADD:${addPower}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
       return [
         brand.trim(),
         modality,
         `BC:${baseCurve} DIA:${diameter}`,
         contactColor !== "Clear" ? contactColor : "",
-        sphere ? `SPH:${sphere}` : "",
+        hasCyl ? "TORIC" : "",
+        powerParts,
         boxQuantity ? `Pack of ${boxQuantity}` : "",
       ]
         .filter(Boolean)
@@ -558,10 +578,7 @@ export function PurchaseAddProductModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!productCode.trim()) {
-      toast.error("Product code is required.");
-      return;
-    }
+    // Product code is optional; if blank, server auto-generates from Barcode Series.
 
     if (!name.trim()) {
       toast.error("Product name is required.");
@@ -577,10 +594,23 @@ export function PurchaseAddProductModal({
       return;
     }
 
+    const catUpperCheck = selectedCategoryCode.toUpperCase();
+    const trimmedCyl = cylinder.trim();
+    const isToricEntered = Boolean(trimmedCyl && !/^[-+]?0(?:\.0+)?$/.test(trimmedCyl));
+    if (catUpperCheck === "CONTACT_LENS" && isToricEntered) {
+      const axisNum = parseInt(axis.trim(), 10);
+      if (!axis.trim() || isNaN(axisNum) || axisNum < 1 || axisNum > 180) {
+        toast.error("Please enter a valid Axis (1°–180°) for Toric contact lens CYL power.");
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const detailsStr = buildDetailsSummary() || name.trim();
       const catUpper = selectedCategoryCode.toUpperCase();
+      const finalCyl = isToricEntered ? trimmedCyl : "";
+      const finalAxis = isToricEntered ? axis.trim() : "";
 
       // If product already exists in inventory, apply directly
       if (initialData?.inventoryId) {
@@ -613,6 +643,9 @@ export function PurchaseAddProductModal({
           diameter,
           contactColor,
           sphere,
+          cylinder: finalCyl,
+          axis: finalAxis,
+          addPower: addPower || "N/A",
           accessoryType,
           sizeVolume: sizeVolume.trim(),
           unitPrice: safePurchaseRs,
@@ -672,6 +705,9 @@ export function PurchaseAddProductModal({
         diameter: catUpper === "CONTACT_LENS" ? diameter : undefined,
         contactColor: catUpper === "CONTACT_LENS" ? contactColor.trim() : undefined,
         sphere: catUpper === "CONTACT_LENS" ? sphere.trim() : undefined,
+        cylinder: catUpper === "CONTACT_LENS" ? (finalCyl || undefined) : undefined,
+        axis: catUpper === "CONTACT_LENS" ? (finalAxis || undefined) : undefined,
+        addPower: catUpper === "CONTACT_LENS" ? (addPower || "N/A") : undefined,
 
         // Accessory / Solution
         accessoryType:
@@ -725,6 +761,9 @@ export function PurchaseAddProductModal({
           diameter,
           contactColor,
           sphere,
+          cylinder: finalCyl,
+          axis: finalAxis,
+          addPower: addPower || "N/A",
           accessoryType,
           sizeVolume: sizeVolume.trim(),
           unitPrice: safePurchaseRs,
@@ -839,7 +878,7 @@ export function PurchaseAddProductModal({
               {/* Product Code */}
               <div className="col-span-12 sm:col-span-4">
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                  Product Code <span className="text-rose-500">*</span>
+                  Product Code <span className="text-[9px] font-medium text-slate-400 normal-case">(Auto if blank)</span>
                 </label>
                 <div className="relative">
                   <Input
@@ -1112,89 +1151,207 @@ export function PurchaseAddProductModal({
             )}
 
             {/* 3. CONTACT LENS SPECS */}
-            {activeCategoryCode === "CONTACT_LENS" && (
-              <div className="grid grid-cols-12 gap-2.5">
-                {/* Modality */}
-                <div className="col-span-6 sm:col-span-3">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    Modality
-                  </label>
-                  <select
-                    value={modality}
-                    onChange={(e) => setModality(e.target.value)}
-                    className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 cursor-pointer"
-                  >
-                    {CONTACT_MODALITIES.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            {activeCategoryCode === "CONTACT_LENS" && (() => {
+              const isToricActive = Boolean(
+                cylinder.trim() && !/^[-+]?0(?:\.0+)?$/.test(cylinder.trim())
+              );
+              const formatDiopter = (raw: string): string => {
+                const cleaned = raw.trim().replace(/[^\d.+-]/g, "");
+                if (!cleaned) return "";
+                const n = Number(cleaned);
+                if (!Number.isFinite(n)) return cleaned;
+                if (n === 0) return "0.00";
+                return `${n > 0 ? "+" : ""}${n.toFixed(2)}`;
+              };
 
-                {/* Pack Size */}
-                <div className="col-span-6 sm:col-span-2">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    Pack Size
-                  </label>
-                  <Input
-                    type="number"
-                    value={boxQuantity}
-                    onChange={(e) =>
-                      setBoxQuantity(parseInt(e.target.value) || 1)
-                    }
-                    className="h-8 border-slate-200 text-xs font-bold"
-                  />
-                </div>
+              return (
+                <div className="space-y-2.5">
+                  {/* Row 1: Fitting & Packaging */}
+                  <div className="grid grid-cols-12 gap-2.5">
+                    <div className="col-span-6 sm:col-span-4">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        Modality
+                      </label>
+                      <select
+                        value={modality}
+                        onChange={(e) => setModality(e.target.value)}
+                        className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 cursor-pointer"
+                      >
+                        {CONTACT_MODALITIES.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                {/* Base Curve / DIA */}
-                <div className="col-span-6 sm:col-span-3">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    BC / DIA
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      type="text"
-                      value={baseCurve}
-                      onChange={(e) => setBaseCurve(e.target.value)}
-                      className="h-8 border-slate-200 text-xs w-1/2"
-                    />
-                    <Input
-                      type="text"
-                      value={diameter}
-                      onChange={(e) => setDiameter(e.target.value)}
-                      className="h-8 border-slate-200 text-xs w-1/2"
-                    />
+                    <div className="col-span-6 sm:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        Pack Size
+                      </label>
+                      <Input
+                        type="number"
+                        min={1}
+                        value={boxQuantity}
+                        onChange={(e) =>
+                          setBoxQuantity(Math.max(1, parseInt(e.target.value) || 1))
+                        }
+                        className="h-8 border-slate-200 text-xs font-bold"
+                      />
+                    </div>
+
+                    <div className="col-span-6 sm:col-span-3">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        BC / DIA (mm)
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="8.6"
+                          value={baseCurve}
+                          onChange={(e) => setBaseCurve(e.target.value)}
+                          className="h-8 border-slate-200 text-xs w-1/2"
+                        />
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="14.2"
+                          value={diameter}
+                          onChange={(e) => setDiameter(e.target.value)}
+                          className="h-8 border-slate-200 text-xs w-1/2"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="col-span-6 sm:col-span-3">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        Color
+                      </label>
+                      <Input
+                        type="text"
+                        value={contactColor}
+                        onChange={(e) => setContactColor(e.target.value)}
+                        className="h-8 border-slate-200 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Row 2: Optical Power (SPH, CYL, AXIS, ADD) with live Toric detection */}
+                  <div className={`rounded-lg border p-2.5 transition-colors ${isToricActive ? "bg-blue-50/60 border-blue-200" : "bg-slate-50/70 border-slate-200"}`}>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">
+                        Contact Lens Power (Spherical / Toric)
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          isToricActive
+                            ? "bg-blue-50 text-[#2563eb] border-blue-200"
+                            : "bg-white text-slate-500 border-slate-200"
+                        }`}
+                      >
+                        {isToricActive ? "Toric (Astigmatism)" : "Spherical"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2.5">
+                      {/* SPH */}
+                      <div className="col-span-6 sm:col-span-3">
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Power (SPH)
+                        </label>
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="-2.00"
+                          value={sphere}
+                          onChange={(e) => setSphere(e.target.value)}
+                          onBlur={(e) => {
+                            const formatted = formatDiopter(e.target.value);
+                            if (formatted !== "") setSphere(formatted);
+                          }}
+                          className="h-8 bg-white border-slate-200 text-xs font-mono font-bold"
+                        />
+                      </div>
+
+                      {/* CYL (Toric Power) */}
+                      <div className="col-span-6 sm:col-span-3">
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          CYL <span className="text-[9px] font-semibold text-slate-400 normal-case">(Toric)</span>
+                        </label>
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="-0.75"
+                          value={cylinder}
+                          onChange={(e) => setCylinder(e.target.value)}
+                          onBlur={(e) => {
+                            const val = e.target.value.trim();
+                            if (!val) {
+                              setCylinder("");
+                              setAxis("");
+                              return;
+                            }
+                            const formatted = formatDiopter(val);
+                            setCylinder(formatted);
+                            if (/^[-+]?0(?:\.0+)?$/.test(formatted)) {
+                              setAxis("");
+                            }
+                          }}
+                          className="h-8 bg-white border-slate-200 text-xs font-mono font-bold"
+                        />
+                      </div>
+
+                      {/* AXIS (1°–180°, active for Toric) */}
+                      <div className="col-span-6 sm:col-span-3">
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Axis <span className="text-[9px] font-semibold text-slate-400 normal-case">(1–180°)</span>
+                          {isToricActive && <span className="text-rose-500 ml-0.5">*</span>}
+                        </label>
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder={isToricActive ? "180" : "—"}
+                          maxLength={3}
+                          value={axis}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, "");
+                            setAxis(digits);
+                          }}
+                          onBlur={() => {
+                            if (!axis.trim()) return;
+                            const num = parseInt(axis, 10);
+                            if (!isNaN(num)) {
+                              setAxis(String(Math.max(1, Math.min(180, num))));
+                            }
+                          }}
+                          className={`h-8 bg-white text-xs font-mono font-bold ${
+                            isToricActive ? "border-blue-300 focus-visible:ring-[#2563eb]" : "border-slate-200"
+                          }`}
+                        />
+                      </div>
+
+                      {/* ADD (Multifocal) */}
+                      <div className="col-span-6 sm:col-span-3">
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          ADD <span className="text-[9px] font-semibold text-slate-400 normal-case">(Multifocal)</span>
+                        </label>
+                        <select
+                          value={addPower}
+                          onChange={(e) => setAddPower(e.target.value)}
+                          className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 cursor-pointer"
+                        >
+                          <option value="N/A">N/A</option>
+                          <option value="Low">Low (+0.75 to +1.25)</option>
+                          <option value="Medium">Medium (+1.50 to +1.75)</option>
+                          <option value="High">High (+2.00 to +2.50)</option>
+                        </select>
+                      </div>
+                    </div>
                   </div>
                 </div>
-
-                {/* Color */}
-                <div className="col-span-6 sm:col-span-2">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    Color
-                  </label>
-                  <Input
-                    type="text"
-                    value={contactColor}
-                    onChange={(e) => setContactColor(e.target.value)}
-                    className="h-8 border-slate-200 text-xs"
-                  />
-                </div>
-
-                {/* Sphere */}
-                <div className="col-span-6 sm:col-span-2">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    Power (SPH)
-                  </label>
-                  <Input
-                    type="text"
-                    value={sphere}
-                    onChange={(e) => setSphere(e.target.value)}
-                    className="h-8 border-slate-200 text-xs"
-                  />
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* 4. ACCESSORIES / SOLUTIONS / OTHER */}
             {(activeCategoryCode === "ACCESSORY" ||

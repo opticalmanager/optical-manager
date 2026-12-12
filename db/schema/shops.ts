@@ -103,6 +103,7 @@ export const shops = pgTable("shops", {
     documentSeries?: DocumentSeriesSettings;
     socialReviewLinks?: SocialReviewLinksSettings;
     customization?: any;
+    barcodeSeries?: any;
   }>().default({}),
 
   createdAt: timestamp("created_at", { withTimezone: true })
