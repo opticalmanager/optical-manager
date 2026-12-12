@@ -37,6 +37,13 @@ import {
   summarizeInvoiceLineItems,
   type GSTInvoiceLineItem,
 } from "@/lib/gst-report-helpers";
+import {
+  normalizeSalespersonName,
+  resolvePreferredDisplayName,
+  decodeSalespersonKey,
+  UNASSIGNED_SALESPERSON_KEY,
+  UNASSIGNED_SALESPERSON_LABEL,
+} from "@/lib/salesmen-report";
 
 export interface ReportDateRange {
   startDate?: string;
@@ -2056,6 +2063,542 @@ export interface ReportExportPayload extends ReportExportSheet {
   extraSheets?: ReportExportSheet[];
 }
 
+export interface SalespersonSummaryRow {
+  key: string;
+  salespersonName: string;
+  isUnassigned: boolean;
+  invoiceCount: number;
+  itemsSold: number;
+  totalSales: number;
+  subtotal: number;
+  totalDiscount: number;
+  totalTax: number;
+  amountCollected: number;
+  balanceDue: number;
+  avgOrderValue: number;
+  salesSharePercent: number;
+  lastSaleDate: Date | null;
+  shopNames: string[];
+}
+
+export interface SalesmenReportData {
+  totalSales: number;
+  totalInvoices: number;
+  totalItemsSold: number;
+  totalCollected: number;
+  totalDue: number;
+  totalDiscount: number;
+  activeSalesmenCount: number;
+  unassignedCount: number;
+  unassignedSales: number;
+  salesmen: SalespersonSummaryRow[];
+}
+
+export interface SalespersonInvoiceDetail {
+  invoiceId: string;
+  invoiceNumber: string;
+  invoiceDate: Date;
+  customerId: string;
+  customerName: string;
+  customerPhone: string | null;
+  shopId: string;
+  shopName: string;
+  soldByRaw: string | null;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  amountPaid: number;
+  balanceDue: number;
+  paymentMethod: string;
+  status: string;
+  itemsCount: number;
+  lineItems: GSTInvoiceLineItem[];
+}
+
+export interface SalespersonDetailReportData {
+  key: string;
+  salespersonName: string;
+  isUnassigned: boolean;
+  totalSales: number;
+  totalSubtotal: number;
+  totalDiscount: number;
+  totalTax: number;
+  totalCollected: number;
+  totalDue: number;
+  invoiceCount: number;
+  itemsSold: number;
+  avgOrderValue: number;
+  shopNames: string[];
+  categoryBreakdown: { category: string; quantity: number; revenue: number }[];
+  paymentBreakdown: { method: string; count: number; amount: number }[];
+  invoices: SalespersonInvoiceDetail[];
+}
+
+/**
+ * Salesmen Summary Report — aggregates invoice totals strictly from `invoices.soldBy`
+ * (the staff field entered during billing). Blank entries stay grouped under
+ * `Unassigned (No Staff Entered)` rather than attributing to the logged-in manager.
+ */
+export async function getSalesmenReport(
+  shopId: string,
+  startDate?: string,
+  endDate?: string,
+  organizationId?: string
+): Promise<SalesmenReportData> {
+  const { start, end } = getStartAndEndDates(startDate, endDate);
+
+  const rawInvoices = await db
+    .select({
+      id: invoices.id,
+      soldBy: invoices.soldBy,
+      subtotal: invoices.subtotal,
+      discount: invoices.discount,
+      tax: invoices.tax,
+      total: invoices.total,
+      amountPaid: invoices.amountPaid,
+      balanceDue: invoices.balanceDue,
+      createdAt: invoices.createdAt,
+      shopName: shops.name,
+    })
+    .from(invoices)
+    .innerJoin(shops, eq(invoices.shopId, shops.id))
+    .where(
+      and(
+        getShopFilter(invoices.shopId, invoices.organizationId, shopId, organizationId),
+        gte(invoices.createdAt, start),
+        lte(invoices.createdAt, end),
+        ne(invoices.status, "CANCELLED"),
+        isNull(invoices.deletedAt)
+      )
+    )
+    .orderBy(desc(invoices.createdAt));
+
+  if (rawInvoices.length === 0) {
+    return {
+      totalSales: 0,
+      totalInvoices: 0,
+      totalItemsSold: 0,
+      totalCollected: 0,
+      totalDue: 0,
+      totalDiscount: 0,
+      activeSalesmenCount: 0,
+      unassignedCount: 0,
+      unassignedSales: 0,
+      salesmen: [],
+    };
+  }
+
+  const invoiceIds = rawInvoices.map((i) => i.id);
+  const itemQtyRows = await db
+    .select({
+      invoiceId: invoiceItems.invoiceId,
+      qty: sql<number>`coalesce(sum(${invoiceItems.quantity}), 0)::int`,
+    })
+    .from(invoiceItems)
+    .where(inArray(invoiceItems.invoiceId, invoiceIds))
+    .groupBy(invoiceItems.invoiceId);
+
+  const qtyByInvoice = new Map<string, number>();
+  for (const row of itemQtyRows) {
+    qtyByInvoice.set(row.invoiceId, Number(row.qty || 0));
+  }
+
+  interface Accumulator {
+    key: string;
+    isUnassigned: boolean;
+    variantCounts: Map<string, number>;
+    fallbackName: string;
+    invoiceCount: number;
+    itemsSold: number;
+    totalSales: number;
+    subtotal: number;
+    totalDiscount: number;
+    totalTax: number;
+    amountCollected: number;
+    balanceDue: number;
+    lastSaleDate: Date | null;
+    shopNames: Set<string>;
+  }
+
+  const grouped = new Map<string, Accumulator>();
+  let totalSales = 0;
+  let totalItemsSold = 0;
+  let totalCollected = 0;
+  let totalDue = 0;
+  let totalDiscount = 0;
+
+  for (const inv of rawInvoices) {
+    const norm = normalizeSalespersonName(inv.soldBy);
+    let acc = grouped.get(norm.key);
+    if (!acc) {
+      acc = {
+        key: norm.key,
+        isUnassigned: norm.isUnassigned,
+        variantCounts: new Map(),
+        fallbackName: norm.displayName,
+        invoiceCount: 0,
+        itemsSold: 0,
+        totalSales: 0,
+        subtotal: 0,
+        totalDiscount: 0,
+        totalTax: 0,
+        amountCollected: 0,
+        balanceDue: 0,
+        lastSaleDate: null,
+        shopNames: new Set(),
+      };
+      grouped.set(norm.key, acc);
+    }
+
+    acc.variantCounts.set(
+      norm.displayName,
+      (acc.variantCounts.get(norm.displayName) || 0) + 1
+    );
+
+    const invTotal = parseFloat(inv.total) || 0;
+    const invSub = parseFloat(inv.subtotal) || 0;
+    const invDisc = parseFloat(inv.discount) || 0;
+    const invTax = parseFloat(inv.tax) || 0;
+    const invPaid = parseFloat(inv.amountPaid) || 0;
+    const invDue = parseFloat(inv.balanceDue) || 0;
+    const invQty = qtyByInvoice.get(inv.id) || 0;
+
+    acc.invoiceCount += 1;
+    acc.itemsSold += invQty;
+    acc.totalSales += invTotal;
+    acc.subtotal += invSub;
+    acc.totalDiscount += invDisc;
+    acc.totalTax += invTax;
+    acc.amountCollected += invPaid;
+    acc.balanceDue += invDue;
+    if (!acc.lastSaleDate || inv.createdAt > acc.lastSaleDate) {
+      acc.lastSaleDate = inv.createdAt;
+    }
+    if (inv.shopName) {
+      acc.shopNames.add(inv.shopName);
+    }
+
+    totalSales += invTotal;
+    totalItemsSold += invQty;
+    totalCollected += invPaid;
+    totalDue += invDue;
+    totalDiscount += invDisc;
+  }
+
+  let activeSalesmenCount = 0;
+  let unassignedCount = 0;
+  let unassignedSales = 0;
+
+  const salesmen: SalespersonSummaryRow[] = Array.from(grouped.values())
+    .map((acc) => {
+      if (acc.isUnassigned) {
+        unassignedCount = acc.invoiceCount;
+        unassignedSales = acc.totalSales;
+      } else {
+        activeSalesmenCount += 1;
+      }
+      const salespersonName = acc.isUnassigned
+        ? UNASSIGNED_SALESPERSON_LABEL
+        : resolvePreferredDisplayName(acc.variantCounts, acc.fallbackName);
+
+      return {
+        key: acc.key,
+        salespersonName,
+        isUnassigned: acc.isUnassigned,
+        invoiceCount: acc.invoiceCount,
+        itemsSold: acc.itemsSold,
+        totalSales: acc.totalSales,
+        subtotal: acc.subtotal,
+        totalDiscount: acc.totalDiscount,
+        totalTax: acc.totalTax,
+        amountCollected: acc.amountCollected,
+        balanceDue: acc.balanceDue,
+        avgOrderValue: acc.invoiceCount > 0 ? acc.totalSales / acc.invoiceCount : 0,
+        salesSharePercent: totalSales > 0 ? (acc.totalSales / totalSales) * 100 : 0,
+        lastSaleDate: acc.lastSaleDate,
+        shopNames: Array.from(acc.shopNames).sort(),
+      };
+    })
+    .sort((a, b) => {
+      if (a.isUnassigned !== b.isUnassigned) return a.isUnassigned ? 1 : -1;
+      return b.totalSales - a.totalSales;
+    });
+
+  return {
+    totalSales,
+    totalInvoices: rawInvoices.length,
+    totalItemsSold,
+    totalCollected,
+    totalDue,
+    totalDiscount,
+    activeSalesmenCount,
+    unassignedCount,
+    unassignedSales,
+    salesmen,
+  };
+}
+
+/**
+ * Detailed report for a single salesperson (or Unassigned counter bills),
+ * returning full invoice ledger, itemized line items (with Category & HSN),
+ * category breakdown, and payment mode breakdown.
+ */
+export async function getSalespersonDetailReport(
+  shopId: string,
+  rawSalespersonParam: string,
+  startDate?: string,
+  endDate?: string,
+  organizationId?: string
+): Promise<SalespersonDetailReportData> {
+  const { start, end } = getStartAndEndDates(startDate, endDate);
+  const targetKey = decodeSalespersonKey(rawSalespersonParam);
+  const isUnassigned = targetKey === UNASSIGNED_SALESPERSON_KEY;
+
+  const rawInvoices = await db
+    .select({
+      id: invoices.id,
+      invoiceNumber: invoices.invoiceNumber,
+      createdAt: invoices.createdAt,
+      subtotal: invoices.subtotal,
+      discount: invoices.discount,
+      tax: invoices.tax,
+      total: invoices.total,
+      amountPaid: invoices.amountPaid,
+      balanceDue: invoices.balanceDue,
+      paymentMethod: invoices.paymentMethod,
+      status: invoices.status,
+      soldBy: invoices.soldBy,
+      customerId: invoices.customerId,
+      customerName: customers.fullName,
+      customerPhone: customers.phone,
+      shopId: invoices.shopId,
+      shopName: shops.name,
+    })
+    .from(invoices)
+    .innerJoin(customers, eq(invoices.customerId, customers.id))
+    .innerJoin(shops, eq(invoices.shopId, shops.id))
+    .where(
+      and(
+        getShopFilter(invoices.shopId, invoices.organizationId, shopId, organizationId),
+        gte(invoices.createdAt, start),
+        lte(invoices.createdAt, end),
+        ne(invoices.status, "CANCELLED"),
+        isNull(invoices.deletedAt)
+      )
+    )
+    .orderBy(desc(invoices.createdAt));
+
+  const matchedInvoices = rawInvoices.filter(
+    (inv) => normalizeSalespersonName(inv.soldBy).key === targetKey
+  );
+
+  const variantCounts = new Map<string, number>();
+  for (const inv of matchedInvoices) {
+    const norm = normalizeSalespersonName(inv.soldBy);
+    variantCounts.set(
+      norm.displayName,
+      (variantCounts.get(norm.displayName) || 0) + 1
+    );
+  }
+
+  let fallbackName = rawSalespersonParam;
+  try {
+    fallbackName = decodeURIComponent(rawSalespersonParam).replace(/\s+/g, " ").trim();
+  } catch {
+    fallbackName = rawSalespersonParam.trim();
+  }
+  const salespersonName = isUnassigned
+    ? UNASSIGNED_SALESPERSON_LABEL
+    : resolvePreferredDisplayName(variantCounts, fallbackName || "Salesperson");
+
+  if (matchedInvoices.length === 0) {
+    return {
+      key: targetKey,
+      salespersonName,
+      isUnassigned,
+      totalSales: 0,
+      totalSubtotal: 0,
+      totalDiscount: 0,
+      totalTax: 0,
+      totalCollected: 0,
+      totalDue: 0,
+      invoiceCount: 0,
+      itemsSold: 0,
+      avgOrderValue: 0,
+      shopNames: [],
+      categoryBreakdown: [],
+      paymentBreakdown: [],
+      invoices: [],
+    };
+  }
+
+  const matchedIds = matchedInvoices.map((i) => i.id);
+  const rawItems = await db
+    .select({
+      invoiceId: invoiceItems.invoiceId,
+      description: invoiceItems.description,
+      quantity: invoiceItems.quantity,
+      unitPrice: invoiceItems.unitPrice,
+      subtotal: invoiceItems.subtotal,
+      discountAmount: invoiceItems.discountAmount,
+      cgstPercent: invoiceItems.cgstPercent,
+      cgstAmount: invoiceItems.cgstAmount,
+      sgstPercent: invoiceItems.sgstPercent,
+      sgstAmount: invoiceItems.sgstAmount,
+      igstPercent: invoiceItems.igstPercent,
+      igstAmount: invoiceItems.igstAmount,
+      hsnCode: inventory.hsnCode,
+      category: inventory.category,
+    })
+    .from(invoiceItems)
+    .leftJoin(inventory, eq(invoiceItems.inventoryId, inventory.id))
+    .where(inArray(invoiceItems.invoiceId, matchedIds));
+
+  const itemsByInvoice = new Map<string, GSTInvoiceLineItem[]>();
+  const categoryMap = new Map<string, { quantity: number; revenue: number }>();
+  let totalItemsSold = 0;
+
+  for (const it of rawItems) {
+    const sub = parseFloat(it.subtotal) || 0;
+    const disc = parseFloat(it.discountAmount) || 0;
+    const taxable = Math.max(0, sub - disc);
+    const cgst = parseFloat(it.cgstAmount) || 0;
+    const sgst = parseFloat(it.sgstAmount) || 0;
+    const igst = parseFloat(it.igstAmount) || 0;
+    const totalTax = cgst + sgst + igst;
+    const qty = it.quantity || 1;
+    const unitPrice = parseFloat(it.unitPrice) || (qty > 0 ? sub / qty : sub);
+    const hsnKey = (it.hsnCode || "").trim() || "N/A";
+    const resolvedCategory = formatReportItemCategory(
+      it.category,
+      it.description,
+      hsnKey === "N/A" ? null : hsnKey
+    );
+    const cgstPct = parseFloat(it.cgstPercent) || 0;
+    const sgstPct = parseFloat(it.sgstPercent) || 0;
+    const igstPct = parseFloat(it.igstPercent) || 0;
+    const gstRatePercent = Math.round(igstPct > 0 ? igstPct : cgstPct + sgstPct);
+    const lineTotal = taxable + totalTax;
+
+    const line: GSTInvoiceLineItem = {
+      description: it.description || "Optical Item",
+      category: resolvedCategory,
+      hsnCode: hsnKey,
+      quantity: qty,
+      unitPrice,
+      discountAmount: disc,
+      taxableValue: taxable,
+      gstRatePercent,
+      cgstAmount: cgst,
+      sgstAmount: sgst,
+      igstAmount: igst,
+      totalTax,
+      lineTotal,
+    };
+
+    const existingList = itemsByInvoice.get(it.invoiceId) || [];
+    existingList.push(line);
+    itemsByInvoice.set(it.invoiceId, existingList);
+
+    const catAgg = categoryMap.get(resolvedCategory) || { quantity: 0, revenue: 0 };
+    catAgg.quantity += qty;
+    catAgg.revenue += lineTotal;
+    categoryMap.set(resolvedCategory, catAgg);
+    totalItemsSold += qty;
+  }
+
+  let totalSales = 0;
+  let totalSubtotal = 0;
+  let totalDiscount = 0;
+  let totalTax = 0;
+  let totalCollected = 0;
+  let totalDue = 0;
+  const shopNamesSet = new Set<string>();
+  const paymentMap = new Map<string, { count: number; amount: number }>();
+
+  const detailedInvoices: SalespersonInvoiceDetail[] = matchedInvoices.map((inv) => {
+    const lineItems = itemsByInvoice.get(inv.id) || [];
+    const sub = parseFloat(inv.subtotal) || 0;
+    const disc = parseFloat(inv.discount) || 0;
+    const tax = parseFloat(inv.tax) || 0;
+    const total = parseFloat(inv.total) || 0;
+    const paid = parseFloat(inv.amountPaid) || 0;
+    const due = parseFloat(inv.balanceDue) || 0;
+    const method = inv.paymentMethod || "CASH";
+
+    totalSales += total;
+    totalSubtotal += sub;
+    totalDiscount += disc;
+    totalTax += tax;
+    totalCollected += paid;
+    totalDue += due;
+    if (inv.shopName) shopNamesSet.add(inv.shopName);
+
+    const pAgg = paymentMap.get(method) || { count: 0, amount: 0 };
+    pAgg.count += 1;
+    pAgg.amount += paid > 0 ? paid : total;
+    paymentMap.set(method, pAgg);
+
+    return {
+      invoiceId: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      invoiceDate: inv.createdAt,
+      customerId: inv.customerId,
+      customerName: inv.customerName,
+      customerPhone: inv.customerPhone,
+      shopId: inv.shopId,
+      shopName: inv.shopName,
+      soldByRaw: inv.soldBy,
+      subtotal: sub,
+      discount: disc,
+      tax,
+      total,
+      amountPaid: paid,
+      balanceDue: due,
+      paymentMethod: method,
+      status: inv.status,
+      itemsCount: lineItems.reduce((sum, li) => sum + li.quantity, 0),
+      lineItems,
+    };
+  });
+
+  const categoryBreakdown = Array.from(categoryMap.entries())
+    .map(([category, val]) => ({
+      category,
+      quantity: val.quantity,
+      revenue: val.revenue,
+    }))
+    .sort((a, b) => b.revenue - a.revenue);
+
+  const paymentBreakdown = Array.from(paymentMap.entries())
+    .map(([method, val]) => ({
+      method,
+      count: val.count,
+      amount: val.amount,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  return {
+    key: targetKey,
+    salespersonName,
+    isUnassigned,
+    totalSales,
+    totalSubtotal,
+    totalDiscount,
+    totalTax,
+    totalCollected,
+    totalDue,
+    invoiceCount: detailedInvoices.length,
+    itemsSold: totalItemsSold,
+    avgOrderValue: detailedInvoices.length > 0 ? totalSales / detailedInvoices.length : 0,
+    shopNames: Array.from(shopNamesSet).sort(),
+    categoryBreakdown,
+    paymentBreakdown,
+    invoices: detailedInvoices,
+  };
+}
+
 /**
  * Single source of truth payload builder for both CSV and Excel exports.
  */
@@ -2065,7 +2608,8 @@ export async function getReportExportPayload(
   startDate?: string,
   endDate?: string,
   organizationId?: string,
-  origin: string = ""
+  origin: string = "",
+  salespersonKey?: string
 ): Promise<ReportExportPayload> {
   const normType = reportType.toLowerCase();
 
@@ -2595,6 +3139,146 @@ export async function getReportExportPayload(
       i.daysInStock,
     ]);
     return { sheetName: "Dead Stock Audit", headers, rows };
+  } else if (normType === "salesmen") {
+    const data = await getSalesmenReport(shopId, startDate, endDate, organizationId);
+    const headers = [
+      "Salesperson Name",
+      "Attribution Type",
+      "Invoices",
+      "Items Sold",
+      "Total Sales (₹)",
+      "Sales Share (%)",
+      "Avg Bill Value (₹)",
+      "Total Discount (₹)",
+      "Total Tax (₹)",
+      "Amount Collected (₹)",
+      "Balance Due (₹)",
+      "Branches",
+      "Last Sale Date",
+    ];
+    const rows = data.salesmen.map((s) => [
+      s.salespersonName,
+      s.isUnassigned ? "Unassigned" : "Sold By Field",
+      s.invoiceCount,
+      s.itemsSold,
+      parseFloat(s.totalSales.toFixed(2)),
+      parseFloat(s.salesSharePercent.toFixed(2)),
+      parseFloat(s.avgOrderValue.toFixed(2)),
+      parseFloat(s.totalDiscount.toFixed(2)),
+      parseFloat(s.totalTax.toFixed(2)),
+      parseFloat(s.amountCollected.toFixed(2)),
+      parseFloat(s.balanceDue.toFixed(2)),
+      s.shopNames.join(", ") || "—",
+      s.lastSaleDate ? formatDateOfSale(s.lastSaleDate) : "—",
+    ]);
+    return { sheetName: "Salesmen Report", headers, rows };
+  } else if (normType === "salesperson" && salespersonKey) {
+    const data = await getSalespersonDetailReport(
+      shopId,
+      salespersonKey,
+      startDate,
+      endDate,
+      organizationId
+    );
+    const headers = [
+      "Date of Sale",
+      "Invoice No",
+      "Branch",
+      "Customer Name",
+      "Phone",
+      "Products Sold",
+      "Categories",
+      "HSN Codes",
+      "Items Qty",
+      "Subtotal (₹)",
+      "Discount (₹)",
+      "GST / Tax (₹)",
+      "Total Amount (₹)",
+      "Amount Paid (₹)",
+      "Balance Due (₹)",
+      "Payment Mode",
+      "Status",
+      "Public Invoice Link",
+    ];
+    const rows = data.invoices.map((inv) => {
+      const summary = summarizeInvoiceLineItems(inv.lineItems);
+      return [
+        formatDateOfSale(inv.invoiceDate),
+        inv.invoiceNumber,
+        inv.shopName,
+        inv.customerName,
+        inv.customerPhone || "N/A",
+        summary.productsSummary,
+        summary.categoriesSummary,
+        summary.hsnSummary,
+        inv.itemsCount,
+        parseFloat(inv.subtotal.toFixed(2)),
+        parseFloat(inv.discount.toFixed(2)),
+        parseFloat(inv.tax.toFixed(2)),
+        parseFloat(inv.total.toFixed(2)),
+        parseFloat(inv.amountPaid.toFixed(2)),
+        parseFloat(inv.balanceDue.toFixed(2)),
+        inv.paymentMethod,
+        inv.status,
+        getLivePublicInvoiceUrl(inv.invoiceId, origin),
+      ];
+    });
+    const itemHeaders = [
+      "Date of Sale",
+      "Invoice No",
+      "Branch",
+      "Customer Name",
+      "Product / Item Sold",
+      "Category",
+      "HSN Code",
+      "Qty",
+      "Unit Rate (₹)",
+      "Discount (₹)",
+      "Taxable Value (₹)",
+      "GST Rate (%)",
+      "CGST (₹)",
+      "SGST (₹)",
+      "IGST (₹)",
+      "Total Tax (₹)",
+      "Line Total (₹)",
+    ];
+    const itemRows: (string | number)[][] = [];
+    for (const inv of data.invoices) {
+      const dateStr = formatDateOfSale(inv.invoiceDate);
+      for (const item of inv.lineItems) {
+        itemRows.push([
+          dateStr,
+          inv.invoiceNumber,
+          inv.shopName,
+          inv.customerName,
+          item.description,
+          item.category,
+          item.hsnCode,
+          item.quantity,
+          parseFloat(item.unitPrice.toFixed(2)),
+          parseFloat(item.discountAmount.toFixed(2)),
+          parseFloat(item.taxableValue.toFixed(2)),
+          item.gstRatePercent,
+          parseFloat(item.cgstAmount.toFixed(2)),
+          parseFloat(item.sgstAmount.toFixed(2)),
+          parseFloat(item.igstAmount.toFixed(2)),
+          parseFloat(item.totalTax.toFixed(2)),
+          parseFloat(item.lineTotal.toFixed(2)),
+        ]);
+      }
+    }
+    return {
+      sheetName: `${data.salespersonName} Invoices`.slice(0, 31),
+      headers,
+      rows,
+      extraSheets: [
+        {
+          sheetName: "Products Sold Breakdown",
+          headers: itemHeaders,
+          rows: itemRows,
+        },
+      ],
+    };
   }
 
   return { sheetName: "Report", headers: ["Status"], rows: [["No data available"]] };
@@ -2610,7 +3294,8 @@ export async function exportReportToCSV(
   startDate?: string,
   endDate?: string,
   organizationId?: string,
-  origin: string = ""
+  origin: string = "",
+  salespersonKey?: string
 ): Promise<string> {
   const { headers, rows } = await getReportExportPayload(
     shopId,
@@ -2618,7 +3303,8 @@ export async function exportReportToCSV(
     startDate,
     endDate,
     organizationId,
-    origin
+    origin,
+    salespersonKey
   );
 
   const escapeCSV = (str: any) => sanitizeCSVValue(str);
@@ -2641,7 +3327,8 @@ export async function exportReportToExcel(
   startDate?: string,
   endDate?: string,
   organizationId?: string,
-  origin: string = ""
+  origin: string = "",
+  salespersonKey?: string
 ): Promise<Buffer> {
   const payload = await getReportExportPayload(
     shopId,
@@ -2649,7 +3336,8 @@ export async function exportReportToExcel(
     startDate,
     endDate,
     organizationId,
-    origin
+    origin,
+    salespersonKey
   );
 
   const sheetsToWrite: ReportExportSheet[] = [

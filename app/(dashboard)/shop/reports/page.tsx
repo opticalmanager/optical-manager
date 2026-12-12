@@ -10,7 +10,8 @@ import {
   getOutstandingDuesReport,
   getDeadStockReport,
   getCreditNotesReport,
-  getDocumentSummary
+  getDocumentSummary,
+  getSalesmenReport
 } from "@/services/report.service";
 import { getShopById } from "@/services/shop.service";
 import { hasModulePermission } from "@/utils/permissions";
@@ -91,7 +92,8 @@ export default async function ShopReportsPage({ searchParams }: PageProps) {
     duesData,
     deadStockData,
     creditNotesData,
-    documentSummaryData
+    documentSummaryData,
+    salesmenData
   ] = await Promise.all([
     getSalesSummaryReport(shopId, from, to),
     getItemWiseReport(shopId, from, to),
@@ -103,12 +105,14 @@ export default async function ShopReportsPage({ searchParams }: PageProps) {
     getOutstandingDuesReport(shopId),
     getDeadStockReport(shopId),
     getCreditNotesReport(shopId, from, to),
-    getDocumentSummary(shopId, from, to)
+    getDocumentSummary(shopId, from, to),
+    getSalesmenReport(shopId, from, to)
   ]);
 
   return (
     <ReportsClient
       shopId={shopId}
+      basePath="/shop/reports"
       salesData={salesData}
       itemData={itemData}
       gstData={gstData}
@@ -120,6 +124,7 @@ export default async function ShopReportsPage({ searchParams }: PageProps) {
       deadStockData={deadStockData}
       creditNotesData={creditNotesData}
       documentSummaryData={documentSummaryData}
+      salesmenData={salesmenData}
       autoReportSchedule={autoReportSchedule}
       initialFrom={from}
       initialTo={to}

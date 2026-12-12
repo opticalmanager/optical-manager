@@ -11,7 +11,8 @@ import {
   getOutstandingDuesReport,
   getDeadStockReport,
   getCreditNotesReport,
-  getDocumentSummary
+  getDocumentSummary,
+  getSalesmenReport
 } from "@/services/report.service";
 import { OwnerReportsClient } from "@/components/owner/OwnerReportsClient";
 import { db } from "@/lib/drizzle";
@@ -72,6 +73,18 @@ export default async function OwnerReportsPage({ searchParams }: PageProps) {
   let deadStockData: any = { totalDeadStockQty: 0, totalDeadStockValue: 0, rows: [] };
   let creditNotesData: any = { totalNotes: 0, registeredCount: 0, unregisteredCount: 0, totalRefundValue: 0, notes: [] };
   let documentSummaryData: any = { rows: [], hasGaps: false };
+  let salesmenData: any = {
+    totalSales: 0,
+    totalInvoices: 0,
+    totalItemsSold: 0,
+    totalCollected: 0,
+    totalDue: 0,
+    totalDiscount: 0,
+    activeSalesmenCount: 0,
+    unassignedCount: 0,
+    unassignedSales: 0,
+    salesmen: [],
+  };
 
   try {
     const timeoutPromise = new Promise<never>((_, reject) =>
@@ -91,7 +104,8 @@ export default async function OwnerReportsPage({ searchParams }: PageProps) {
         dueData,
         deadData,
         cnData,
-        docData
+        docData,
+        smData
       ],
     ] = await Promise.race([
       Promise.all([
@@ -116,6 +130,7 @@ export default async function OwnerReportsPage({ searchParams }: PageProps) {
           getDeadStockReport(currentShopId, user.organizationId),
           getCreditNotesReport(currentShopId, from, to, user.organizationId),
           getDocumentSummary(currentShopId, from, to, user.organizationId),
+          getSalesmenReport(currentShopId, from, to, user.organizationId),
         ]),
       ]),
       timeoutPromise,
@@ -133,6 +148,7 @@ export default async function OwnerReportsPage({ searchParams }: PageProps) {
     deadStockData = deadData || deadStockData;
     creditNotesData = cnData || creditNotesData;
     documentSummaryData = docData || documentSummaryData;
+    salesmenData = smData || salesmenData;
   } catch (err) {
     // Graceful offline fallback
   }
@@ -152,6 +168,7 @@ export default async function OwnerReportsPage({ searchParams }: PageProps) {
       deadStockData={deadStockData}
       creditNotesData={creditNotesData}
       documentSummaryData={documentSummaryData}
+      salesmenData={salesmenData}
       initialFrom={from}
       initialTo={to}
     />

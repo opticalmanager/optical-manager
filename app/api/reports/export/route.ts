@@ -23,6 +23,7 @@ export async function GET(request: Request) {
     const startDate = searchParams.get("from") || searchParams.get("date") || undefined;
     const endDate = searchParams.get("to") || undefined;
     const requestedShopId = searchParams.get("shopId");
+    const salespersonKey = searchParams.get("salesperson") || undefined;
 
     // Resolve target shop ID
     let targetShopId = user.shopId || "all";
@@ -47,6 +48,14 @@ export async function GET(request: Request) {
       baseFilename = `Credit-Notes-${startDate || "all"}-to-${endDate || "all"}`;
     } else if (reportType === "docsummary") {
       baseFilename = `Document-Summary-${startDate || "all"}-to-${endDate || "all"}`;
+    } else if (reportType === "salesmen") {
+      baseFilename = `Salesmen-Report-${startDate || "all"}-to-${endDate || "all"}`;
+    } else if (reportType === "salesperson") {
+      const safeName = (salespersonKey || "staff")
+        .replace(/[^a-zA-Z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40) || "staff";
+      baseFilename = `Salesman-${safeName}-${startDate || "all"}-to-${endDate || "all"}`;
     }
 
     if (format === "xlsx" || format === "excel") {
@@ -56,7 +65,8 @@ export async function GET(request: Request) {
         startDate,
         endDate,
         user.organizationId || undefined,
-        origin
+        origin,
+        salespersonKey
       );
 
       return new Response(new Uint8Array(excelBuffer), {
@@ -78,7 +88,8 @@ export async function GET(request: Request) {
       startDate,
       endDate,
       user.organizationId || undefined,
-      origin
+      origin,
+      salespersonKey
     );
 
     return new Response(csvData, {

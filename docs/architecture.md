@@ -738,3 +738,19 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 - **2-Sheet B2B & B2C Excel Workbooks (`services/report.service.ts` -> `exportReportToExcel`)**:
   - **Sheet 1 (`B2B Invoices` / `B2C Invoices`)**: Invoice-level GST register with `Products Sold`, `Categories`, and `HSN Codes` summary columns alongside exact invoice totals (zero double-counting).
   - **Sheet 2 (`B2B Products & HSN` / `B2C Products & HSN`)**: Line-item breakdown with 1 row per product sold including `Product / Item Sold`, `Category` (resolved via `formatReportItemCategory` from `inventory.category` or HSN/description fallback for custom items), `HSN Code`, `Qty`, `Unit Rate (₹)`, `Discount (₹)`, `Taxable Value (₹)`, `GST Rate (%)`, `CGST (₹)`, `SGST (₹)`, `IGST (₹)`, `Total Tax (₹)`, and `Line Total (₹)`.
+
+
+---
+
+## Salesmen Report & Detailed Salesperson Ledger
+
+- **Attribution Logic (`lib/salesmen-report.ts`)**:
+  - Aggregates invoices strictly from `invoices.soldBy` (entered during billing), normalizing whitespace/casing (`normalizeSalespersonName`) and picking the most frequent capitalization (`resolvePreferredDisplayName`).
+  - Never substitutes the logged-in store manager's name; blank/placeholder entries stay explicitly grouped under `Unassigned (No Staff Entered)` (`__unassigned__`).
+- **Service & Exports (`services/report.service.ts`, `app/api/reports/export/route.ts`)**:
+  - `getSalesmenReport()` aggregates total sales, invoice count, units sold, sales share %, average bill, discount, tax, collected, and balance due per salesperson across the selected period.
+  - `getSalespersonDetailReport()` returns the full invoice ledger, itemized line items (with `Category` and `HSN Code`), category breakdown, and payment mode breakdown.
+  - Supports Excel (`.xlsx`) and CSV exports for both `type=salesmen` (summary) and `type=salesperson&salesperson=<key>` (2-sheet workbook: Invoices + Products Sold Breakdown).
+- **Shop & Owner Routes**:
+  - Summary tab under **Reports -> Representative -> Salesmen Report** on both `/shop/reports` and `/owner/reports` (with branch switcher support on Owner).
+  - Clickable salesperson rows open dedicated detail pages at `/shop/reports/salesmen/[name]` and `/owner/reports/salesmen/[name]` with period filtering, Invoice/Itemized view toggle, **Export Excel (.xlsx)**, and **Export PDF** (`window.print()` with `print:hidden` chrome isolation).

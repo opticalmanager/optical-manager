@@ -14,7 +14,8 @@ import {
   OutstandingDuesReportData,
   DeadStockReportData,
   CreditNotesReportData,
-  DocumentSummaryData
+  DocumentSummaryData,
+  SalesmenReportData
 } from "@/services/report.service";
 
 interface OwnerReportsClientProps {
@@ -31,6 +32,7 @@ interface OwnerReportsClientProps {
   deadStockData: DeadStockReportData;
   creditNotesData?: CreditNotesReportData;
   documentSummaryData?: DocumentSummaryData;
+  salesmenData?: SalesmenReportData;
   autoReportSchedule?: { type: "daily" | "weekly" | "off"; email?: string };
   initialFrom?: string;
   initialTo?: string;
@@ -50,6 +52,7 @@ export function OwnerReportsClient({
   deadStockData,
   creditNotesData,
   documentSummaryData,
+  salesmenData,
   autoReportSchedule,
   initialFrom,
   initialTo,
@@ -66,6 +69,7 @@ export function OwnerReportsClient({
       {/* Reports Interface */}
       <ReportsClient
         shopId={shopId}
+        basePath="/owner/reports"
         salesData={salesData}
         itemData={itemData}
         gstData={gstData}
@@ -77,6 +81,7 @@ export function OwnerReportsClient({
         deadStockData={deadStockData}
         creditNotesData={creditNotesData}
         documentSummaryData={documentSummaryData}
+        salesmenData={salesmenData}
         autoReportSchedule={autoReportSchedule}
         initialFrom={initialFrom}
         initialTo={initialTo}

@@ -27,6 +27,7 @@ import {
   Clock,
   DollarSign,
   ChevronDown,
+  ChevronRight,
   ExternalLink,
   Copy,
   Check,
@@ -51,11 +52,13 @@ import {
   OutstandingDuesReportData,
   DeadStockReportData,
   CreditNotesReportData,
-  DocumentSummaryData
+  DocumentSummaryData,
+  SalesmenReportData
 } from "@/services/report.service";
 
 interface ReportsClientProps {
   shopId: string;
+  basePath?: "/shop/reports" | "/owner/reports";
   salesData: SalesSummaryReportData;
   itemData: ItemWiseReportData;
   gstData: GSTReportData;
@@ -67,6 +70,7 @@ interface ReportsClientProps {
   deadStockData: DeadStockReportData;
   creditNotesData?: CreditNotesReportData;
   documentSummaryData?: DocumentSummaryData;
+  salesmenData?: SalesmenReportData;
   autoReportSchedule?: { type: "daily" | "weekly" | "off"; email?: string };
   initialFrom?: string;
   initialTo?: string;
@@ -74,6 +78,7 @@ interface ReportsClientProps {
 
 export default function ReportsClient({
   shopId,
+  basePath = "/shop/reports",
   salesData,
   itemData,
   gstData,
@@ -85,6 +90,7 @@ export default function ReportsClient({
   deadStockData,
   creditNotesData,
   documentSummaryData,
+  salesmenData,
   autoReportSchedule,
   initialFrom,
   initialTo,
@@ -152,6 +158,9 @@ export default function ReportsClient({
     } else if (sub === "hsn") {
       setActiveCategory("invoices");
       setActiveSubReport("HSN Summary");
+    } else if (sub === "salesmen" || sub === "salesperson" || sub === "representative") {
+      setActiveCategory("representative");
+      setActiveSubReport("Salesmen Report");
     }
   }, [searchParams]);
 
@@ -328,7 +337,9 @@ export default function ReportsClient({
     else if (activeCategory === "item") reportType = "items";
     else if (activeCategory === "sales") reportType = "sales";
     else if (activeCategory === "misc") reportType = "inventory";
-    else if (activeCategory === "representative") reportType = "payments";
+    else if (activeCategory === "representative") {
+      reportType = activeSubReport === "Salesmen Report" ? "salesmen" : "payments";
+    }
     else if (activeCategory === "lab") reportType = "appointments";
 
     let exportUrl = `/api/reports/export?type=${reportType}&format=${format}`;
@@ -365,7 +376,7 @@ export default function ReportsClient({
       id: "representative",
       title: "REPRESENTATIVE",
       icon: TrendingUp,
-      items: ["Net Sales", "Outstanding Dues", "Sales Order", "Sales Return", "Avg Sales (Invoice)"],
+      items: ["Salesmen Report", "Payment Collections", "Net Sales", "Outstanding Dues", "Avg Sales (Invoice)"],
     },
     {
       id: "invoices",
@@ -782,6 +793,14 @@ export default function ReportsClient({
                     >
                       <Receipt className="h-4 w-4 text-rose-600" />
                       <span>Export Credit Notes (Excel .xlsx)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExport("salesmen", "xlsx")}
+                      className="w-full text-left px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <User className="h-4 w-4 text-[#2563eb]" />
+                      <span>Export Salesmen Report (Excel .xlsx)</span>
                     </button>
                     <button
                       type="button"
@@ -2141,7 +2160,223 @@ export default function ReportsClient({
                 </table>
               )}
 
-              {activeCategory === "representative" && (
+              {activeCategory === "representative" && activeSubReport !== "Payment Collections" && (() => {
+                const smList = salesmenData?.salesmen || [];
+                const filteredSalesmen = !query
+                  ? smList
+                  : smList.filter(
+                      (s) =>
+                        s.salespersonName.toLowerCase().includes(query) ||
+                        s.shopNames.some((n) => n.toLowerCase().includes(query))
+                    );
+
+                const buildSalespersonHref = (key: string) => {
+                  const qs = new URLSearchParams();
+                  if (fromDate) qs.set("from", fromDate);
+                  if (toDate) qs.set("to", toDate);
+                  if (shopId && shopId !== "all" && basePath === "/owner/reports") {
+                    qs.set("shopId", shopId);
+                  }
+                  const queryStr = qs.toString();
+                  return `${basePath}/salesmen/${encodeURIComponent(key)}${queryStr ? `?${queryStr}` : ""}`;
+                };
+
+                return (
+                  <div className="space-y-4">
+                    {/* Salesmen KPI Strip */}
+                    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 print:hidden">
+                      <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 block">
+                          Total Sales
+                        </span>
+                        <div className="text-lg font-extrabold text-[#2563eb] mt-0.5">
+                          {formatCurrency(salesmenData?.totalSales || 0)}
+                        </div>
+                        <span className="text-[10px] font-semibold text-blue-500">
+                          {salesmenData?.totalInvoices || 0} invoices
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                          Active Salesmen
+                        </span>
+                        <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+                          {salesmenData?.activeSalesmenCount || 0}
+                        </div>
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          From &ldquo;Sold By&rdquo; field
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                          Items Sold
+                        </span>
+                        <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+                          {salesmenData?.totalItemsSold || 0}
+                        </div>
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          Total units billed
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+                          Collected
+                        </span>
+                        <div className="text-lg font-extrabold text-emerald-700 mt-0.5">
+                          {formatCurrency(salesmenData?.totalCollected || 0)}
+                        </div>
+                        <span className="text-[10px] font-semibold text-emerald-600">
+                          Dues: {formatCurrency(salesmenData?.totalDue || 0)}
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
+                          Unassigned Bills
+                        </span>
+                        <div className="text-lg font-extrabold text-amber-800 mt-0.5">
+                          {salesmenData?.unassignedCount || 0}
+                        </div>
+                        <span className="text-[10px] font-semibold text-amber-700">
+                          {formatCurrency(salesmenData?.unassignedSales || 0)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Salesmen Attribution Note */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-600 print:hidden">
+                      <span>
+                        Attributed strictly from the <strong className="text-slate-800">Sold By (Staff)</strong> field entered during billing. Click any row to open that salesperson&apos;s detailed sales ledger with Excel &amp; PDF exports.
+                      </span>
+                    </div>
+
+                    {/* Salesmen Summary Table */}
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left">
+                        <thead className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          <tr>
+                            <th className="px-3.5 py-2.5 rounded-l-lg">Salesperson</th>
+                            {basePath === "/owner/reports" && (
+                              <th className="px-3.5 py-2.5">Branches</th>
+                            )}
+                            <th className="px-3.5 py-2.5 text-center">Invoices</th>
+                            <th className="px-3.5 py-2.5 text-center">Items</th>
+                            <th className="px-3.5 py-2.5 text-right">Total Sales</th>
+                            <th className="px-3.5 py-2.5 text-right">Share</th>
+                            <th className="px-3.5 py-2.5 text-right">Avg Bill</th>
+                            <th className="px-3.5 py-2.5 text-right">Collected</th>
+                            <th className="px-3.5 py-2.5 text-right">Balance Due</th>
+                            <th className="px-3.5 py-2.5 text-center rounded-r-lg print:hidden">Details</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredSalesmen.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={basePath === "/owner/reports" ? 10 : 9}
+                                className="text-center py-10 text-xs font-semibold text-slate-400"
+                              >
+                                No salesperson sales recorded for the selected period
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredSalesmen.map((row) => {
+                              const href = buildSalespersonHref(row.key);
+                              return (
+                                <tr
+                                  key={row.key}
+                                  onClick={() => router.push(href)}
+                                  className="hover:bg-blue-50/40 transition-colors border-b border-slate-100 last:border-b-0 cursor-pointer group"
+                                >
+                                  <td className="px-3.5 py-2.5 text-xs">
+                                    <div className="flex items-center gap-2.5">
+                                      <div
+                                        className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-extrabold shrink-0 ${
+                                          row.isUnassigned
+                                            ? "bg-amber-100 text-amber-700"
+                                            : "bg-blue-100 text-[#2563eb]"
+                                        }`}
+                                      >
+                                        {row.isUnassigned
+                                          ? "?"
+                                          : row.salespersonName
+                                              .split(" ")
+                                              .map((p) => p[0])
+                                              .join("")
+                                              .slice(0, 2)
+                                              .toUpperCase()}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <span className="font-bold text-slate-900 group-hover:text-[#2563eb] transition-colors block truncate">
+                                          {row.salespersonName}
+                                        </span>
+                                        {row.isUnassigned && (
+                                          <span className="text-[10px] font-semibold text-amber-600">
+                                            Sold By left blank during billing
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </td>
+                                  {basePath === "/owner/reports" && (
+                                    <td className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-600 max-w-[180px] truncate">
+                                      {row.shopNames.join(", ") || "—"}
+                                    </td>
+                                  )}
+                                  <td className="px-3.5 py-2.5 text-xs font-bold text-slate-700 text-center">
+                                    {row.invoiceCount}
+                                  </td>
+                                  <td className="px-3.5 py-2.5 text-xs font-semibold text-slate-600 text-center">
+                                    {row.itemsSold}
+                                  </td>
+                                  <td className="px-3.5 py-2.5 text-xs font-extrabold text-slate-900 text-right">
+                                    {formatCurrency(row.totalSales)}
+                                  </td>
+                                  <td className="px-3.5 py-2.5 text-right">
+                                    <div className="flex flex-col items-end gap-1">
+                                      <span className="text-[11px] font-bold text-slate-700">
+                                        {row.salesSharePercent.toFixed(1)}%
+                                      </span>
+                                      <div className="w-16 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full ${
+                                            row.isUnassigned ? "bg-amber-400" : "bg-[#2563eb]"
+                                          }`}
+                                          style={{ width: `${Math.min(100, row.salesSharePercent)}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="px-3.5 py-2.5 text-xs font-semibold text-slate-600 text-right">
+                                    {formatCurrency(row.avgOrderValue)}
+                                  </td>
+                                  <td className="px-3.5 py-2.5 text-xs font-bold text-emerald-600 text-right">
+                                    {formatCurrency(row.amountCollected)}
+                                  </td>
+                                  <td
+                                    className={`px-3.5 py-2.5 text-xs font-bold text-right ${
+                                      row.balanceDue > 0 ? "text-rose-600" : "text-slate-400"
+                                    }`}
+                                  >
+                                    {formatCurrency(row.balanceDue)}
+                                  </td>
+                                  <td className="px-3.5 py-2.5 text-center print:hidden">
+                                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 group-hover:bg-[#2563eb] text-slate-700 group-hover:text-white text-[10px] font-bold transition-colors">
+                                      View
+                                      <ChevronRight className="h-3 w-3" />
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {activeCategory === "representative" && activeSubReport === "Payment Collections" && (
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                     <tr>
