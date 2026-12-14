@@ -20,6 +20,7 @@ import { db } from "@/lib/drizzle";
 import { inventory, frameDetails, lensDetails, contactLensDetails, accessoryDetails, sunglassDetails } from "@/db/schema";
 import { getNextSkuSequence } from "@/services/sku.service";
 import { generateSKU } from "@/lib/utils";
+import { allocateNextBarcodeCodes } from "@/services/barcode-series.service";
 import { deleteProductImage } from "@/lib/supabase/storage";
 import { eq, and, sql } from "drizzle-orm";
 import { recordStockMovement, checkProductCodeExists } from "@/services/inventory.service";
@@ -46,6 +47,39 @@ function formatInventoryValidationError(error: any): { success: false; message: 
  * Creates a new Frame inventory item along with its specific frame details.
  * Performed within an atomic transaction.
  */
+async function resolveInventoryCanonicalCode(params: {
+  organizationId: string;
+  shopId: string;
+  category: string;
+  productCode?: string | null;
+  brand?: string | null;
+  modelNumber?: string | null;
+  colorCode?: string | null;
+}): Promise<string> {
+  const custom = params.productCode?.trim();
+  if (custom) return custom;
+
+  try {
+    const [allocated] = await allocateNextBarcodeCodes({
+      organizationId: params.organizationId,
+      shopId: params.shopId,
+      categories: [params.category],
+    });
+    if (allocated) return allocated;
+  } catch {
+    // Fall back to legacy sequential generator if barcode series allocation fails
+  }
+
+  const seq = await getNextSkuSequence(params.shopId);
+  return generateSKU({
+    category: params.category.toUpperCase() as any,
+    brand: params.brand || undefined,
+    modelNumber: params.modelNumber || undefined,
+    colorCode: params.colorCode || undefined,
+    sequentialNumber: seq,
+  });
+}
+
 export async function createFrameItemAction(
   prevState: FormState,
   formData: FormData | any
@@ -81,17 +115,15 @@ export async function createFrameItemAction(
       }
     }
 
-    // Get sequential index and generate smart SKU
-    const seq = await getNextSkuSequence(user.shopId);
-    const skuCode = generateSKU({
+    const canonicalCode = await resolveInventoryCanonicalCode({
+      organizationId: user.organizationId!,
+      shopId: user.shopId!,
       category: "FRAME",
-      brand: data.brand || undefined,
-      modelNumber: data.modelNumber || undefined,
-      colorCode: data.colorCode || undefined,
-      sequentialNumber: seq,
+      productCode: data.productCode,
+      brand: data.brand,
+      modelNumber: data.modelNumber,
+      colorCode: data.colorCode,
     });
-
-    const canonicalCode = data.productCode?.trim() || skuCode;
 
     // Execute atomic transaction
     await db.transaction(async (tx) => {
@@ -407,14 +439,13 @@ export async function createLensItemAction(
       }
     }
 
-    const seq = await getNextSkuSequence(user.shopId);
-    const skuCode = generateSKU({
+    const canonicalCode = await resolveInventoryCanonicalCode({
+      organizationId: user.organizationId!,
+      shopId: user.shopId!,
       category: "LENS",
-      brand: data.brand || undefined,
-      sequentialNumber: seq,
+      productCode: data.productCode,
+      brand: data.brand,
     });
-
-    const canonicalCode = data.productCode?.trim() || skuCode;
 
     await db.transaction(async (tx) => {
       const [newInv] = await tx
@@ -684,14 +715,13 @@ export async function createContactLensItemAction(
       }
     }
 
-    const seq = await getNextSkuSequence(user.shopId);
-    const skuCode = generateSKU({
+    const canonicalCode = await resolveInventoryCanonicalCode({
+      organizationId: user.organizationId!,
+      shopId: user.shopId!,
       category: "CONTACT_LENS",
-      brand: data.brand || undefined,
-      sequentialNumber: seq,
+      productCode: data.productCode,
+      brand: data.brand,
     });
-
-    const canonicalCode = data.productCode?.trim() || skuCode;
 
     await db.transaction(async (tx) => {
       const [newInv] = await tx
@@ -943,14 +973,13 @@ export async function createAccessoryItemAction(
       }
     }
 
-    const seq = await getNextSkuSequence(user.shopId);
-    const skuCode = generateSKU({
+    const canonicalCode = await resolveInventoryCanonicalCode({
+      organizationId: user.organizationId!,
+      shopId: user.shopId!,
       category: "ACCESSORY",
-      brand: data.brand || undefined,
-      sequentialNumber: seq,
+      productCode: data.productCode,
+      brand: data.brand,
     });
-
-    const canonicalCode = data.productCode?.trim() || skuCode;
 
     await db.transaction(async (tx) => {
       const [newInv] = await tx
@@ -1192,16 +1221,14 @@ export async function createSunglassItemAction(
       };
     }
 
-    // Get sequential index and generate smart SKU
-    const seq = await getNextSkuSequence(user.shopId);
-    const skuCode = generateSKU({
+    const canonicalCode = await resolveInventoryCanonicalCode({
+      organizationId: user.organizationId!,
+      shopId: user.shopId!,
       category: "SUNGLASSES",
-      brand: data.brand || undefined,
-      modelNumber: data.modelNumber || undefined,
-      sequentialNumber: seq,
+      productCode: data.productCode,
+      brand: data.brand,
+      modelNumber: data.modelNumber,
     });
-
-    const canonicalCode = data.productCode?.trim() || skuCode;
 
     // Execute atomic transaction
     await db.transaction(async (tx) => {
@@ -1588,11 +1615,12 @@ export async function createGeneralItemAction(
       }
     }
 
-    const seq = await getNextSkuSequence(user.shopId);
-    const skuCode = generateSKU({
-      category: data.category.toUpperCase() as any,
-      brand: data.brand || undefined,
-      sequentialNumber: seq,
+    const skuCode = await resolveInventoryCanonicalCode({
+      organizationId: user.organizationId!,
+      shopId: user.shopId!,
+      category: data.category.toUpperCase(),
+      productCode: data.productCode,
+      brand: data.brand,
     });
 
     let newInventoryItem: any = null;
