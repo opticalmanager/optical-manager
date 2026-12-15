@@ -273,13 +273,51 @@ export async function updateOrderStatusAction(
 /**
  * Server Action: Generate a full payment receipt & complete invoice
  */
+function resolvePaymentTimestamp(paymentDate?: string | null): Date {
+  const clean = (paymentDate || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    const todayStr = new Date().toISOString().split("T")[0];
+    if (clean === todayStr) return new Date();
+    const [y, m, d] = clean.split("-").map(Number);
+    return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+  }
+  return new Date();
+}
+
+function revalidateOrderPaymentPaths(invoiceId: string, receiptId?: string) {
+  revalidatePath("/shop/orders");
+  revalidatePath("/shop/invoices");
+  revalidatePath(`/shop/invoices/${invoiceId}`);
+  revalidatePath("/shop/reports");
+  revalidatePath("/shop/reports/daily");
+  revalidatePath("/owner/reports");
+  revalidatePath("/owner/analytics");
+  revalidatePath("/shop/dashboard");
+  revalidatePath("/shop/analytics");
+  if (receiptId) {
+    revalidatePath(`/shop/receipts/${receiptId}`);
+  }
+}
+
 export async function generateFullPaymentInvoiceAction(
   invoiceId: string,
   data: {
     paymentMethod?: "CASH" | "CARD" | "UPI" | "BANK_TRANSFER";
     transactionId?: string;
+    paymentDate?: string;
   }
-): Promise<{ success: boolean; message: string; redirectUrl?: string }> {
+): Promise<{
+  success: boolean;
+  message: string;
+  redirectUrl?: string;
+  updatedPayment?: {
+    amountPaid: string;
+    balanceDue: string;
+    status: string;
+    paymentMethod: string;
+    receiptId: string;
+  };
+}> {
   try {
     const user = await getCurrentUser();
     if (!user || user.isActive === false) {
@@ -305,6 +343,7 @@ export async function generateFullPaymentInvoiceAction(
     }
 
     const payMethod = data.paymentMethod || invoice.paymentMethod || "CASH";
+    const paymentTimestamp = resolvePaymentTimestamp(data.paymentDate);
 
     // Run transaction
     const newReceiptId = await db.transaction(async (tx) => {
@@ -333,6 +372,8 @@ export async function generateFullPaymentInvoiceAction(
           balanceDue: "0.00",
           paymentMethod: payMethod,
           transactionId: data.transactionId || null,
+          createdAt: paymentTimestamp,
+          updatedAt: paymentTimestamp,
         })
         .returning();
 
@@ -348,15 +389,19 @@ export async function generateFullPaymentInvoiceAction(
       return receipt.id;
     });
 
-    revalidatePath("/shop/orders");
-    revalidatePath("/shop/dashboard");
-    revalidatePath("/shop/analytics");
-    revalidatePath(`/shop/invoices/${invoiceId}`);
+    revalidateOrderPaymentPaths(invoiceId, newReceiptId);
 
     return {
       success: true,
       message: "Invoice fully paid. Redirecting to invoice detail.",
       redirectUrl: `/shop/invoices/${invoiceId}`,
+      updatedPayment: {
+        amountPaid: String(invoice.total),
+        balanceDue: "0.00",
+        status: "PAID",
+        paymentMethod: payMethod,
+        receiptId: newReceiptId,
+      },
     };
   } catch (error: any) {
     console.error("Error generating full payment invoice action:", error);
@@ -474,8 +519,21 @@ export async function recordPartialPaymentAction(
     amountPaid: number;
     paymentMethod?: "CASH" | "CARD" | "UPI" | "BANK_TRANSFER";
     transactionId?: string;
+    paymentDate?: string;
   }
-): Promise<{ success: boolean; message: string; receiptId?: string; redirectUrl?: string }> {
+): Promise<{
+  success: boolean;
+  message: string;
+  receiptId?: string;
+  redirectUrl?: string;
+  updatedPayment?: {
+    amountPaid: string;
+    balanceDue: string;
+    status: string;
+    paymentMethod: string;
+    receiptId: string;
+  };
+}> {
   try {
     const user = await getCurrentUser();
     if (!user || user.isActive === false) {
@@ -512,6 +570,7 @@ export async function recordPartialPaymentAction(
     }
 
     const payMethod = data.paymentMethod || invoice.paymentMethod || "CASH";
+    const paymentTimestamp = resolvePaymentTimestamp(data.paymentDate);
     const currentPaid = parseFloat(invoice.amountPaid || "0");
     const newAmountPaid = currentPaid + data.amountPaid;
     const newBalanceDue = Math.max(0, currentBalance - data.amountPaid);
@@ -543,6 +602,8 @@ export async function recordPartialPaymentAction(
           balanceDue: newBalanceDue.toFixed(2),
           paymentMethod: payMethod,
           transactionId: data.transactionId || null,
+          createdAt: paymentTimestamp,
+          updatedAt: paymentTimestamp,
         })
         .returning();
 
@@ -558,17 +619,20 @@ export async function recordPartialPaymentAction(
       return receipt.id;
     });
 
-    revalidatePath("/shop/orders");
-    revalidatePath("/shop/dashboard");
-    revalidatePath("/shop/analytics");
-    revalidatePath(`/shop/invoices/${invoiceId}`);
-    revalidatePath(`/shop/receipts/${newReceiptId}`);
+    revalidateOrderPaymentPaths(invoiceId, newReceiptId);
 
     return {
       success: true,
       message: `Partial payment of ₹${data.amountPaid.toFixed(2)} recorded successfully. Receipt generated.`,
       receiptId: newReceiptId,
       redirectUrl: `/shop/receipts/${newReceiptId}`,
+      updatedPayment: {
+        amountPaid: newAmountPaid.toFixed(2),
+        balanceDue: newBalanceDue.toFixed(2),
+        status: newStatus,
+        paymentMethod: payMethod,
+        receiptId: newReceiptId,
+      },
     };
   } catch (error: any) {
     console.error("Error recording partial payment action:", error);
@@ -589,8 +653,22 @@ export async function settleDuesWithDiscountAction(
     discountAmount: number;
     paymentMethod?: "CASH" | "CARD" | "UPI" | "BANK_TRANSFER";
     transactionId?: string;
+    paymentDate?: string;
   }
-): Promise<{ success: boolean; message: string; receiptId?: string; redirectUrl?: string }> {
+): Promise<{
+  success: boolean;
+  message: string;
+  receiptId?: string;
+  redirectUrl?: string;
+  updatedPayment?: {
+    amountPaid: string;
+    balanceDue: string;
+    total: string;
+    status: string;
+    paymentMethod: string;
+    receiptId: string;
+  };
+}> {
   try {
     const user = await getCurrentUser();
     if (!user || user.isActive === false) {
@@ -627,6 +705,7 @@ export async function settleDuesWithDiscountAction(
     }
 
     const payMethod = data.paymentMethod || invoice.paymentMethod || "CASH";
+    const paymentTimestamp = resolvePaymentTimestamp(data.paymentDate);
     const currentPaid = parseFloat(invoice.amountPaid || "0");
     const currentDiscount = parseFloat(invoice.discount || "0");
     const currentTotal = parseFloat(invoice.total || "0");
@@ -663,6 +742,8 @@ export async function settleDuesWithDiscountAction(
           balanceDue: "0.00",
           paymentMethod: payMethod,
           transactionId: data.transactionId || null,
+          createdAt: paymentTimestamp,
+          updatedAt: paymentTimestamp,
         })
         .returning();
 
@@ -678,16 +759,21 @@ export async function settleDuesWithDiscountAction(
       return receipt.id;
     });
 
-    revalidatePath("/shop/orders");
-    revalidatePath("/shop/dashboard");
-    revalidatePath("/shop/analytics");
-    revalidatePath(`/shop/invoices/${invoiceId}`);
+    revalidateOrderPaymentPaths(invoiceId, newReceiptId);
 
     return {
       success: true,
       message: `Invoice settled successfully! ₹${amountRec.toFixed(2)} received and ₹${discAmt.toFixed(2)} discount applied.`,
       receiptId: newReceiptId,
       redirectUrl: `/shop/invoices/${invoiceId}`,
+      updatedPayment: {
+        amountPaid: newAmountPaid.toFixed(2),
+        balanceDue: "0.00",
+        total: newTotal.toFixed(2),
+        status: "PAID",
+        paymentMethod: payMethod,
+        receiptId: newReceiptId,
+      },
     };
   } catch (error: any) {
     console.error("Error settling dues with discount action:", error);

@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { FileQuestion, ArrowLeft, Plus } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Tax Invoice | Clarity Eyecare",
   description: "View and print clinical tax invoice details.",

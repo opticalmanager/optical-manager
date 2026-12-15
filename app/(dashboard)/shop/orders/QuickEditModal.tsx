@@ -160,6 +160,15 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
   const [settleAmountReceived, setSettleAmountReceived] = useState<string>("");
   const [settleDiscount, setSettleDiscount] = useState<string>("0");
   const [paymentReference, setPaymentReference] = useState<string>("");
+  const [paymentDate, setPaymentDate] = useState<string>(todayStr);
+  const [livePayment, setLivePayment] = useState({
+    amountPaid: order.amountPaid || "0",
+    balanceDue: order.balanceDue || "0",
+    total: order.total || "0",
+    paymentMethod: order.paymentMethod || "CASH",
+    receiptId: (order.receiptId || null) as string | null,
+    isPaid: (parseFloat(order.balanceDue || "0") || 0) <= 0,
+  });
 
   // Phone input modal state for orders missing a phone number
   const [showPhonePrompt, setShowPhonePrompt] = useState(false);
@@ -168,7 +177,7 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
     "invoice_sent" | "order_complete" | "delivery_sent" | "delivery_delay" | null
   >(null);
 
-  const balanceDueNum = parseFloat(order.balanceDue) || 0;
+  const balanceDueNum = parseFloat(livePayment.balanceDue) || 0;
 
   useEffect(() => {
     setMounted(true);
@@ -199,7 +208,14 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
 
   const triggerWhatsAppRedirect = async (
     key: "invoice_sent" | "order_complete" | "delivery_sent" | "delivery_delay",
-    targetPhone: string
+    targetPhone: string,
+    overridePayment?: {
+      total: string;
+      amountPaid: string;
+      balanceDue: string;
+      paymentMethod: string;
+      receiptId: string | null;
+    }
   ) => {
     try {
       // 1. Try to read shop profile and templates from offlineDB first
@@ -242,18 +258,18 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
         shop_address: shopData?.address || "",
         order_number: order.orderNumber || "",
         invoice_number: order.invoiceNumber || "",
-        amount: formatCurrency(parseFloat(order.total)),
-        amount_paid: formatCurrency(parseFloat(order.amountPaid || "0")),
-        balance_due: formatCurrency(parseFloat(order.balanceDue || "0")),
-        payment_method: order.paymentMethod ? order.paymentMethod.replace("_", " ") : "CASH",
+        amount: formatCurrency(parseFloat((overridePayment?.total ?? livePayment.total) || "0")),
+        amount_paid: formatCurrency(parseFloat((overridePayment?.amountPaid ?? livePayment.amountPaid) || "0")),
+        balance_due: formatCurrency(parseFloat((overridePayment?.balanceDue ?? livePayment.balanceDue) || "0")),
+        payment_method: (overridePayment?.paymentMethod ?? livePayment.paymentMethod) ? (overridePayment?.paymentMethod ?? livePayment.paymentMethod).replace("_", " ") : "CASH",
         fulfillment_status: fulfillmentStatus ? fulfillmentStatus.replace("_", " ") : "PROCESSING",
         estimated_delivery: safeFormatDateLocale(estimatedDelivery, "N/A"),
         invoice_url: (key as string) === "prescription_sent" ? getLivePublicPrescriptionUrl(order.invoiceId, typeof window !== "undefined" ? window.location.origin : undefined) : getLivePublicInvoiceUrl(order.invoiceId, typeof window !== "undefined" ? window.location.origin : undefined),
-        order_form_url: getLivePublicReceiptUrl(order.receiptId || order.invoiceId, typeof window !== "undefined" ? window.location.origin : undefined),
+        order_form_url: getLivePublicReceiptUrl((overridePayment?.receiptId ?? livePayment.receiptId) || order.invoiceId, typeof window !== "undefined" ? window.location.origin : undefined),
         prescription_url: getLivePublicPrescriptionUrl(order.invoiceId, typeof window !== "undefined" ? window.location.origin : undefined),
       });
 
-      const orderFormUrl = getLivePublicReceiptUrl(order.receiptId || order.invoiceId, typeof window !== "undefined" ? window.location.origin : undefined);
+      const orderFormUrl = getLivePublicReceiptUrl((overridePayment?.receiptId ?? livePayment.receiptId) || order.invoiceId, typeof window !== "undefined" ? window.location.origin : undefined);
       const invoiceUrl = getLivePublicInvoiceUrl(order.invoiceId, typeof window !== "undefined" ? window.location.origin : undefined);
 
       const res = await sendUniversalWhatsAppMessage(
@@ -290,15 +306,49 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
     }
   };
 
-  const handleSendWhatsApp = (key: "invoice_sent" | "order_complete" | "delivery_sent" | "delivery_delay") => {
+  const handleSendWhatsApp = async (key: "invoice_sent" | "order_complete" | "delivery_sent" | "delivery_delay") => {
     if (order.isOfflinePending) {
       toast.warning("Please sync this offline bill to Cloud first so public customer document links work.");
       return;
     }
+
+    let freshPaymentOverride:
+      | {
+          total: string;
+          amountPaid: string;
+          balanceDue: string;
+          paymentMethod: string;
+          receiptId: string | null;
+        }
+      | undefined;
+
+    if (key === "invoice_sent" && paymentStatus === "PAID" && !livePayment.isPaid) {
+      const res = await generateFullPaymentInvoiceAction(order.invoiceId, {
+        paymentMethod,
+        transactionId: paymentReference || undefined,
+        paymentDate,
+      });
+      if (!res.success) {
+        toast.error(res.message || "Failed to update payment before sending invoice.");
+        return;
+      }
+      if (res.updatedPayment) {
+        await syncLocalPaymentCache(res.updatedPayment);
+        freshPaymentOverride = {
+          total: livePayment.total,
+          amountPaid: res.updatedPayment.amountPaid,
+          balanceDue: res.updatedPayment.balanceDue,
+          paymentMethod: res.updatedPayment.paymentMethod,
+          receiptId: res.updatedPayment.receiptId,
+        };
+      }
+      router.refresh();
+    }
+
     setWhatsappTemplateKey(key);
     const hasPhone = order.customerPhone && order.customerPhone.trim().length >= 10;
     if (hasPhone) {
-      triggerWhatsAppRedirect(key, order.customerPhone!);
+      triggerWhatsAppRedirect(key, order.customerPhone!, freshPaymentOverride);
     } else {
       setInputPhone("");
       setShowPhonePrompt(true);
@@ -448,11 +498,41 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
     });
   };
 
+  const syncLocalPaymentCache = async (updated: {
+    amountPaid: string;
+    balanceDue: string;
+    total?: string;
+    paymentMethod: string;
+    receiptId?: string | null;
+    status: string;
+  }) => {
+    setLivePayment((prev) => ({
+      amountPaid: updated.amountPaid,
+      balanceDue: updated.balanceDue,
+      total: updated.total ?? prev.total,
+      paymentMethod: updated.paymentMethod,
+      receiptId: updated.receiptId ?? prev.receiptId,
+      isPaid: (parseFloat(updated.balanceDue) || 0) <= 0,
+    }));
+    try {
+      await offlineDB.cached_orders.update(order.id, {
+        paidAmount: updated.amountPaid,
+        dueAmount: updated.balanceDue,
+        paymentStatus: (parseFloat(updated.balanceDue) || 0) <= 0 ? "PAID" : "PARTIALLY_PAID",
+      });
+      await offlineDB.cached_invoices.update(order.invoiceId, {
+        amountPaid: updated.amountPaid,
+        balanceDue: updated.balanceDue,
+        status: updated.status,
+      });
+    } catch {}
+  };
+
   // Handle Generate Invoice (Full Payment)
   const handleGenerateInvoice = () => {
     startInvoiceTransition(async () => {
       if (order.isOfflinePending) {
-        const currentPaid = parseFloat(order.amountPaid || "0") || 0;
+        const currentPaid = parseFloat(livePayment.amountPaid || "0") || 0;
         const fullPaidTotal = currentPaid + balanceDueNum;
         await applyOfflineQueueAction(
           {
@@ -470,12 +550,19 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
         const res = await generateFullPaymentInvoiceAction(order.invoiceId, {
           paymentMethod,
           transactionId: paymentReference || undefined,
+          paymentDate,
         });
 
-        if (res.success && res.redirectUrl) {
+        if (res.success) {
+          if (res.updatedPayment) {
+            await syncLocalPaymentCache(res.updatedPayment);
+          }
           toast.success(res.message);
-          onClose();
-          router.push(res.redirectUrl);
+          router.refresh();
+          if (res.redirectUrl) {
+            onClose();
+            router.push(res.redirectUrl);
+          }
         } else {
           toast.error(res.message);
         }
@@ -553,9 +640,13 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
           amountPaid: amount,
           paymentMethod,
           transactionId: paymentReference || undefined,
+          paymentDate,
         });
 
         if (res.success) {
+          if (res.updatedPayment) {
+            await syncLocalPaymentCache(res.updatedPayment);
+          }
           toast.success(res.message);
           router.refresh();
           onClose();
@@ -679,9 +770,13 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
           discountAmount: disc,
           paymentMethod,
           transactionId: paymentReference || undefined,
+          paymentDate,
         });
 
         if (res.success) {
+          if (res.updatedPayment) {
+            await syncLocalPaymentCache(res.updatedPayment);
+          }
           toast.success(res.message);
           router.refresh();
           onClose();
@@ -909,6 +1004,20 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-bold text-slate-700">
+                          Payment Received Date
+                        </label>
+                        <input
+                          type="date"
+                          value={paymentDate}
+                          max={todayStr}
+                          onChange={(e) => setPaymentDate(e.target.value || todayStr)}
+                          disabled={isInvoicePending}
+                          className="w-full h-9 px-3 text-xs font-bold text-slate-800 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#0a52c3]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700">
                           Payment Reference / Txn ID
                         </label>
                         <Input
@@ -1002,6 +1111,20 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-bold text-slate-700">
+                          Payment Received Date
+                        </label>
+                        <input
+                          type="date"
+                          value={paymentDate}
+                          max={todayStr}
+                          onChange={(e) => setPaymentDate(e.target.value || todayStr)}
+                          disabled={isInvoicePending}
+                          className="w-full h-9 px-3 text-xs font-bold text-slate-800 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#0a52c3]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700">
                           Payment Reference / Txn ID
                         </label>
                         <Input
@@ -1053,6 +1176,20 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
                             <ChevronDown className="h-4 w-4" />
                           </div>
                         </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-600">
+                          Payment Received Date
+                        </label>
+                        <input
+                          type="date"
+                          value={paymentDate}
+                          max={todayStr}
+                          onChange={(e) => setPaymentDate(e.target.value || todayStr)}
+                          disabled={isInvoicePending}
+                          className="w-full h-10 px-3 text-sm font-bold text-slate-800 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#0a52c3]"
+                        />
                       </div>
 
                       <div className="space-y-1.5">

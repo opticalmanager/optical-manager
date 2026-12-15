@@ -89,9 +89,24 @@ export function DocumentActionBar({ documentType, data }: DocumentActionBarProps
       receipt_number: data.receipt?.receiptNumber || data.allReceipts?.[0]?.receiptNumber || data.order?.orderNumber || data.invoice?.invoiceNumber || "",
       order_number: data.order?.orderNumber || data.invoice?.invoiceNumber || "",
       amount: formatCurrency(parseFloat(data.invoice?.total || "0")),
-      amount_paid: formatCurrency(parseFloat(data.receipt?.amountPaid ?? data.allReceipts?.[0]?.amountPaid ?? data.invoice?.amountPaid ?? "0")),
-      balance_due: formatCurrency(parseFloat(data.receipt?.balanceDue ?? data.allReceipts?.[0]?.balanceDue ?? data.invoice?.balanceDue ?? "0")),
-      payment_method: data.receipt?.paymentMethod || data.allReceipts?.[0]?.paymentMethod || data.invoice?.paymentMethod || "CASH",
+      amount_paid: formatCurrency(
+        parseFloat(
+          (isInvoice
+            ? data.invoice?.amountPaid
+            : data.receipt?.amountPaid ?? data.allReceipts?.[0]?.amountPaid ?? data.invoice?.amountPaid) || "0"
+        )
+      ),
+      balance_due: formatCurrency(
+        parseFloat(
+          (isInvoice
+            ? data.invoice?.balanceDue
+            : data.receipt?.balanceDue ?? data.allReceipts?.[0]?.balanceDue ?? data.invoice?.balanceDue) || "0"
+        )
+      ),
+      payment_method:
+        (isInvoice
+          ? data.invoice?.paymentMethod
+          : data.receipt?.paymentMethod || data.allReceipts?.[0]?.paymentMethod || data.invoice?.paymentMethod) || "CASH",
       fulfillment_status: data.invoice?.fulfillmentStatus || "PROCESSING",
       estimated_delivery: safeFormatDateLocale(data.invoice?.estimatedDelivery, "N/A"),
       invoice_url: isPrescription ? prescriptionUrl : invoiceUrl,
