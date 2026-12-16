@@ -181,9 +181,17 @@ export interface BarcodeCategorySeed {
 export interface StoreBarcodeSeriesSeeds {
   enabled: boolean;
   autoFillOnBlank: boolean;
+  uniqueBarcodePerUnit: boolean;
   mode: "category" | "global";
   global: BarcodeCategorySeed;
   byCategory: Record<BarcodeCategoryKey, BarcodeCategorySeed>;
+}
+
+export interface ComputedBarcodeRange {
+  codes: string[];
+  startCode: string;
+  endCode: string;
+  count: number;
 }
 
 /**
@@ -209,6 +217,100 @@ export function computeNextRowBarcodeCode(
     seq += 1;
   }
   return formatBarcodeCode(seed, seq).toUpperCase();
+}
+
+/**
+ * Splits a monetary amount across `count` individual stock units cleanly in integer paise/cents
+ * so `sum(result)` equals `Number(totalAmount.toFixed(2))` with zero rounding drift.
+ */
+export function splitAmountExact(totalAmount: number, count: number): number[] {
+  const safeCount = Math.max(1, Math.round(count || 1));
+  const totalPaise = Math.round((Number(totalAmount) || 0) * 100);
+  if (safeCount === 1) return [Number((totalPaise / 100).toFixed(2))];
+  const basePaise = Math.trunc(totalPaise / safeCount);
+  let remainder = totalPaise - basePaise * safeCount;
+  const result: number[] = [];
+  for (let i = 0; i < safeCount; i++) {
+    let unitPaise = basePaise;
+    if (remainder > 0 && i === safeCount - 1) {
+      unitPaise += remainder;
+      remainder = 0;
+    } else if (remainder < 0 && i === safeCount - 1) {
+      unitPaise += remainder;
+      remainder = 0;
+    }
+    result.push(Number((unitPaise / 100).toFixed(2)));
+  }
+  return result;
+}
+
+/**
+ * Computes `quantity` consecutive collision-free barcode codes for a single stock-in row
+ * while mutating `usedCodes` (if passed) so subsequent rows seamlessly shift past the range.
+ */
+export function computeRowBarcodeRange(
+  seeds: StoreBarcodeSeriesSeeds | null | undefined,
+  rawCategory: string | null | undefined,
+  quantity: number,
+  usedCodes?: Set<string>,
+  customStartCode?: string | null
+): ComputedBarcodeRange {
+  const count = Math.max(1, Math.min(500, Math.round(Number(quantity) || 1)));
+  const cleanCustom = (customStartCode || "").trim().toUpperCase();
+  const codes: string[] = [];
+
+  if (cleanCustom) {
+    const parsed = cleanCustom.match(/^([A-Z0-9-]*?)([0-9]+)([A-Z]*)$/);
+    if (parsed) {
+      const prefix = parsed[1];
+      const digits = parsed[2];
+      const suffix = parsed[3];
+      let seq = parseInt(digits, 10);
+      for (let i = 0; i < count; i++) {
+        let candidate = "";
+        for (let guard = 0; guard < 1000; guard++) {
+          candidate = `${prefix}${String(seq).padStart(digits.length, "0")}${suffix}`;
+          seq += 1;
+          if (!usedCodes || !usedCodes.has(candidate)) {
+            break;
+          }
+        }
+        codes.push(candidate);
+        usedCodes?.add(candidate);
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        let candidate = i === 0 ? cleanCustom : `${cleanCustom}-${String(i + 1).padStart(2, "0")}`;
+        let guardIdx = i + 1;
+        while (usedCodes && usedCodes.has(candidate) && guardIdx < 1000) {
+          guardIdx += 1;
+          candidate = `${cleanCustom}-${String(guardIdx).padStart(2, "0")}`;
+        }
+        codes.push(candidate);
+        usedCodes?.add(candidate);
+      }
+    }
+    return {
+      codes,
+      startCode: codes[0] || cleanCustom,
+      endCode: codes[codes.length - 1] || cleanCustom,
+      count: codes.length,
+    };
+  }
+
+  for (let i = 0; i < count; i++) {
+    const nextCode = computeNextRowBarcodeCode(seeds, rawCategory, usedCodes);
+    if (!nextCode) break;
+    codes.push(nextCode);
+    usedCodes?.add(nextCode);
+  }
+
+  return {
+    codes,
+    startCode: codes[0] || "",
+    endCode: codes[codes.length - 1] || codes[0] || "",
+    count: codes.length,
+  };
 }
 
 export function formatShopDisplayLabel(shop: { name: string; address?: string | null }): string {

@@ -791,8 +791,8 @@ export async function createStockTransfer(input: {
         organizationId: input.organizationId,
         sourceInventoryId: p.src.id,
         productName: p.src.name,
-        productCode: p.src.productCode,
-        sku: p.src.sku,
+        productCode: p.src.productCode || p.src.sku || null,
+        sku: p.src.sku || p.src.productCode || null,
         category: p.src.category,
         brand: p.src.brand,
         model: p.src.model,
@@ -1027,16 +1027,20 @@ export async function approveStockTransfer(input: {
 
     for (const item of items) {
       let existingDest: typeof inventory.$inferSelect | undefined;
-      let resolvedProductCode = item.productCode;
+      const sourceCanonicalCode = (item.productCode || item.sku || "").trim() || null;
+      let resolvedProductCode = sourceCanonicalCode;
 
-      if (item.productCode && item.productCode.trim()) {
+      if (sourceCanonicalCode) {
         const [byCode] = await tx
           .select()
           .from(inventory)
           .where(
             and(
               eq(inventory.shopId, input.receivingShopId),
-              eq(inventory.productCode, item.productCode.trim())
+              or(
+                ilike(inventory.productCode, sourceCanonicalCode),
+                ilike(inventory.sku, sourceCanonicalCode)
+              )
             )
           )
           .limit(1);
@@ -1045,8 +1049,9 @@ export async function approveStockTransfer(input: {
           const sameName =
             byCode.name.trim().toLowerCase() === item.productName.trim().toLowerCase();
           const sameSku =
-            Boolean(byCode.sku && item.sku) &&
-            byCode.sku!.trim().toLowerCase() === item.sku!.trim().toLowerCase();
+            Boolean(byCode.sku && (item.sku || sourceCanonicalCode)) &&
+            byCode.sku!.trim().toLowerCase() ===
+              (item.sku || sourceCanonicalCode).trim().toLowerCase();
 
           if (sameName || sameSku) {
             existingDest = byCode;
@@ -1054,7 +1059,7 @@ export async function approveStockTransfer(input: {
             resolvedProductCode = await resolveUniqueDestinationProductCode(
               tx,
               input.receivingShopId,
-              item.productCode
+              sourceCanonicalCode
             );
           }
         }
@@ -1067,7 +1072,7 @@ export async function approveStockTransfer(input: {
           .where(
             and(
               eq(inventory.shopId, input.receivingShopId),
-              eq(inventory.sku, item.sku.trim()),
+              ilike(inventory.sku, item.sku.trim()),
               eq(inventory.name, item.productName)
             )
           )
@@ -1084,6 +1089,8 @@ export async function approveStockTransfer(input: {
           .set({
             quantity: sql`${inventory.quantity} + ${item.quantity}`,
             isActive: true,
+            productCode: existingDest.productCode || resolvedProductCode,
+            sku: existingDest.sku || resolvedProductCode,
             costPrice:
               Number(item.costPrice) > 0 && Number(existingDest.costPrice || 0) === 0
                 ? item.costPrice

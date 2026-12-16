@@ -1212,3 +1212,177 @@ export async function ingestCustomProductToInventory(
   return newItem.id;
 }
 
+/**
+ * Clones optical category companion specs (`frame_details`, `sunglass_details`, `lens_details`,
+ * `contact_lens_details`, `accessory_details`) from an existing source inventory item or structured
+ * spec payload onto a newly materialized serialized stock unit.
+ */
+export async function cloneInventoryCompanionDetails(params: {
+  tx: any;
+  sourceInventoryId?: string | null;
+  targetInventoryId: string;
+  category?: string | null;
+  contactLensSpecs?: any;
+  frameSpecs?: any;
+  lensSpecs?: any;
+  accessorySpecs?: any;
+}): Promise<void> {
+  const { tx, sourceInventoryId, targetInventoryId } = params;
+  const catUpper = (params.category || "").trim().toUpperCase();
+
+  if (sourceInventoryId) {
+    if (!catUpper || catUpper === "FRAME") {
+      const [src] = await tx
+        .select()
+        .from(frameDetails)
+        .where(eq(frameDetails.inventoryId, sourceInventoryId))
+        .limit(1);
+      if (src) {
+        await tx.insert(frameDetails).values({
+          inventoryId: targetInventoryId,
+          modelNumber: src.modelNumber ?? null,
+          colorCode: src.colorCode ?? null,
+          size: src.size ?? null,
+          material: src.material ?? null,
+          frameShape: src.frameShape ?? null,
+          targetDemographic: src.targetDemographic ?? null,
+        });
+        return;
+      }
+    }
+    if (!catUpper || catUpper === "SUNGLASSES") {
+      const [src] = await tx
+        .select()
+        .from(sunglassDetails)
+        .where(eq(sunglassDetails.inventoryId, sourceInventoryId))
+        .limit(1);
+      if (src) {
+        await tx.insert(sunglassDetails).values({
+          inventoryId: targetInventoryId,
+          modelNumber: src.modelNumber ?? null,
+          frameShape: src.frameShape ?? null,
+          frameColor: src.frameColor ?? null,
+          lensColor: src.lensColor ?? null,
+          size: src.size ?? null,
+          gender: src.gender ?? null,
+          isPolarized: Boolean(src.isPolarized),
+          uvProtection: src.uvProtection ?? null,
+        });
+        return;
+      }
+    }
+    if (!catUpper || catUpper === "LENS") {
+      const [src] = await tx
+        .select()
+        .from(lensDetails)
+        .where(eq(lensDetails.inventoryId, sourceInventoryId))
+        .limit(1);
+      if (src) {
+        await tx.insert(lensDetails).values({
+          inventoryId: targetInventoryId,
+          design: src.design ?? null,
+          refractiveIndex: src.refractiveIndex ?? null,
+          material: src.material ?? null,
+          blankDiameter: src.blankDiameter ?? null,
+          stockPower: src.stockPower ?? null,
+          isUncoated: Boolean(src.isUncoated),
+          isAntiReflective: Boolean(src.isAntiReflective),
+          isBlueControl: Boolean(src.isBlueControl),
+          isTinted: Boolean(src.isTinted),
+          isPolarized: Boolean(src.isPolarized),
+          isHardCoat: Boolean(src.isHardCoat),
+          isPhotochromic: Boolean(src.isPhotochromic),
+        });
+        return;
+      }
+    }
+    if (!catUpper || catUpper === "CONTACT_LENS") {
+      const [src] = await tx
+        .select()
+        .from(contactLensDetails)
+        .where(eq(contactLensDetails.inventoryId, sourceInventoryId))
+        .limit(1);
+      if (src) {
+        await tx.insert(contactLensDetails).values({
+          inventoryId: targetInventoryId,
+          modality: src.modality ?? null,
+          boxQuantity: src.boxQuantity ?? null,
+          baseCurve: src.baseCurve ?? null,
+          diameter: src.diameter ?? null,
+          color: src.color ?? null,
+          sphere: src.sphere ?? null,
+          cylinder: src.cylinder ?? null,
+          axis: src.axis ?? null,
+          addPower: src.addPower ?? null,
+        });
+        return;
+      }
+    }
+    if (!catUpper || catUpper === "ACCESSORY" || catUpper === "SOLUTION") {
+      const [src] = await tx
+        .select()
+        .from(accessoryDetails)
+        .where(eq(accessoryDetails.inventoryId, sourceInventoryId))
+        .limit(1);
+      if (src) {
+        await tx.insert(accessoryDetails).values({
+          inventoryId: targetInventoryId,
+          type: src.type ?? null,
+          sizeVolume: src.sizeVolume ?? null,
+          colorPattern: src.colorPattern ?? null,
+        });
+        return;
+      }
+    }
+  }
+
+  // Fallback: insert structured specs passed from forms/CSV/purchase payload
+  if (catUpper === "FRAME" && params.frameSpecs) {
+    await tx.insert(frameDetails).values({
+      inventoryId: targetInventoryId,
+      modelNumber: params.frameSpecs.modelNumber ?? null,
+      colorCode: params.frameSpecs.colorCode ?? null,
+      size: params.frameSpecs.size ?? null,
+      material: params.frameSpecs.material ?? null,
+      frameShape: params.frameSpecs.frameShape ?? null,
+      targetDemographic: params.frameSpecs.targetDemographic ?? null,
+    });
+  } else if (catUpper === "LENS" && params.lensSpecs) {
+    await tx.insert(lensDetails).values({
+      inventoryId: targetInventoryId,
+      design: params.lensSpecs.design ?? null,
+      refractiveIndex: params.lensSpecs.refractiveIndex ?? null,
+      material: params.lensSpecs.material ?? null,
+      blankDiameter: params.lensSpecs.blankDiameter ?? null,
+      stockPower: params.lensSpecs.stockPower ?? null,
+      isUncoated: Boolean(params.lensSpecs.isUncoated),
+      isAntiReflective: Boolean(params.lensSpecs.isAntiReflective),
+      isBlueControl: Boolean(params.lensSpecs.isBlueControl),
+      isTinted: Boolean(params.lensSpecs.isTinted),
+      isPolarized: Boolean(params.lensSpecs.isPolarized),
+      isHardCoat: Boolean(params.lensSpecs.isHardCoat),
+      isPhotochromic: Boolean(params.lensSpecs.isPhotochromic),
+    });
+  } else if (catUpper === "CONTACT_LENS" && params.contactLensSpecs) {
+    await tx.insert(contactLensDetails).values({
+      inventoryId: targetInventoryId,
+      modality: params.contactLensSpecs.modality ?? null,
+      boxQuantity: params.contactLensSpecs.boxQuantity ?? null,
+      baseCurve: params.contactLensSpecs.baseCurve ?? null,
+      diameter: params.contactLensSpecs.diameter ?? null,
+      color: params.contactLensSpecs.color ?? null,
+      sphere: params.contactLensSpecs.sphere ?? null,
+      cylinder: params.contactLensSpecs.cylinder ?? null,
+      axis: params.contactLensSpecs.axis ?? null,
+      addPower: params.contactLensSpecs.addPower ?? null,
+    });
+  } else if ((catUpper === "ACCESSORY" || catUpper === "SOLUTION") && params.accessorySpecs) {
+    await tx.insert(accessoryDetails).values({
+      inventoryId: targetInventoryId,
+      type: params.accessorySpecs.type ?? null,
+      sizeVolume: params.accessorySpecs.sizeVolume ?? null,
+      colorPattern: params.accessorySpecs.colorPattern ?? null,
+    });
+  }
+}
+

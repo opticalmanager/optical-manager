@@ -202,10 +202,12 @@ export function BulkPurchaseImportClient({
   ): { errors: Record<string, string>; isValid: boolean; isCatalogMatch: boolean; matchedItemName?: string } => {
     const errors: Record<string, string> = {};
 
-    // 1. Product Code: required
-    if (!row.productCode.trim()) {
-      errors.productCode = "Code is required.";
-    }
+    // 1. Product Code: optional (blank codes auto-generate from Barcode Series)
+    // Check catalog presence if a code was supplied
+    const cleanCode = row.productCode.trim();
+    const match = cleanCode ? inventoryCodeMap.get(cleanCode.toLowerCase()) : undefined;
+    const isCatalogMatch = Boolean(match);
+    const matchedItemName = match?.name;
 
     // 2. Product Name: required
     if (!row.productName.trim()) {
@@ -226,11 +228,6 @@ export function BulkPurchaseImportClient({
     if (row.retailPrice !== "" && (isNaN(Number(row.retailPrice)) || Number(row.retailPrice) < 0)) {
       errors.retailPrice = "Retail price must be >= 0.";
     }
-
-    // Check catalog presence
-    const match = inventoryCodeMap.get(row.productCode.toLowerCase().trim());
-    const isCatalogMatch = Boolean(match);
-    const matchedItemName = match?.name;
 
     const isValid = Object.keys(errors).length === 0;
     return { errors, isValid, isCatalogMatch, matchedItemName };

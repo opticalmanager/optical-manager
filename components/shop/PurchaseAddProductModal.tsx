@@ -23,6 +23,7 @@ import { handleEnterKeyNavigation } from "@/utils/form-navigation";
 import { getStoreBarcodeSeriesSeedsAction } from "@/actions/barcode-series.actions";
 import {
   computeNextRowBarcodeCode,
+  computeRowBarcodeRange,
   type StoreBarcodeSeriesSeeds,
 } from "@/utils/barcode-series";
 
@@ -1073,6 +1074,26 @@ export function PurchaseAddProductModal({
                     <span>Auto-suggested from store series</span>
                   </p>
                 )}
+                {!isCodeDuplicate &&
+                  barcodeSeeds?.uniqueBarcodePerUnit &&
+                  quantity > 1 &&
+                  (productCode.trim() || suggestedCode) && (() => {
+                    const previewRange = computeRowBarcodeRange(
+                      barcodeSeeds,
+                      selectedCategoryCode,
+                      quantity,
+                      new Set(usedCodesSet),
+                      productCode.trim() || undefined
+                    );
+                    if (!previewRange.endCode || previewRange.endCode === previewRange.startCode) {
+                      return null;
+                    }
+                    return (
+                      <p className="text-[10px] font-mono font-bold text-[#2563eb] mt-0.5">
+                        Range ({quantity} units): {previewRange.startCode} → {previewRange.endCode}
+                      </p>
+                    );
+                  })()}
                 {!isCodeDuplicate && !productCode.trim() && suggestedCode && (
                   <p className="text-[10px] text-slate-500 mt-0.5 flex items-center justify-between gap-2">
                     <span>

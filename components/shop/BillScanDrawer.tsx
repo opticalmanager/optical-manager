@@ -1453,8 +1453,8 @@ export function BillScanDrawer({
                             </p>
                             <div className="flex items-center gap-1.5 text-[10px] text-slate-500 mt-0.5">
                               {item.productCode && (
-                                <span className="font-mono text-blue-600 font-medium">
-                                  {item.productCode}
+                                <span className="font-mono text-slate-500 font-medium">
+                                  Bill Ref: {item.productCode}
                                 </span>
                               )}
                               {item.brand && (

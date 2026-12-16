@@ -195,6 +195,16 @@ export const DEFAULT_CUSTOMIZATION_CONFIG: CustomizationConfig = {
         type: "toggle",
         scope: "org_only",
       },
+      {
+        id: "unique_barcode_per_stock_unit",
+        name: "Unique Barcode / Product Code Per Stock Unit",
+        description:
+          "Assign a distinct sequential barcode / product code to every single unit added during stock-in (Purchase Add, AI Scan, CSV Import, Inventory Add & Quick Stock Add), splitting multi-quantity inward entries into individual 1-qty units while keeping compact range-based row entry in the UI.",
+        category: "workflow",
+        enabled: false,
+        type: "toggle",
+        scope: "org_only",
+      },
     ],
   },
   sales: {
@@ -716,5 +726,24 @@ export async function getAllowCrossStoreInventoryView(
     return toggle ? Boolean(toggle.enabled) : true;
   } catch {
     return true;
+  }
+}
+
+/**
+ * Checks whether every stock unit added during stock-in must receive its own unique
+ * serialized barcode/product code (`1-qty` per inventory unit). Defaults to `false`.
+ */
+export async function getUniqueBarcodePerStockUnit(
+  organizationId: string,
+  shopId?: string | null
+): Promise<boolean> {
+  try {
+    const config = await getCustomizationSettings(organizationId, shopId);
+    const toggle = config.inventory.items.find(
+      (item) => item.id === "unique_barcode_per_stock_unit"
+    );
+    return Boolean(toggle?.enabled);
+  } catch {
+    return false;
   }
 }
