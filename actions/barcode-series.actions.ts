@@ -7,9 +7,10 @@ import {
   saveBarcodeSeriesSettings,
   resetShopBarcodeSeriesOverride,
   previewNextBarcodeCodes,
+  getStoreBarcodeSeriesSeeds,
   type BarcodeSeriesOverview,
 } from "@/services/barcode-series.service";
-import type { BarcodeSeriesConfig } from "@/utils/barcode-series";
+import type { BarcodeSeriesConfig, StoreBarcodeSeriesSeeds } from "@/utils/barcode-series";
 
 export async function getBarcodeSeriesOverviewAction(): Promise<{
   success: boolean;
@@ -112,5 +113,21 @@ export async function previewNextBarcodeCodesAction(
     return { success: true, codes };
   } catch (err: any) {
     return { success: false, codes: [], error: err?.message || "Preview failed" };
+  }
+}
+
+export async function getStoreBarcodeSeriesSeedsAction(
+  shopId?: string | null
+): Promise<{ success: boolean; seeds?: StoreBarcodeSeriesSeeds; error?: string }> {
+  try {
+    const user = await getCurrentUser();
+    if (!user || !user.organizationId) {
+      return { success: false, error: "Unauthorized" };
+    }
+    const targetShop = shopId || user.shopId || null;
+    const seeds = await getStoreBarcodeSeriesSeeds(user.organizationId, targetShop);
+    return { success: true, seeds };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to load barcode series seeds" };
   }
 }

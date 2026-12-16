@@ -4,12 +4,15 @@ import { db } from "@/lib/drizzle";
 import { inventory, organizations, shops } from "@/db/schema";
 import { and, asc, eq, sql } from "drizzle-orm";
 import {
+  BARCODE_CATEGORIES,
   mergeBarcodeSeriesConfig,
   resolveRuleForCategory,
   formatBarcodeCode,
   sanitizeCodeAffix,
   type BarcodeSeriesConfig,
   type BarcodeCategoryKey,
+  type BarcodeCategorySeed,
+  type StoreBarcodeSeriesSeeds,
 } from "@/utils/barcode-series";
 
 export interface BarcodeSeriesShopSummary {
@@ -304,4 +307,69 @@ export async function previewNextBarcodeCodes(params: {
   }
 
   return results;
+}
+
+export async function getStoreBarcodeSeriesSeeds(
+  organizationId: string,
+  shopId?: string | null
+): Promise<StoreBarcodeSeriesSeeds> {
+  const { config } = await getEffectiveBarcodeSeries(organizationId, shopId);
+
+  const globalMax = await getMaxExistingSequenceNumber(
+    organizationId,
+    config.defaultPrefix,
+    config.defaultSuffix,
+    config.separator
+  );
+  const globalNext = Math.max(config.nextNumber, globalMax + 1);
+
+  const categoryEntries = await Promise.all(
+    BARCODE_CATEGORIES.map(async (meta) => {
+      const rule = config.categories[meta.key];
+      const dbMax = await getMaxExistingSequenceNumber(
+        organizationId,
+        rule.prefix,
+        rule.suffix,
+        rule.separator
+      );
+      const nextNumber = Math.max(rule.nextNumber, dbMax + 1);
+      const seed: BarcodeCategorySeed = {
+        code: formatBarcodeCode(rule, nextNumber),
+        prefix: rule.prefix,
+        suffix: rule.suffix,
+        separator: rule.separator,
+        paddingDigits: rule.paddingDigits,
+        nextNumber,
+      };
+      return [meta.key, seed] as const;
+    })
+  );
+
+  const byCategory = {} as Record<BarcodeCategoryKey, BarcodeCategorySeed>;
+  for (const [k, seed] of categoryEntries) {
+    byCategory[k] = seed;
+  }
+
+  return {
+    enabled: config.enabled,
+    autoFillOnBlank: config.autoFillOnBlank,
+    mode: config.mode,
+    global: {
+      code: formatBarcodeCode(
+        {
+          prefix: config.defaultPrefix,
+          suffix: config.defaultSuffix,
+          separator: config.separator,
+          paddingDigits: config.paddingDigits,
+        },
+        globalNext
+      ),
+      prefix: config.defaultPrefix,
+      suffix: config.defaultSuffix,
+      separator: config.separator,
+      paddingDigits: config.paddingDigits,
+      nextNumber: globalNext,
+    },
+    byCategory,
+  };
 }

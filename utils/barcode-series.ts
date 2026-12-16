@@ -168,6 +168,48 @@ export function formatBarcodeCode(
   return sep ? parts.join(sep) : `${prefix}${padded}${suffix}`;
 }
 
+export interface BarcodeCategorySeed {
+  code: string;
+  prefix: string;
+  suffix: string;
+  separator: string;
+  paddingDigits: number;
+  nextNumber: number;
+}
+
+export interface StoreBarcodeSeriesSeeds {
+  enabled: boolean;
+  autoFillOnBlank: boolean;
+  mode: "category" | "global";
+  global: BarcodeCategorySeed;
+  byCategory: Record<BarcodeCategoryKey, BarcodeCategorySeed>;
+}
+
+/**
+ * Pure client-side helper to compute the next collision-free barcode code
+ * for a category given server-resolved seeds and any codes already present in draft rows.
+ */
+export function computeNextRowBarcodeCode(
+  seeds: StoreBarcodeSeriesSeeds | null | undefined,
+  rawCategory?: string | null,
+  usedCodes?: Set<string>
+): string {
+  if (!seeds || !seeds.enabled) return "";
+  const key = normalizeBarcodeCategoryKey(rawCategory);
+  const seed = seeds.mode === "global" ? seeds.global : (seeds.byCategory[key] || seeds.byCategory.FRAME);
+  if (!seed) return "";
+
+  let seq = Math.max(1, seed.nextNumber || 1);
+  for (let guard = 0; guard < 500; guard++) {
+    const candidate = formatBarcodeCode(seed, seq).toUpperCase();
+    if (!usedCodes || !usedCodes.has(candidate)) {
+      return candidate;
+    }
+    seq += 1;
+  }
+  return formatBarcodeCode(seed, seq).toUpperCase();
+}
+
 export function formatShopDisplayLabel(shop: { name: string; address?: string | null }): string {
   const addr = (shop.address || "").trim();
   if (!addr) return shop.name;

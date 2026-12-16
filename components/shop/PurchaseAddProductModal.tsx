@@ -20,6 +20,11 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { LensPowerMatrix } from "./LensPowerMatrix";
 import { handleEnterKeyNavigation } from "@/utils/form-navigation";
+import { getStoreBarcodeSeriesSeedsAction } from "@/actions/barcode-series.actions";
+import {
+  computeNextRowBarcodeCode,
+  type StoreBarcodeSeriesSeeds,
+} from "@/utils/barcode-series";
 
 export interface ProductModalData {
   inventoryId?: string | null;
@@ -97,6 +102,10 @@ interface PurchaseAddProductModalProps {
   categories: CategoryItem[];
   initialData?: ProductModalData | null;
   initialProductCode?: string;
+  initialCodeIsAuto?: boolean;
+  initialCategory?: string;
+  shopId?: string | null;
+  usedCodes?: string[];
   vendorName?: string;
   onProductAdded: (product: {
     inventoryId: string;
@@ -234,12 +243,16 @@ export function PurchaseAddProductModal({
   categories,
   initialData,
   initialProductCode = "",
+  initialCodeIsAuto = false,
+  initialCategory,
+  shopId,
+  usedCodes = [],
   vendorName = "",
   onProductAdded,
 }: PurchaseAddProductModalProps) {
   // Active Category selection
   const [selectedCategoryCode, setSelectedCategoryCode] = useState<string>(
-    initialData?.category || categories[0]?.code || "FRAME"
+    initialData?.category || initialCategory || categories[0]?.code || "FRAME"
   );
 
   // Common Header & Identification
@@ -322,19 +335,35 @@ export function PurchaseAddProductModal({
     initialData?.retailPrice !== undefined ? initialData.retailPrice : 0
   );
 
-  // Code verification state
+  // Code verification & live series suggestion state
   const [isCheckingCode, setIsCheckingCode] = useState(false);
   const [isCodeDuplicate, setIsCodeDuplicate] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPowerMatrixOpen, setIsPowerMatrixOpen] = useState(false);
+  const [barcodeSeeds, setBarcodeSeeds] = useState<StoreBarcodeSeriesSeeds | null>(null);
+  const [isAutoSuggestedCode, setIsAutoSuggestedCode] = useState(false);
+
+  const usedCodesSet = new Set(
+    (usedCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean)
+  );
+  const suggestedCode =
+    !initialData?.inventoryId && barcodeSeeds
+      ? computeNextRowBarcodeCode(barcodeSeeds, selectedCategoryCode, usedCodesSet)
+      : "";
 
   // Synchronize state when modal is opened or initialData changes
   useEffect(() => {
+    let cancelled = false;
     if (isOpen) {
+      const targetCat =
+        initialData?.category || initialCategory || categories[0]?.code || "FRAME";
+      const initialCode = (initialData?.productCode || initialProductCode || "")
+        .trim()
+        .toUpperCase();
+
       if (initialData) {
-        const cat = initialData.category || categories[0]?.code || "FRAME";
-        setSelectedCategoryCode(cat);
-        setProductCode(initialData.productCode || initialProductCode || "");
+        setSelectedCategoryCode(targetCat);
+        setProductCode(initialCode);
         setName(initialData.productName || "");
         setBrand(initialData.brand || "");
 
@@ -389,9 +418,8 @@ export function PurchaseAddProductModal({
         setPurchaseRs(initialData.unitPrice !== undefined ? initialData.unitPrice : 0);
         setRetailPrice(initialData.retailPrice !== undefined ? initialData.retailPrice : 0);
       } else {
-        const cat = categories[0]?.code || "FRAME";
-        setSelectedCategoryCode(cat);
-        setProductCode(initialProductCode || "");
+        setSelectedCategoryCode(targetCat);
+        setProductCode(initialCode);
         setName("");
         setBrand("");
         setGender("Unisex");
@@ -419,8 +447,11 @@ export function PurchaseAddProductModal({
         setPurchaseRs(0);
         setRetailPrice(0);
 
-        // Auto populate HSN and GST for first category
-        const matched = categories[0];
+        // Auto populate HSN and GST for target category
+        const matched =
+          categories.find(
+            (c) => c.code.toUpperCase() === targetCat.toUpperCase()
+          ) || categories[0];
         if (matched) {
           const igst = parseFloat(matched.igstPercent) || 12;
           const half = Number((igst / 2).toFixed(2));
@@ -432,10 +463,40 @@ export function PurchaseAddProductModal({
         }
       }
       setIsCodeDuplicate(false);
-    }
-  }, [isOpen, initialData, initialProductCode, categories]);
+      setIsAutoSuggestedCode(Boolean(initialCode && initialCodeIsAuto));
 
-  // When selected category changes (user clicks category tab), auto-fill GST and HSN from category tax data
+      if (!initialData?.inventoryId) {
+        getStoreBarcodeSeriesSeedsAction(shopId)
+          .then((res) => {
+            if (cancelled || !res.success || !res.seeds) return;
+            setBarcodeSeeds(res.seeds);
+            if (!initialCode && res.seeds.autoFillOnBlank !== false) {
+              const autoCode = computeNextRowBarcodeCode(
+                res.seeds,
+                targetCat,
+                new Set(
+                  (usedCodes || [])
+                    .map((c) => c.trim().toUpperCase())
+                    .filter(Boolean)
+                )
+              );
+              if (autoCode) {
+                setProductCode(autoCode);
+                setIsAutoSuggestedCode(true);
+              }
+            }
+          })
+          .catch(() => {
+            // Non-blocking: fallback to server allocation if seeds fail to load
+          });
+      }
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, initialData, initialProductCode, initialCodeIsAuto, initialCategory, shopId, categories]);
+
+  // When selected category changes (user clicks category tab), auto-fill GST, HSN, and live barcode series suggestion
   const handleCategorySwitch = (newCatCode: string) => {
     setSelectedCategoryCode(newCatCode);
     const matched = categories.find(
@@ -449,6 +510,23 @@ export function PurchaseAddProductModal({
       setIgstPercent(igst);
       setCgstPercent(parseFloat(matched.cgstPercent) || half);
       setSgstPercent(parseFloat(matched.sgstPercent) || half);
+    }
+
+    if (
+      !initialData?.inventoryId &&
+      barcodeSeeds &&
+      barcodeSeeds.autoFillOnBlank !== false &&
+      (isAutoSuggestedCode || !productCode.trim())
+    ) {
+      const nextCode = computeNextRowBarcodeCode(
+        barcodeSeeds,
+        newCatCode,
+        usedCodesSet
+      );
+      if (nextCode) {
+        setProductCode(nextCode);
+        setIsAutoSuggestedCode(true);
+      }
     }
   };
 
@@ -735,7 +813,13 @@ export function PurchaseAddProductModal({
         onProductAdded({
           inventoryId: res.item.id,
           productName: name.trim(),
-          productCode: productCode.trim().toUpperCase(),
+          productCode: (
+            res.item.productCode ||
+            res.item.sku ||
+            productCode
+          )
+            .trim()
+            .toUpperCase(),
           category: selectedCategoryCode,
           brand: brand.trim(),
           model: type.trim() || design || accessoryType,
@@ -883,9 +967,12 @@ export function PurchaseAddProductModal({
                 <div className="relative">
                   <Input
                     type="text"
-                    required
+                    placeholder={suggestedCode ? `Auto: ${suggestedCode}` : "Auto if blank"}
                     value={productCode}
-                    onChange={(e) => setProductCode(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      setIsAutoSuggestedCode(false);
+                      setProductCode(e.target.value.toUpperCase());
+                    }}
                     className={`h-8 border-slate-200 font-mono text-xs ${
                       isCodeDuplicate ? "border-rose-500 bg-rose-50/20" : ""
                     }`}
@@ -902,6 +989,32 @@ export function PurchaseAddProductModal({
                     )}
                   </div>
                 </div>
+                {!isCodeDuplicate && isAutoSuggestedCode && productCode && (
+                  <p className="text-[10px] font-medium text-blue-600 mt-0.5 flex items-center gap-1">
+                    <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                    <span>Auto-suggested from store series</span>
+                  </p>
+                )}
+                {!isCodeDuplicate && !productCode.trim() && suggestedCode && (
+                  <p className="text-[10px] text-slate-500 mt-0.5 flex items-center justify-between gap-2">
+                    <span>
+                      Suggested:{" "}
+                      <strong className="font-mono text-slate-700">
+                        {suggestedCode}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProductCode(suggestedCode);
+                        setIsAutoSuggestedCode(true);
+                      }}
+                      className="text-[#2563eb] font-bold hover:underline cursor-pointer"
+                    >
+                      Use
+                    </button>
+                  </p>
+                )}
                 {isCodeDuplicate && (
                   <p className="text-[10px] font-bold text-rose-600 mt-0.5">
                     {vendorName
