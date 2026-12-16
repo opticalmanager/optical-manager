@@ -104,6 +104,7 @@ interface PurchaseAddProductModalProps {
   initialProductCode?: string;
   initialCodeIsAuto?: boolean;
   initialCategory?: string;
+  initialSeeds?: StoreBarcodeSeriesSeeds | null;
   shopId?: string | null;
   usedCodes?: string[];
   vendorName?: string;
@@ -245,6 +246,7 @@ export function PurchaseAddProductModal({
   initialProductCode = "",
   initialCodeIsAuto = false,
   initialCategory,
+  initialSeeds = null,
   shopId,
   usedCodes = [],
   vendorName = "",
@@ -340,34 +342,74 @@ export function PurchaseAddProductModal({
   const [isCodeDuplicate, setIsCodeDuplicate] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPowerMatrixOpen, setIsPowerMatrixOpen] = useState(false);
-  const [barcodeSeeds, setBarcodeSeeds] = useState<StoreBarcodeSeriesSeeds | null>(null);
+  const [barcodeSeeds, setBarcodeSeeds] = useState<StoreBarcodeSeriesSeeds | null>(
+    initialSeeds || null
+  );
   const [isAutoSuggestedCode, setIsAutoSuggestedCode] = useState(false);
   const collidedAutoCodesRef = useRef<Set<string>>(new Set());
+  const wasOpenRef = useRef(false);
 
   const usedCodesSet = new Set([
     ...(usedCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean),
     ...Array.from(collidedAutoCodesRef.current),
   ]);
-  const suggestedCode =
-    !initialData?.inventoryId && barcodeSeeds
-      ? computeNextRowBarcodeCode(barcodeSeeds, selectedCategoryCode, usedCodesSet)
-      : "";
+  const suggestedCode = barcodeSeeds
+    ? computeNextRowBarcodeCode(barcodeSeeds, selectedCategoryCode, usedCodesSet)
+    : "";
 
-  // Synchronize state when modal is opened or initialData changes
+  // Synchronize parent seeds if they finish loading while modal is open
   useEffect(() => {
-    let cancelled = false;
-    if (isOpen) {
-      collidedAutoCodesRef.current.clear();
-      const targetCat =
-        initialData?.category || initialCategory || categories[0]?.code || "FRAME";
-      const initialCode = (initialData?.productCode || initialProductCode || "")
-        .trim()
-        .toUpperCase();
+    if (initialSeeds) {
+      setBarcodeSeeds((prev) => prev || initialSeeds);
+      if (isOpen && !productCode.trim() && initialSeeds.autoFillOnBlank !== false) {
+        const autoCode = computeNextRowBarcodeCode(
+          initialSeeds,
+          selectedCategoryCode,
+          usedCodesSet
+        );
+        if (autoCode) {
+          setProductCode(autoCode);
+          setIsAutoSuggestedCode(true);
+        }
+      }
+    }
+  }, [initialSeeds]);
 
-      if (initialData) {
-        setSelectedCategoryCode(targetCat);
-        setProductCode(initialCode);
-        setName(initialData.productName || "");
+  // Synchronize state ONLY when modal transitions from closed -> open
+  useEffect(() => {
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
+    let cancelled = false;
+    collidedAutoCodesRef.current.clear();
+    const targetCat =
+      initialData?.category || initialCategory || categories[0]?.code || "FRAME";
+    const initialCode = (initialData?.productCode || initialProductCode || "")
+      .trim()
+      .toUpperCase();
+    const activeSeeds = barcodeSeeds || initialSeeds;
+    const syncAutoCode =
+      !initialCode && activeSeeds && activeSeeds.autoFillOnBlank !== false
+        ? computeNextRowBarcodeCode(
+            activeSeeds,
+            targetCat,
+            new Set(
+              (usedCodes || [])
+                .map((c) => c.trim().toUpperCase())
+                .filter(Boolean)
+            )
+          )
+        : "";
+    const startingCode = initialCode || syncAutoCode;
+
+    if (initialData) {
+      setSelectedCategoryCode(targetCat);
+      setProductCode(startingCode);
+      setName(initialData.productName || "");
         setBrand(initialData.brand || "");
 
         // Frame
@@ -422,7 +464,7 @@ export function PurchaseAddProductModal({
         setRetailPrice(initialData.retailPrice !== undefined ? initialData.retailPrice : 0);
       } else {
         setSelectedCategoryCode(targetCat);
-        setProductCode(initialCode);
+        setProductCode(startingCode);
         setName("");
         setBrand("");
         setGender("Unisex");
@@ -466,14 +508,16 @@ export function PurchaseAddProductModal({
         }
       }
       setIsCodeDuplicate(false);
-      setIsAutoSuggestedCode(Boolean(initialCode && initialCodeIsAuto));
+      setIsAutoSuggestedCode(
+        Boolean((initialCode && initialCodeIsAuto) || (!initialCode && syncAutoCode))
+      );
 
-      if (!initialData?.inventoryId) {
+      if (!activeSeeds || (!initialCode && !syncAutoCode)) {
         getStoreBarcodeSeriesSeedsAction(shopId)
           .then((res) => {
             if (cancelled || !res.success || !res.seeds) return;
             setBarcodeSeeds(res.seeds);
-            if (!initialCode && res.seeds.autoFillOnBlank !== false) {
+            if (!startingCode && res.seeds.autoFillOnBlank !== false) {
               const autoCode = computeNextRowBarcodeCode(
                 res.seeds,
                 targetCat,
@@ -493,11 +537,10 @@ export function PurchaseAddProductModal({
             // Non-blocking: fallback to server allocation if seeds fail to load
           });
       }
-    }
     return () => {
       cancelled = true;
     };
-  }, [isOpen, initialData, initialProductCode, initialCodeIsAuto, initialCategory, shopId, categories]);
+  }, [isOpen, initialData, initialProductCode, initialCodeIsAuto, initialCategory, initialSeeds, shopId, categories]);
 
   // When selected category changes (user clicks category tab), auto-fill GST, HSN, and live barcode series suggestion
   const handleCategorySwitch = (newCatCode: string) => {
