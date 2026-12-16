@@ -2,7 +2,7 @@
 
 import { db } from "@/lib/drizzle";
 import { inventory, organizations, shops } from "@/db/schema";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import {
   BARCODE_CATEGORIES,
   mergeBarcodeSeriesConfig,
@@ -206,14 +206,19 @@ async function getMaxExistingSequenceNumber(
 
   const result = await db
     .select({
-      maxNum: sql<number>`COALESCE(MAX((regexp_match(upper(${inventory.sku}), ${pattern}))[1]::bigint), 0)::int`,
+      maxNum: sql<number>`GREATEST(
+        COALESCE(MAX((regexp_match(upper(${inventory.sku}), ${pattern}))[1]::bigint), 0),
+        COALESCE(MAX((regexp_match(upper(${inventory.productCode}), ${pattern}))[1]::bigint), 0)
+      )::int`,
     })
     .from(inventory)
     .where(
       and(
         eq(inventory.organizationId, organizationId),
-        sql`${inventory.sku} IS NOT NULL`,
-        sql`upper(${inventory.sku}) ~ ${pattern}`
+        or(
+          and(sql`${inventory.sku} IS NOT NULL`, sql`upper(${inventory.sku}) ~ ${pattern}`),
+          and(sql`${inventory.productCode} IS NOT NULL`, sql`upper(${inventory.productCode}) ~ ${pattern}`)
+        )
       )
     );
 
@@ -243,6 +248,10 @@ export async function allocateNextBarcodeCodes(params: {
 
   for (const rawCat of params.categories) {
     const { key, rule } = resolveRuleForCategory(workingConfig, rawCat);
+    if (!workingConfig.enabled || !rule.enabled) {
+      generated.push("");
+      continue;
+    }
     const bucketKey = `${key}|${rule.prefix}|${rule.suffix}|${rule.separator}`;
 
     let nextNum = nextByBucket.get(bucketKey);
@@ -291,6 +300,10 @@ export async function previewNextBarcodeCodes(params: {
 
   for (const rawCat of params.categories) {
     const { key, rule } = resolveRuleForCategory(config, rawCat);
+    if (!config.enabled || !rule.enabled) {
+      results.push("");
+      continue;
+    }
     const bucketKey = `${key}|${rule.prefix}|${rule.suffix}|${rule.separator}`;
     let nextNum = nextByBucket.get(bucketKey);
     if (nextNum === undefined) {
@@ -334,6 +347,7 @@ export async function getStoreBarcodeSeriesSeeds(
       );
       const nextNumber = Math.max(rule.nextNumber, dbMax + 1);
       const seed: BarcodeCategorySeed = {
+        enabled: rule.enabled,
         code: formatBarcodeCode(rule, nextNumber),
         prefix: rule.prefix,
         suffix: rule.suffix,
@@ -355,6 +369,7 @@ export async function getStoreBarcodeSeriesSeeds(
     autoFillOnBlank: config.autoFillOnBlank,
     mode: config.mode,
     global: {
+      enabled: config.enabled,
       code: formatBarcodeCode(
         {
           prefix: config.defaultPrefix,
@@ -372,4 +387,62 @@ export async function getStoreBarcodeSeriesSeeds(
     },
     byCategory,
   };
+}
+
+/**
+ * Advances configured `nextNumber` counters when pre-suggested client barcodes
+ * matching the store/org series are committed cleanly.
+ */
+export async function syncBarcodeSeriesCountersFromCodes(params: {
+  organizationId: string;
+  shopId?: string | null;
+  entries: Array<{ code: string; category?: string | null }>;
+}): Promise<void> {
+  if (!params.entries.length) return;
+  const { config, source, ownerShopId } = await getEffectiveBarcodeSeries(
+    params.organizationId,
+    params.shopId
+  );
+  if (!config.enabled) return;
+
+  const workingConfig = mergeBarcodeSeriesConfig(config);
+  let mutated = false;
+
+  for (const entry of params.entries) {
+    const clean = (entry.code || "").trim().toUpperCase();
+    if (!clean) continue;
+    const { key, rule } = resolveRuleForCategory(workingConfig, entry.category);
+    if (!rule.enabled) continue;
+    const cleanPrefix = sanitizeCodeAffix(rule.prefix, 8);
+    const cleanSuffix = sanitizeCodeAffix(rule.suffix, 6);
+    const sep = escapeRegex(rule.separator || "");
+    const regex = new RegExp(
+      `^${escapeRegex(cleanPrefix)}${sep}([0-9]+)${cleanSuffix ? `${sep}${escapeRegex(cleanSuffix)}` : ""}$`
+    );
+    const match = clean.match(regex);
+    if (!match?.[1]) continue;
+    const seqNum = parseInt(match[1], 10);
+    if (isNaN(seqNum) || seqNum < 1) continue;
+
+    if (key === "GLOBAL") {
+      if (seqNum + 1 > workingConfig.nextNumber) {
+        workingConfig.nextNumber = seqNum + 1;
+        mutated = true;
+      }
+    } else {
+      const catRule = workingConfig.categories[key as BarcodeCategoryKey];
+      if (catRule && seqNum + 1 > catRule.nextNumber) {
+        catRule.nextNumber = seqNum + 1;
+        mutated = true;
+      }
+    }
+  }
+
+  if (mutated) {
+    await saveBarcodeSeriesSettings({
+      organizationId: params.organizationId,
+      shopId: source === "shop" && ownerShopId ? ownerShopId : "org",
+      config: workingConfig,
+    });
+  }
 }

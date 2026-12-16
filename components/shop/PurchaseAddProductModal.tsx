@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   X,
   Loader2,
@@ -342,10 +342,12 @@ export function PurchaseAddProductModal({
   const [isPowerMatrixOpen, setIsPowerMatrixOpen] = useState(false);
   const [barcodeSeeds, setBarcodeSeeds] = useState<StoreBarcodeSeriesSeeds | null>(null);
   const [isAutoSuggestedCode, setIsAutoSuggestedCode] = useState(false);
+  const collidedAutoCodesRef = useRef<Set<string>>(new Set());
 
-  const usedCodesSet = new Set(
-    (usedCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean)
-  );
+  const usedCodesSet = new Set([
+    ...(usedCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean),
+    ...Array.from(collidedAutoCodesRef.current),
+  ]);
   const suggestedCode =
     !initialData?.inventoryId && barcodeSeeds
       ? computeNextRowBarcodeCode(barcodeSeeds, selectedCategoryCode, usedCodesSet)
@@ -355,6 +357,7 @@ export function PurchaseAddProductModal({
   useEffect(() => {
     let cancelled = false;
     if (isOpen) {
+      collidedAutoCodesRef.current.clear();
       const targetCat =
         initialData?.category || initialCategory || categories[0]?.code || "FRAME";
       const initialCode = (initialData?.productCode || initialProductCode || "")
@@ -532,6 +535,7 @@ export function PurchaseAddProductModal({
 
   // Debounced check for product code uniqueness (scoped by vendor if selected)
   useEffect(() => {
+    let cancelled = false;
     const code = productCode.trim().toUpperCase();
     if (!code) {
       setIsCodeDuplicate(false);
@@ -539,8 +543,12 @@ export function PurchaseAddProductModal({
       return;
     }
 
-    // If editing existing product with same code, skip duplicate warning
-    if (initialData?.productCode && initialData.productCode.toUpperCase() === code) {
+    // If editing existing saved inventory product with same code, skip duplicate warning
+    if (
+      initialData?.inventoryId &&
+      initialData?.productCode &&
+      initialData.productCode.toUpperCase() === code
+    ) {
       setIsCodeDuplicate(false);
       setIsCheckingCode(false);
       return;
@@ -553,10 +561,32 @@ export function PurchaseAddProductModal({
         const res = await fetch(
           `/api/inventory/check-code?code=${encodeURIComponent(code)}${vendorParam}`
         );
-        if (res.ok) {
+        if (!cancelled && res.ok) {
           const json = await res.json();
           if (initialData?.inventoryId && initialData.productCode?.toUpperCase() === code) {
             setIsCodeDuplicate(false);
+          } else if (
+            json.exists &&
+            isAutoSuggestedCode &&
+            barcodeSeeds &&
+            collidedAutoCodesRef.current.size < 15
+          ) {
+            collidedAutoCodesRef.current.add(code);
+            const nextUsed = new Set([
+              ...(usedCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean),
+              ...Array.from(collidedAutoCodesRef.current),
+            ]);
+            const nextAuto = computeNextRowBarcodeCode(
+              barcodeSeeds,
+              selectedCategoryCode,
+              nextUsed
+            );
+            if (nextAuto && nextAuto !== code) {
+              setIsCodeDuplicate(false);
+              setProductCode(nextAuto);
+            } else {
+              setIsCodeDuplicate(Boolean(json.exists));
+            }
           } else {
             setIsCodeDuplicate(Boolean(json.exists));
           }
@@ -564,12 +594,15 @@ export function PurchaseAddProductModal({
       } catch (e) {
         console.error("Code check failed:", e);
       } finally {
-        setIsCheckingCode(false);
+        if (!cancelled) setIsCheckingCode(false);
       }
     }, 350);
 
-    return () => clearTimeout(timer);
-  }, [productCode, initialData, vendorName]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [productCode, initialData, vendorName, isAutoSuggestedCode, barcodeSeeds, selectedCategoryCode, usedCodes]);
 
   // GST 50/50 Smart Split
   const handleGstChange = (val: number) => {
@@ -752,6 +785,7 @@ export function PurchaseAddProductModal({
       const res = await createPurchaseProductAction({
         category: selectedCategoryCode,
         productCode: productCode.trim().toUpperCase(),
+        isAutoSuggestedCode: Boolean(isAutoSuggestedCode && productCode.trim()),
         productName: name.trim(),
         brand: brand.trim() || undefined,
         vendorName: vendorName.trim() || undefined,

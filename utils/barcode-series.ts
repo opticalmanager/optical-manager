@@ -169,6 +169,7 @@ export function formatBarcodeCode(
 }
 
 export interface BarcodeCategorySeed {
+  enabled: boolean;
   code: string;
   prefix: string;
   suffix: string;
@@ -197,7 +198,7 @@ export function computeNextRowBarcodeCode(
   if (!seeds || !seeds.enabled) return "";
   const key = normalizeBarcodeCategoryKey(rawCategory);
   const seed = seeds.mode === "global" ? seeds.global : (seeds.byCategory[key] || seeds.byCategory.FRAME);
-  if (!seed) return "";
+  if (!seed || seed.enabled === false) return "";
 
   let seq = Math.max(1, seed.nextNumber || 1);
   for (let guard = 0; guard < 500; guard++) {

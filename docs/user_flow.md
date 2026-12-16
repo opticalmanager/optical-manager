@@ -1157,7 +1157,7 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
 3. **Barcode / Product Code Number Series (`Owner Settings → Custom Number Series → Barcode / Product Code Series` & `Store Settings → Barcode Series`)**:
    - Supports Organization-wide defaults (`organizations.settings.barcodeSeries`) and per-store overrides (`shops.settings.barcodeSeries`) via a scope dropdown.
    - Configurable **Category-Wise** (`FR`, `SG`, `CL`, `GL`, `SL`, `AC`) or **Single Global** series with **Prefix**, **Suffix** (e.g. `Z`, `S`, `A`), **Separator**, **Padding Digits**, and **Next #**, plus live preview badges.
-   - **Optional `Product Code` on Purchases & Imports**: Staff can enter custom product codes manually or leave `Product Code` blank; blank entries are automatically assigned collision-safe codes from the active store/organization Barcode Series.
+   - **Optional `Product Code` & Live Auto-Suggestion on Purchases, AI Bill Scan & Imports**: Staff can enter custom product codes manually or leave `Product Code` blank across the **Add Purchase** table, **Product Details** modal, **Scan with AI (`BillScanDrawer`)**, and **CSV Bulk Import**. Blank rows automatically suggest and assign collision-safe codes from the active store/organization Barcode Series (matching selected category prefixes like `CL0...` and store suffixes, updating live on category switch, and resolving concurrent counter collisions safely on save).
 
 ---
 
