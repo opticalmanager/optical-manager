@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/services/auth.service";
 import { checkProductCodeExists } from "@/services/inventory.service";
+import { isCodeUsedInOrganization } from "@/services/barcode-series.service";
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,6 +20,12 @@ export async function GET(request: NextRequest) {
 
     if (!code) {
       return NextResponse.json({ exists: false });
+    }
+
+    const scope = searchParams.get("scope")?.trim();
+    if (scope === "org") {
+      const exists = await isCodeUsedInOrganization(user.organizationId, code);
+      return NextResponse.json({ exists });
     }
 
     const targetScopeId = user.shopId || user.organizationId;

@@ -518,6 +518,7 @@ export async function createPurchaseProductAction(data: CreatePurchaseProductInp
     const { checkProductCodeExists } = await import("@/services/inventory.service");
     const {
       allocateNextBarcodeCodes,
+      isCodeUsedInOrganization,
       syncBarcodeSeriesCountersFromCodes,
     } = await import("@/services/barcode-series.service");
 
@@ -525,20 +526,11 @@ export async function createPurchaseProductAction(data: CreatePurchaseProductInp
     let codeExists = false;
 
     if (canonicalCode) {
-      codeExists = await checkProductCodeExists(
-        user.shopId || user.organizationId,
-        canonicalCode,
-        undefined,
-        Boolean(user.shopId),
-        data.vendorName?.trim()
-      );
-
+      codeExists = await isCodeUsedInOrganization(user.organizationId, canonicalCode);
       if (codeExists && !data.isAutoSuggestedCode) {
         return {
           success: false,
-          message: data.vendorName?.trim()
-            ? `Product code "${cleanCode}" already exists for vendor "${data.vendorName}".`
-            : `Product code "${cleanCode}" already exists.`,
+          message: `Product code "${cleanCode}" is already used in your organization. Please enter a unique code or leave blank for auto-series.`,
         };
       }
     }
@@ -548,17 +540,24 @@ export async function createPurchaseProductAction(data: CreatePurchaseProductInp
         organizationId: user.organizationId,
         shopId: user.shopId,
         categories: [catUpper],
+        forceSeries: true,
       });
-      canonicalCode = await ensureUniqueShopSku(user.shopId, generated || "FR00001");
+      canonicalCode = await ensureUniqueShopSku(
+        user.shopId,
+        generated || "FR00001",
+        user.organizationId
+      );
     } else {
-      canonicalCode = await ensureUniqueShopSku(user.shopId, canonicalCode);
-      if (data.isAutoSuggestedCode) {
-        await syncBarcodeSeriesCountersFromCodes({
-          organizationId: user.organizationId,
-          shopId: user.shopId,
-          entries: [{ code: canonicalCode, category: catUpper }],
-        });
-      }
+      canonicalCode = await ensureUniqueShopSku(
+        user.shopId,
+        canonicalCode,
+        user.organizationId
+      );
+      await syncBarcodeSeriesCountersFromCodes({
+        organizationId: user.organizationId,
+        shopId: user.shopId,
+        entries: [{ code: canonicalCode, category: catUpper }],
+      });
     }
 
     const [newItem] = await db
@@ -785,8 +784,6 @@ export async function createPurchaseFromCsvAction(payload: BulkPurchaseCsvPayloa
     } = await import("@/db/schema");
     const { eq, and, or, sql } = await import("drizzle-orm");
     const { recordStockMovement } = await import("@/services/inventory.service");
-    const { generateSKU } = await import("@/lib/utils");
-    const { getNextSkuSequence } = await import("@/services/sku.service");
 
     const result = await db.transaction(async (tx) => {
       // 1. Resolve or create vendor
@@ -933,6 +930,7 @@ export async function createPurchaseFromCsvAction(payload: BulkPurchaseCsvPayloa
           organizationId,
           shopId,
           categories: csvBlankCategories,
+          forceSeries: true,
         });
         csvBlankIndices.forEach((rowIdx, pos) => {
           if (allocatedCodes[pos]) {
@@ -1009,18 +1007,23 @@ export async function createPurchaseFromCsvAction(payload: BulkPurchaseCsvPayloa
             ? catUpper
             : "FRAME") as "FRAME" | "LENS" | "CONTACT_LENS" | "ACCESSORY" | "SOLUTION";
           const { ensureUniqueShopSku } = await import("@/services/sku.service");
-          const seq = await getNextSkuSequence(shopId);
-          const rawSku = generateSKU({
-            category: catUpper,
-            brand: row.brand?.trim() || cleanVendorName,
-            vendorName: cleanVendorName,
-            modelNumber: row.model?.trim() || cleanCode,
-            sequentialNumber: seq,
-          });
+          const { isCodeUsedInOrganization } = await import("@/services/barcode-series.service");
           const preAllocatedCode = csvAllocatedByIdx.get(rowIdx);
+          if (cleanCode) {
+            const usedElsewhere = await isCodeUsedInOrganization(organizationId, cleanCode);
+            if (usedElsewhere) {
+              throw new Error(
+                `Row "${row.productName}": product code "${cleanCode}" is already used in your organization.`
+              );
+            }
+          }
           canonicalCode = cleanCode
-            ? await ensureUniqueShopSku(shopId, cleanCode)
-            : await ensureUniqueShopSku(shopId, preAllocatedCode || rawSku);
+            ? await ensureUniqueShopSku(shopId, cleanCode, organizationId)
+            : await ensureUniqueShopSku(
+                shopId,
+                preAllocatedCode || `${catUpper.slice(0, 2)}00001`,
+                organizationId
+              );
 
           const [newItem] = await tx
             .insert(inventory)

@@ -43,7 +43,23 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
   const [overview, setOverview] = useState<BarcodeSeriesOverview | null>(null);
   const [selectedScope, setSelectedScope] = useState<string>(lockedShopId || "org");
   const [draft, setDraft] = useState<BarcodeSeriesConfig>(DEFAULT_BARCODE_SERIES_CONFIG);
+  const [rawNextInputs, setRawNextInputs] = useState<Record<string, string>>({});
   const [isDirty, setIsDirty] = useState(false);
+
+  const getBucketDbMax = (prefix: string, suffix: string, separator: string): number => {
+    const key = `${sanitizeCodeAffix(prefix, 8)}|${sanitizeCodeAffix(suffix, 6)}|${separator || ""}`;
+    return overview?.orgDbMaxByBucket?.[key] || 0;
+  };
+
+  const getEffectiveNextNumber = (
+    configuredNext: number,
+    prefix: string,
+    suffix: string,
+    separator: string
+  ): number => {
+    const dbMax = getBucketDbMax(prefix, suffix, separator);
+    return Math.max(Math.max(1, configuredNext || 1), dbMax + 1);
+  };
 
   const loadData = async (preserveScope?: string) => {
     setIsLoading(true);
@@ -54,6 +70,7 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
         return;
       }
       setOverview(res.data);
+      setRawNextInputs({});
       const targetScope = preserveScope || lockedShopId || "org";
       setSelectedScope(targetScope);
       if (targetScope === "org") {
@@ -76,6 +93,7 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
   const handleScopeChange = (nextScope: string) => {
     if (!overview) return;
     setSelectedScope(nextScope);
+    setRawNextInputs({});
     if (nextScope === "org") {
       setDraft(mergeBarcodeSeriesConfig(overview.orgConfig));
     } else {
@@ -130,6 +148,28 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
       }
       return { ...prev, paddingDigits: safePad, categories: nextCats };
     });
+  };
+
+  const handleSyncToOngoing = () => {
+    updateDraft((prev) => {
+      const nextGlobal = getEffectiveNextNumber(
+        prev.nextNumber,
+        prev.defaultPrefix,
+        prev.defaultSuffix,
+        prev.separator
+      );
+      const nextCats = { ...prev.categories };
+      for (const meta of BARCODE_CATEGORIES) {
+        const r = nextCats[meta.key];
+        nextCats[meta.key] = {
+          ...r,
+          nextNumber: getEffectiveNextNumber(r.nextNumber, r.prefix, r.suffix, r.separator),
+        };
+      }
+      return { ...prev, nextNumber: nextGlobal, categories: nextCats };
+    });
+    setRawNextInputs({});
+    toast.info("Synced all series Start From # values to live ongoing inventory sequences.");
   };
 
   const handleSave = () => {
@@ -222,7 +262,17 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={handleSyncToOngoing}
+            title="Sync all Start From numbers to the latest ongoing counts used across your organization"
+            className="h-9 px-3 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#2563eb] text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Sync Ongoing #
+          </button>
           {isStoreOverride && (
             <button
               type="button"
@@ -383,20 +433,43 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase text-slate-500">Next Number</label>
+              <label className="text-[10px] font-bold uppercase text-slate-500">
+                Start From / Next #
+              </label>
               <input
-                type="number"
-                min={1}
+                type="text"
                 inputMode="numeric"
-                value={draft.nextNumber}
-                onChange={(e) =>
-                  updateDraft((prev) => ({
-                    ...prev,
-                    nextNumber: Math.max(1, parseInt(e.target.value || "1", 10) || 1),
-                  }))
-                }
+                value={rawNextInputs.GLOBAL ?? String(draft.nextNumber)}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, "");
+                  setRawNextInputs((prev) => ({ ...prev, GLOBAL: digits }));
+                  if (digits) {
+                    updateDraft((prev) => ({
+                      ...prev,
+                      nextNumber: Math.max(1, parseInt(digits, 10) || 1),
+                    }));
+                  }
+                }}
+                onBlur={() => {
+                  const raw = rawNextInputs.GLOBAL;
+                  if (raw !== undefined) {
+                    const parsed = Math.max(1, parseInt(raw || "1", 10) || 1);
+                    updateDraft((prev) => ({ ...prev, nextNumber: parsed }));
+                    setRawNextInputs((prev) => {
+                      const copy = { ...prev };
+                      delete copy.GLOBAL;
+                      return copy;
+                    });
+                  }
+                }}
                 className="w-full h-9 px-2.5 rounded-lg border border-slate-200 font-mono text-xs font-bold"
               />
+              {getBucketDbMax(draft.defaultPrefix, draft.defaultSuffix, draft.separator) > 0 && (
+                <span className="block text-[10px] font-mono text-slate-400">
+                  Ongoing org max:{" "}
+                  {getBucketDbMax(draft.defaultPrefix, draft.defaultSuffix, draft.separator)}
+                </span>
+              )}
             </div>
             <div className="space-y-1">
               <label className="text-[10px] font-bold uppercase text-slate-500">Live Preview</label>
@@ -410,7 +483,12 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
                       separator: draft.separator,
                       paddingDigits: draft.paddingDigits,
                     },
-                    draft.nextNumber
+                    getEffectiveNextNumber(
+                      draft.nextNumber,
+                      draft.defaultPrefix,
+                      draft.defaultSuffix,
+                      draft.separator
+                    )
                   )}
                 </span>
               </div>
@@ -426,14 +504,22 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
                 <th className="py-2.5 px-3">Prefix</th>
                 <th className="py-2.5 px-3">Suffix</th>
                 <th className="py-2.5 px-3">Digits</th>
-                <th className="py-2.5 px-3">Next #</th>
-                <th className="py-2.5 px-3.5 text-right">Live Preview</th>
+                <th className="py-2.5 px-3">Start From / Next #</th>
+                <th className="py-2.5 px-3.5 text-right">Live Next Preview</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {BARCODE_CATEGORIES.map((meta) => {
                 const rule = draft.categories[meta.key];
-                const preview = formatBarcodeCode(rule, rule.nextNumber);
+                const dbMax = getBucketDbMax(rule.prefix, rule.suffix, rule.separator);
+                const effectiveNext = getEffectiveNextNumber(
+                  rule.nextNumber,
+                  rule.prefix,
+                  rule.suffix,
+                  rule.separator
+                );
+                const preview = formatBarcodeCode(rule, effectiveNext);
+                const rawVal = rawNextInputs[meta.key];
                 return (
                   <tr key={meta.key} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-2 px-3.5">
@@ -484,17 +570,37 @@ export function BarcodeSeriesSettings({ lockedShopId, onSaved }: BarcodeSeriesSe
                     </td>
                     <td className="py-2 px-3">
                       <input
-                        type="number"
-                        min={1}
+                        type="text"
                         inputMode="numeric"
-                        value={rule.nextNumber}
-                        onChange={(e) =>
-                          updateCategoryRule(meta.key, {
-                            nextNumber: Math.max(1, parseInt(e.target.value || "1", 10) || 1),
-                          })
-                        }
+                        value={rawVal ?? String(rule.nextNumber)}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, "");
+                          setRawNextInputs((prev) => ({ ...prev, [meta.key]: digits }));
+                          if (digits) {
+                            updateCategoryRule(meta.key, {
+                              nextNumber: Math.max(1, parseInt(digits, 10) || 1),
+                            });
+                          }
+                        }}
+                        onBlur={() => {
+                          const curRaw = rawNextInputs[meta.key];
+                          if (curRaw !== undefined) {
+                            const parsed = Math.max(1, parseInt(curRaw || "1", 10) || 1);
+                            updateCategoryRule(meta.key, { nextNumber: parsed });
+                            setRawNextInputs((prev) => {
+                              const copy = { ...prev };
+                              delete copy[meta.key];
+                              return copy;
+                            });
+                          }
+                        }}
                         className="w-24 h-8 px-2 rounded-md border border-slate-200 font-mono text-xs font-bold text-slate-900 focus:border-[#2563eb] outline-none"
                       />
+                      {dbMax > 0 && (
+                        <span className="block text-[9px] font-mono text-slate-400 mt-0.5">
+                          Ongoing: {dbMax}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 px-3.5 text-right">
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 font-mono text-xs font-extrabold text-[#2563eb]">

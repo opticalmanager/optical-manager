@@ -18,9 +18,9 @@ import {
 } from "@/utils/validators";
 import { db } from "@/lib/drizzle";
 import { inventory, frameDetails, lensDetails, contactLensDetails, accessoryDetails, sunglassDetails } from "@/db/schema";
-import { getNextSkuSequence } from "@/services/sku.service";
-import { generateSKU } from "@/lib/utils";
-import { allocateNextBarcodeCodes } from "@/services/barcode-series.service";
+import { ensureUniqueShopSku } from "@/services/sku.service";
+import { allocateNextBarcodeCodes, isCodeUsedInOrganization, syncBarcodeSeriesCountersFromCodes } from "@/services/barcode-series.service";
+import { formatBarcodeCode, normalizeBarcodeCategoryKey, DEFAULT_BARCODE_SERIES_CONFIG } from "@/utils/barcode-series";
 import { deleteProductImage } from "@/lib/supabase/storage";
 import { eq, and, sql } from "drizzle-orm";
 import { recordStockMovement, checkProductCodeExists } from "@/services/inventory.service";
@@ -56,28 +56,50 @@ async function resolveInventoryCanonicalCode(params: {
   modelNumber?: string | null;
   colorCode?: string | null;
 }): Promise<string> {
-  const custom = params.productCode?.trim();
-  if (custom) return custom;
-
-  try {
-    const [allocated] = await allocateNextBarcodeCodes({
+  const custom = params.productCode?.trim().toUpperCase();
+  if (custom) {
+    await syncBarcodeSeriesCountersFromCodes({
       organizationId: params.organizationId,
       shopId: params.shopId,
-      categories: [params.category],
+      entries: [{ code: custom, category: params.category }],
     });
-    if (allocated) return allocated;
-  } catch {
-    // Fall back to legacy sequential generator if barcode series allocation fails
+    return custom;
   }
 
-  const seq = await getNextSkuSequence(params.shopId);
-  return generateSKU({
-    category: params.category.toUpperCase() as any,
-    brand: params.brand || undefined,
-    modelNumber: params.modelNumber || undefined,
-    colorCode: params.colorCode || undefined,
-    sequentialNumber: seq,
+  const [allocated] = await allocateNextBarcodeCodes({
+    organizationId: params.organizationId,
+    shopId: params.shopId,
+    categories: [params.category],
+    forceSeries: true,
   });
+  if (allocated) {
+    return await ensureUniqueShopSku(params.shopId, allocated, params.organizationId);
+  }
+
+  const catKey = normalizeBarcodeCategoryKey(params.category);
+  const defRule = DEFAULT_BARCODE_SERIES_CONFIG.categories[catKey];
+  return await ensureUniqueShopSku(
+    params.shopId,
+    formatBarcodeCode(defRule, 1),
+    params.organizationId
+  );
+}
+
+async function checkOrgUniqueProductCode(
+  organizationId: string,
+  productCode?: string | null,
+  excludeItemId?: string,
+  previousCode?: string | null
+): Promise<boolean> {
+  const clean = (productCode || "").trim().toUpperCase();
+  if (!clean) return false;
+  if (excludeItemId && previousCode && clean === previousCode.trim().toUpperCase()) {
+    return false;
+  }
+  if (!excludeItemId) {
+    return await isCodeUsedInOrganization(organizationId, clean);
+  }
+  return await checkProductCodeExists(organizationId, clean, excludeItemId, false);
 }
 
 export async function createFrameItemAction(
@@ -103,13 +125,13 @@ export async function createFrameItemAction(
 
     const data = validatedFields.data;
 
-    // Verify productCode uniqueness within organization
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(user.shopId || user.organizationId, data.productCode);
+      const codeExists = await checkOrgUniqueProductCode(user.organizationId!, data.productCode);
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -230,7 +252,7 @@ export async function updateFrameItemAction(
 
     // Check if item exists and belongs to the organization
     const [existing] = await db
-      .select({ id: inventory.id, shopId: inventory.shopId })
+      .select({ id: inventory.id, shopId: inventory.shopId, productCode: inventory.productCode })
       .from(inventory)
       .where(
         and(
@@ -246,13 +268,18 @@ export async function updateFrameItemAction(
 
     await resolveAuthorizedInventoryShop(user, existing.shopId);
 
-    // Verify productCode uniqueness within target store (excluding current item)
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(existing.shopId || user.shopId || user.organizationId, data.productCode, itemId);
+      const codeExists = await checkOrgUniqueProductCode(
+        user.organizationId!,
+        data.productCode,
+        itemId,
+        existing.productCode
+      );
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -427,13 +454,13 @@ export async function createLensItemAction(
 
     const data = validatedFields.data;
 
-    // Verify productCode uniqueness within organization
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(user.shopId || user.organizationId, data.productCode);
+      const codeExists = await checkOrgUniqueProductCode(user.organizationId!, data.productCode);
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -567,7 +594,7 @@ export async function updateLensItemAction(
     const data = validatedFields.data;
 
     const [existing] = await db
-      .select({ id: inventory.id, shopId: inventory.shopId })
+      .select({ id: inventory.id, shopId: inventory.shopId, productCode: inventory.productCode })
       .from(inventory)
       .where(
         and(
@@ -583,13 +610,18 @@ export async function updateLensItemAction(
 
     await resolveAuthorizedInventoryShop(user, existing.shopId);
 
-    // Verify productCode uniqueness within target store (excluding current item)
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(existing.shopId || user.shopId || user.organizationId, data.productCode, itemId);
+      const codeExists = await checkOrgUniqueProductCode(
+        user.organizationId!,
+        data.productCode,
+        itemId,
+        existing.productCode
+      );
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -703,13 +735,13 @@ export async function createContactLensItemAction(
 
     const data = validatedFields.data;
 
-    // Verify productCode uniqueness within organization
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(user.shopId || user.organizationId, data.productCode);
+      const codeExists = await checkOrgUniqueProductCode(user.organizationId!, data.productCode);
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -828,7 +860,7 @@ export async function updateContactLensItemAction(
     const data = validatedFields.data;
 
     const [existing] = await db
-      .select({ id: inventory.id, shopId: inventory.shopId })
+      .select({ id: inventory.id, shopId: inventory.shopId, productCode: inventory.productCode })
       .from(inventory)
       .where(
         and(
@@ -844,13 +876,18 @@ export async function updateContactLensItemAction(
 
     await resolveAuthorizedInventoryShop(user, existing.shopId);
 
-    // Verify productCode uniqueness within target store (excluding current item)
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(existing.shopId || user.shopId || user.organizationId, data.productCode, itemId);
+      const codeExists = await checkOrgUniqueProductCode(
+        user.organizationId!,
+        data.productCode,
+        itemId,
+        existing.productCode
+      );
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -961,13 +998,13 @@ export async function createAccessoryItemAction(
 
     const data = validatedFields.data;
 
-    // Verify productCode uniqueness within organization
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(user.shopId || user.organizationId, data.productCode);
+      const codeExists = await checkOrgUniqueProductCode(user.organizationId!, data.productCode);
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -1080,7 +1117,7 @@ export async function updateAccessoryItemAction(
     const data = validatedFields.data;
 
     const [existing] = await db
-      .select({ id: inventory.id, shopId: inventory.shopId })
+      .select({ id: inventory.id, shopId: inventory.shopId, productCode: inventory.productCode })
       .from(inventory)
       .where(
         and(
@@ -1096,13 +1133,18 @@ export async function updateAccessoryItemAction(
 
     await resolveAuthorizedInventoryShop(user, existing.shopId);
 
-    // Verify productCode uniqueness within target store (excluding current item)
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(existing.shopId || user.shopId || user.organizationId, data.productCode, itemId);
+      const codeExists = await checkOrgUniqueProductCode(
+        user.organizationId!,
+        data.productCode,
+        itemId,
+        existing.productCode
+      );
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -1211,12 +1253,12 @@ export async function createSunglassItemAction(
 
     const data = validatedFields.data;
 
-    // Verify productCode uniqueness within shop scope
-    const codeExists = await checkProductCodeExists(user.shopId, data.productCode);
+    // Verify productCode uniqueness organization-wide across all stores
+    const codeExists = await checkOrgUniqueProductCode(user.organizationId!, data.productCode);
     if (codeExists) {
       return {
         success: false,
-        message: "Code already exists. Please choose a unique product code.",
+        message: "Code already exists in your organization. Please choose a unique product code.",
         errors: { productCode: ["Code already exists"] },
       };
     }
@@ -1344,7 +1386,7 @@ export async function updateSunglassItemAction(
 
     // Check if item exists and belongs to the organization
     const [existing] = await db
-      .select({ id: inventory.id, shopId: inventory.shopId })
+      .select({ id: inventory.id, shopId: inventory.shopId, productCode: inventory.productCode })
       .from(inventory)
       .where(
         and(
@@ -1360,13 +1402,18 @@ export async function updateSunglassItemAction(
 
     await resolveAuthorizedInventoryShop(user, existing.shopId);
 
-    // Verify productCode uniqueness within target store (excluding current item)
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(existing.shopId || user.shopId || user.organizationId, data.productCode, itemId);
+      const codeExists = await checkOrgUniqueProductCode(
+        user.organizationId!,
+        data.productCode,
+        itemId,
+        existing.productCode
+      );
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -1603,13 +1650,13 @@ export async function createGeneralItemAction(
 
     const data = validatedFields.data;
 
-    // Verify productCode uniqueness within organization
+    // Verify productCode uniqueness organization-wide across all stores
     if (data.productCode) {
-      const codeExists = await checkProductCodeExists(user.shopId || user.organizationId, data.productCode);
+      const codeExists = await checkOrgUniqueProductCode(user.organizationId!, data.productCode);
       if (codeExists) {
         return {
           success: false,
-          message: "Code already exists. Please choose a unique product code.",
+          message: "Code already exists in your organization. Please choose a unique product code.",
           errors: { productCode: ["Code already exists"] },
         };
       }
@@ -1631,13 +1678,13 @@ export async function createGeneralItemAction(
         .values({
           shopId: user.shopId!,
           organizationId: user.organizationId!,
-          name: data.productName || data.name || data.productCode,
+          name: data.productName || data.name || skuCode,
           productName: data.productName,
-          productCode: data.productCode,
+          productCode: skuCode,
           category: data.category.toUpperCase(),
           brand: data.brand || null,
           model: null,
-          sku: data.productCode || skuCode,
+          sku: skuCode,
           price: data.price.toString(),
           costPrice: data.costPrice ? data.costPrice.toString() : "0.00",
           quantity: data.quantity,

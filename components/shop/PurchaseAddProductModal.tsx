@@ -601,8 +601,9 @@ export function PurchaseAddProductModal({
     const timer = setTimeout(async () => {
       try {
         const vendorParam = vendorName ? `&vendor=${encodeURIComponent(vendorName)}` : "";
+        const scopeParam = !initialData?.inventoryId ? "&scope=org" : "";
         const res = await fetch(
-          `/api/inventory/check-code?code=${encodeURIComponent(code)}${vendorParam}`
+          `/api/inventory/check-code?code=${encodeURIComponent(code)}${vendorParam}${scopeParam}`
         );
         if (!cancelled && res.ok) {
           const json = await res.json();
@@ -1094,7 +1095,9 @@ export function PurchaseAddProductModal({
                 )}
                 {isCodeDuplicate && (
                   <p className="text-[10px] font-bold text-rose-600 mt-0.5">
-                    {vendorName
+                    {!initialData?.inventoryId
+                      ? "Code already exists in your organization"
+                      : vendorName
                       ? `Code exists for ${vendorName}`
                       : "Code already exists in inventory"}
                   </p>
