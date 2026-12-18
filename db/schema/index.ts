@@ -71,6 +71,23 @@ export {
   addonUsageLogs,
   customerGstinCache,
 } from "./addons";
+export {
+  evaConversations,
+  evaMessages,
+  evaAuditLogs,
+  type EvaMessageRole,
+  type EvaAuditStatus,
+  type EvaStructuredBlock,
+  type EvaToolCallMeta,
+  type EvaTokenUsage,
+  type EvaConversation,
+  type NewEvaConversation,
+  type EvaMessage,
+  type NewEvaMessage,
+  type EvaAuditLog,
+  type NewEvaAuditLog,
+} from "./eva";
+
 
 
 
