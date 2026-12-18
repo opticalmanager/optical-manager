@@ -416,7 +416,7 @@ export async function executeTier1AutoAction(
   const idempotencyKey = `t1-${params.toolName}-${crypto.randomUUID()}`;
 
   try {
-    const txResult: CommitResponse = await db.transaction(async (tx): Promise<CommitResponse> => {
+    return await db.transaction(async (tx): Promise<CommitResponse> => {
       const startedAt = Date.now();
       const execOut = await runMutation({
         tx,

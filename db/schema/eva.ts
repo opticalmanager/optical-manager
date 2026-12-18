@@ -59,6 +59,16 @@ export type EvaBulkJobStatus =
   | "cancelled";
 export type EvaBulkJobItemStatus = "pending" | "succeeded" | "failed" | "skipped";
 
+export type EvaInsightType =
+  | "overdue_lab_orders"
+  | "low_stock_critical"
+  | "dead_stock_capital"
+  | "high_pending_dues"
+  | "revenue_anomaly"
+  | "daily_briefing";
+export type EvaInsightSeverity = "info" | "warning" | "critical";
+export type EvaInsightStatus = "active" | "dismissed" | "resolved";
+
 export interface EvaDiffPreviewField {
   field: string;
   label: string;
@@ -398,6 +408,85 @@ export const evaBulkJobItems = pgTable(
   })
 );
 
+export const evaInsights = pgTable(
+  "eva_insights",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    shopId: uuid("shop_id").references(() => shops.id, {
+      onDelete: "cascade",
+    }),
+    insightType: varchar("insight_type", { length: 50 })
+      .$type<EvaInsightType>()
+      .notNull(),
+    severity: varchar("severity", { length: 20 })
+      .$type<EvaInsightSeverity>()
+      .notNull()
+      .default("info"),
+    title: varchar("title", { length: 200 }).notNull(),
+    summary: text("summary").notNull(),
+    metricsPayload: jsonb("metrics_payload").$type<Record<string, unknown> | null>(),
+    suggestedEvaPrompt: text("suggested_eva_prompt").notNull(),
+    dedupKey: varchar("dedup_key", { length: 160 }).notNull(),
+    status: varchar("status", { length: 20 })
+      .$type<EvaInsightStatus>()
+      .notNull()
+      .default("active"),
+    expiresAt: timestamp("expires_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '7 days'`),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    orgDedupUnique: uniqueIndex("eva_insights_org_dedup_uidx").on(
+      table.organizationId,
+      table.dedupKey
+    ),
+    orgStatusCreatedIdx: index("eva_insights_org_status_created_idx").on(
+      table.organizationId,
+      table.status,
+      table.createdAt.desc()
+    ),
+  })
+);
+
+export const evaBriefingPreferences = pgTable(
+  "eva_briefing_preferences",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    ownerUserId: uuid("owner_user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(true),
+    deliverEmail: boolean("deliver_email").notNull().default(false),
+    deliverWhatsapp: boolean("deliver_whatsapp").notNull().default(false),
+    recipientEmail: varchar("recipient_email", { length: 255 }),
+    recipientPhone: varchar("recipient_phone", { length: 30 }),
+    staleStockDays: integer("stale_stock_days").notNull().default(90),
+    dueAlertThreshold: integer("due_alert_threshold").notNull().default(5000),
+    lastBriefingSentAt: timestamp("last_briefing_sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    orgUnique: uniqueIndex("eva_briefing_prefs_org_uidx").on(table.organizationId),
+  })
+);
+
 export type EvaConversation = typeof evaConversations.$inferSelect;
 export type NewEvaConversation = typeof evaConversations.$inferInsert;
 export type EvaMessage = typeof evaMessages.$inferSelect;
@@ -412,3 +501,7 @@ export type EvaBulkJob = typeof evaBulkJobs.$inferSelect;
 export type NewEvaBulkJob = typeof evaBulkJobs.$inferInsert;
 export type EvaBulkJobItem = typeof evaBulkJobItems.$inferSelect;
 export type NewEvaBulkJobItem = typeof evaBulkJobItems.$inferInsert;
+export type EvaInsight = typeof evaInsights.$inferSelect;
+export type NewEvaInsight = typeof evaInsights.$inferInsert;
+export type EvaBriefingPreference = typeof evaBriefingPreferences.$inferSelect;
+export type NewEvaBriefingPreference = typeof evaBriefingPreferences.$inferInsert;
