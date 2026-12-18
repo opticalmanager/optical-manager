@@ -109,6 +109,17 @@ test("1. Domain router selects lean domain-specific subsets instead of dumping a
     invRouted.tools.some((t) => t.name === "record_invoice_payment"),
     false
   );
+
+  // Follow-up reply ("first one") must preserve active customer domain from recentHistoryText
+  const followUpCustomer = routeToolsForTurn({
+    userMessage: "first one",
+    recentHistoryText:
+      "Update phone number for customer Gaurav Tiwari. Found 2 matching customers.",
+  });
+  assert.ok(followUpCustomer.domains.includes("customers"));
+  assert.ok(
+    followUpCustomer.tools.some((t) => t.name === "update_customer_contact_or_notes")
+  );
 });
 
 test("2. Missing required fields cause Eva to ask structured follow-up without creating any draft", async () => {

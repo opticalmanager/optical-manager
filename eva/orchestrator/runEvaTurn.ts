@@ -312,8 +312,14 @@ export async function runEvaTurn(
     const hasImageOrPdfAttachments = currentAttachments.some(
       (a) => a.fileCategory === "image" || a.fileCategory === "pdf"
     );
+    const recentHistoryText = recentHistory
+      .slice(-4)
+      .map((m) => m.content)
+      .filter(Boolean)
+      .join(" ");
     selectedTools = routeToolsForTurn({
       userMessage: input.userMessage,
+      recentHistoryText,
       hasSpreadsheetAttachments,
       hasImageOrPdfAttachments,
       readTools: ALL_READ_TOOLS,
