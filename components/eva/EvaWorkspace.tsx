@@ -21,6 +21,12 @@ import {
   validateAndStageFiles,
   type StagedEvaFile,
 } from "@/components/eva/EvaComposer";
+import {
+  EvaInsightsDrawer,
+  EvaInsightsHeaderButton,
+  EvaPriorityAlertsStrip,
+  type EvaInsightItem,
+} from "@/components/eva/EvaInsightsPanel";
 import type {
   EvaConversationItem,
   EvaMessageItem,
@@ -83,9 +89,48 @@ export function EvaWorkspace({
     lastFiles?: File[];
   } | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [insightsDrawerOpen, setInsightsDrawerOpen] = useState(false);
+  const [insights, setInsights] = useState<EvaInsightItem[]>([]);
+  const [isRefreshingInsights, setIsRefreshingInsights] = useState(false);
   const [actionStatusMap, setActionStatusMap] = useState<
     Record<string, EvaPendingActionStatus>
   >({});
+
+  useEffect(() => {
+    void fetch("/api/eva/insights")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.insights) setInsights(d.insights);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleRefreshInsights = async () => {
+    setIsRefreshingInsights(true);
+    try {
+      const res = await fetch("/api/eva/insights/refresh", { method: "POST" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || "Unable to refresh insights.");
+        return;
+      }
+      setInsights(json.insights || []);
+      toast.success("Daily briefing & alerts refreshed.");
+    } finally {
+      setIsRefreshingInsights(false);
+    }
+  };
+
+  const handleDismissInsight = async (id: string) => {
+    const res = await fetch(`/api/eva/insights/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "dismissed" }),
+    });
+    if (res.ok) {
+      setInsights((prev) => prev.filter((i) => i.id !== id));
+    }
+  };
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -621,6 +666,16 @@ export function EvaWorkspace({
               </select>
             </div>
 
+            {/* Daily Brief & Alerts Button */}
+            <EvaInsightsHeaderButton
+              alertCount={
+                insights.filter(
+                  (i) => i.severity === "critical" || i.severity === "warning"
+                ).length
+              }
+              onClick={() => setInsightsDrawerOpen(true)}
+            />
+
             {/* Live Copilot Status Badge */}
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-[11px] font-bold text-indigo-700">
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -655,7 +710,16 @@ export function EvaWorkspace({
                 or draft stock transfers, prices, and payments with approval.
               </p>
 
-              <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full text-left">
+              <div className="mt-6 w-full">
+                <EvaPriorityAlertsStrip
+                  insights={insights}
+                  onAskEva={(prompt) => void sendMessage(prompt)}
+                  onDismiss={(id) => void handleDismissInsight(id)}
+                  onOpenDrawer={() => setInsightsDrawerOpen(true)}
+                />
+              </div>
+
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full text-left">
                 {STARTER_PROMPTS.map((item) => (
                   <button
                     key={item.title}
@@ -737,6 +801,19 @@ export function EvaWorkspace({
           onStopGenerating={handleStopGenerating}
         />
       </div>
+
+      <EvaInsightsDrawer
+        open={insightsDrawerOpen}
+        onClose={() => setInsightsDrawerOpen(false)}
+        insights={insights}
+        isRefreshing={isRefreshingInsights}
+        onRefresh={() => void handleRefreshInsights()}
+        onDismiss={(id) => void handleDismissInsight(id)}
+        onAskEva={(prompt) => {
+          setInsightsDrawerOpen(false);
+          void sendMessage(prompt);
+        }}
+      />
     </div>
   );
 }

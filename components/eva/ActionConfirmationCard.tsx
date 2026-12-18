@@ -13,6 +13,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { EvaDiffPreviewField, EvaPendingActionStatus } from "@/db/schema";
+import {
+  BulkJobProgressCard,
+  type BulkJobProgressSnapshot,
+} from "@/components/eva/BulkJobProgressCard";
 
 export interface ConfirmationCardData {
   actionId: string;
@@ -72,6 +76,8 @@ export function ActionConfirmationCard({
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [committedSummary, setCommittedSummary] = useState<string | null>(null);
   const [committedAtLabel, setCommittedAtLabel] = useState<string | null>(null);
+  const [committedBulkJob, setCommittedBulkJob] =
+    useState<BulkJobProgressSnapshot | null>(null);
 
   useEffect(() => {
     if (status !== "pending_approval") return;
@@ -136,6 +142,17 @@ export function ActionConfirmationCard({
       setLocalStatus("committed");
       onStatusUpdated?.(data.actionId, "committed");
       setCommittedSummary(json.receipt?.summaryMessage || json.message || "Changes saved.");
+      if (typeof json.receipt?.afterSnapshot?.bulkJobId === "string") {
+        setCommittedBulkJob({
+          id: json.receipt.afterSnapshot.bulkJobId,
+          jobType: String(json.receipt.afterSnapshot.jobType || ""),
+          status: String(json.receipt.afterSnapshot.bulkJobStatus || "running"),
+          totalItems: Number(json.receipt.afterSnapshot.totalItems || 0),
+          processedItems: Number(json.receipt.afterSnapshot.processedItems || 0),
+          succeededItems: Number(json.receipt.afterSnapshot.succeededItems || 0),
+          failedItems: Number(json.receipt.afterSnapshot.failedItems || 0),
+        });
+      }
       setCommittedAtLabel(
         new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })
       );
@@ -193,6 +210,12 @@ export function ActionConfirmationCard({
         <p className="mt-1.5 text-xs font-medium text-emerald-900">
           {committedSummary || `${data.toolName.replace(/_/g, " ")} committed successfully.`}
         </p>
+        {committedBulkJob && (
+          <BulkJobProgressCard
+            bulkJobId={committedBulkJob.id}
+            initialJob={committedBulkJob}
+          />
+        )}
       </div>
     );
   }
@@ -282,6 +305,72 @@ export function ActionConfirmationCard({
           ))}
         </div>
       )}
+
+      {/* Bulk Operation Impact Banner (for bulk_price_update / bulk_stock_rebalance) */}
+      {(data.toolName === "draft_bulk_price_update" ||
+        data.toolName === "draft_bulk_stock_rebalance") && (() => {
+        const isPrice = data.toolName === "draft_bulk_price_update";
+        const findField = (f: string) =>
+          (data.diffPreview || []).find((d) => d.field === f);
+        const affected = findField(isPrice ? "totalAffectedCount" : "summary");
+        const routeOrRule = findField(isPrice ? "value" : "route");
+        const priceImpact = findField("priceImpact");
+        const sampleField = findField("samplePreview");
+        const sampleLines =
+          typeof sampleField?.after === "string"
+            ? sampleField.after.split(" | ").filter(Boolean)
+            : [];
+
+        return (
+          <div className="border-b border-indigo-200 bg-indigo-50/40 p-3.5 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+              <div className="p-2 rounded-lg bg-white border border-indigo-200">
+                <p className="text-[10px] font-semibold uppercase text-indigo-600">
+                  {isPrice ? "Affected SKUs & Shops" : "Total SKUs / Units"}
+                </p>
+                <p className="font-bold text-slate-900 mt-0.5">
+                  {String(affected?.after ?? "—")}
+                </p>
+              </div>
+              <div className="p-2 rounded-lg bg-white border border-indigo-200">
+                <p className="text-[10px] font-semibold uppercase text-indigo-600">
+                  {isPrice ? "Adjustment Rule" : "Transfer Route"}
+                </p>
+                <p className="font-bold text-slate-900 mt-0.5">
+                  {isPrice
+                    ? `${String(routeOrRule?.label ?? "")}: ${String(routeOrRule?.after ?? "")}`
+                    : String(routeOrRule?.after ?? "")}
+                </p>
+              </div>
+              {isPrice && priceImpact && (
+                <div className="p-2 rounded-lg bg-white border border-indigo-200">
+                  <p className="text-[10px] font-semibold uppercase text-indigo-600">
+                    Price Impact (Avg/Min/Max)
+                  </p>
+                  <p className="font-bold text-slate-900 mt-0.5">
+                    {String(priceImpact.after ?? "—")}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {sampleLines.length > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                  10-Row Sample Before → After Preview
+                </div>
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100">
+                  {sampleLines.map((line, idx) => (
+                    <div key={idx} className="px-2.5 py-1 text-[11px] font-mono text-slate-800">
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Purchase Bill Rich Preview (for draft_create_purchase_order) */}
       {data.toolName === "draft_create_purchase_order" && (() => {
@@ -452,6 +541,13 @@ export function ActionConfirmationCard({
               .filter((row) => {
                 if (row.field.startsWith("_")) return false;
                 if (
+                  (data.toolName === "draft_bulk_price_update" ||
+                    data.toolName === "draft_bulk_stock_rebalance") &&
+                  row.field === "samplePreview"
+                ) {
+                  return false;
+                }
+                if (
                   data.toolName === "draft_create_purchase_order" &&
                   (row.field === "items" || row.field === "summary")
                 ) {
@@ -604,7 +700,10 @@ export function ActionConfirmationCard({
                   ? "Saving..."
                   : data.toolName === "draft_create_purchase_order"
                     ? "Approve & Save Purchase"
-                    : "Approve & Save"}
+                    : data.toolName === "draft_bulk_price_update" ||
+                        data.toolName === "draft_bulk_stock_rebalance"
+                      ? "Approve & Run Bulk Job"
+                      : "Approve & Save"}
               </span>
             </button>
           </>
