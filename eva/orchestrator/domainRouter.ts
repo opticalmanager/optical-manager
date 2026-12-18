@@ -150,3 +150,19 @@ export function routeToolsForTurn(params: {
     tools: combined,
   };
 }
+
+/**
+ * Short-circuit fast path: keeps simple single-domain lookups on EVA_MODEL_FAST,
+ * reserving EVA_MODEL_MAIN for multi-domain analytics, multimodal vision, or write planning.
+ */
+export function shouldUseMainModel(params: {
+  domains: EvaDomainKey[];
+  hasAttachments: boolean;
+  hasWriteIntent: boolean;
+  iteration: number;
+}): boolean {
+  if (params.hasAttachments || params.hasWriteIntent || params.domains.length > 1) {
+    return params.iteration > 0 || params.hasAttachments || params.hasWriteIntent;
+  }
+  return false;
+}

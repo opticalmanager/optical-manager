@@ -190,9 +190,18 @@ export function OwnerSidebar({ user, onCloseMobile }: OwnerSidebarProps) {
                   }
                 `}
               >
-                <item.icon className={`w-[18px] h-[18px] shrink-0 transition-colors
-                  ${isActive ? "text-indigo-600" : "text-slate-400 group-hover:text-slate-700"}
-                `} />
+                {item.href === "/owner/eva" ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src="/images/eva/eva-mascot-sm.png"
+                    alt="Eva AI"
+                    className="w-5 h-5 object-contain shrink-0"
+                  />
+                ) : (
+                  <item.icon className={`w-[18px] h-[18px] shrink-0 transition-colors
+                    ${isActive ? "text-indigo-600" : "text-slate-400 group-hover:text-slate-700"}
+                  `} />
+                )}
                 <span>{item.name}</span>
               </Link>
             );

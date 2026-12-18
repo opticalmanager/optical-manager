@@ -8,14 +8,15 @@ import {
   Pencil,
   Plus,
   Search,
-  Sparkles,
   X,
 } from "lucide-react";
+import { EvaAvatar, type EvaAvatarState } from "@/components/eva/EvaAvatar";
 import type { EvaConversationItem } from "@/components/eva/types";
 
 interface EvaThreadSidebarProps {
   conversations: EvaConversationItem[];
   activeConversationId: string | null;
+  evaState?: EvaAvatarState;
   onSelectConversation: (id: string) => void;
   onNewChat: () => void;
   onRenameConversation: (id: string, newTitle: string) => Promise<void>;
@@ -23,15 +24,17 @@ interface EvaThreadSidebarProps {
   onCloseMobile?: () => void;
 }
 
-type DateGroupKey = "Today" | "Previous 7 Days" | "Older";
+type DateGroupKey = "Today" | "Yesterday" | "Previous 7 Days" | "Older";
 
 function getDateGroup(isoDate: string): DateGroupKey {
   const date = new Date(isoDate);
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
   const startOf7Days = new Date(startOfToday.getTime() - 7 * 24 * 60 * 60 * 1000);
 
   if (date >= startOfToday) return "Today";
+  if (date >= startOfYesterday) return "Yesterday";
   if (date >= startOf7Days) return "Previous 7 Days";
   return "Older";
 }
@@ -39,6 +42,7 @@ function getDateGroup(isoDate: string): DateGroupKey {
 export function EvaThreadSidebar({
   conversations,
   activeConversationId,
+  evaState = "idle",
   onSelectConversation,
   onNewChat,
   onRenameConversation,
@@ -57,6 +61,7 @@ export function EvaThreadSidebar({
 
     const groups: Record<DateGroupKey, EvaConversationItem[]> = {
       Today: [],
+      Yesterday: [],
       "Previous 7 Days": [],
       Older: [],
     };
@@ -88,14 +93,18 @@ export function EvaThreadSidebar({
     <div className="w-[270px] h-full flex flex-col bg-slate-50/70 border-r border-[#E4E9F0] select-none">
       {/* Header & New Chat */}
       <div className="p-3.5 border-b border-[#E4E9F0] space-y-2.5 bg-white">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900 leading-none">Eva AI</p>
-              <p className="text-[10px] font-medium text-slate-500 mt-0.5">
+        <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-linear-to-br from-sky-50/80 via-white to-indigo-50/80 border border-indigo-100/90 shadow-2xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <EvaAvatar size="md" state={evaState} showAura />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-bold text-slate-900 leading-none">Eva AI</p>
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[9px] font-bold text-emerald-700">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Live
+                </span>
+              </div>
+              <p className="text-[10px] font-medium text-slate-500 mt-1">
                 Owner Copilot
               </p>
             </div>
@@ -119,7 +128,7 @@ export function EvaThreadSidebar({
             onNewChat();
             onCloseMobile?.();
           }}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-linear-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-semibold shadow-sm hover:shadow-md transition-all cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>New Chat</span>
@@ -139,7 +148,7 @@ export function EvaThreadSidebar({
 
       {/* Grouped Thread List */}
       <div className="flex-1 overflow-y-auto p-2.5 space-y-4">
-        {(["Today", "Previous 7 Days", "Older"] as DateGroupKey[]).map((groupKey) => {
+        {(["Today", "Yesterday", "Previous 7 Days", "Older"] as DateGroupKey[]).map((groupKey) => {
           const items = grouped[groupKey];
           if (items.length === 0) return null;
 

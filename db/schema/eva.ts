@@ -102,6 +102,8 @@ export interface EvaTokenUsage {
   completionTokens?: number;
   totalTokens?: number;
   model?: string;
+  modelUsed?: string;
+  estimatedCostUsd?: number;
 }
 
 export const evaConversations = pgTable(

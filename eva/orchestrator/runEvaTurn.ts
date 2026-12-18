@@ -32,8 +32,12 @@ import {
 import {
   ALL_READ_TOOLS,
   routeToolsForTurn,
+  shouldUseMainModel,
+  type EvaDomainKey,
   type EvaRoutedTool,
 } from "@/eva/orchestrator/domainRouter";
+import { compactConversationIfNeeded } from "@/eva/orchestrator/contextCompactor";
+import { estimateTurnCostUsd } from "@/eva/llm/pricing";
 import {
   createDefaultEvaLlmProvider,
   type EvaLlmMessage,
@@ -48,6 +52,7 @@ export const EVA_MAX_TOOL_ITERATIONS = 5;
 export const EVA_TOOL_TIMEOUT_MS = 8000;
 export const EVA_OCR_TOOL_TIMEOUT_MS = 45000;
 export const EVA_WRITE_DRY_RUN_TIMEOUT_MS = 15000;
+export const EVA_TURN_DEADLINE_MS = 50000;
 export const EVA_HISTORY_WINDOW = 12;
 
 function resolveToolTimeoutMs(toolName: string, defaultMs: number): number {
@@ -175,7 +180,10 @@ export interface RunEvaTurnInput {
   commitDeps?: CommitEngineDeps;
   auditWriter?: EvaAuditWriter;
   toolTimeoutMs?: number;
+  turnDeadlineMs?: number;
   maxIterations?: number;
+  rollingSummary?: string | null;
+  persistSummary?: (summary: string) => Promise<void>;
 }
 
 export interface RunEvaTurnOutput {
@@ -202,12 +210,14 @@ export async function runEvaTurn(
     };
   }
 
+  const turnStartedAt = Date.now();
   const provider = input.provider ?? createDefaultEvaLlmProvider();
   const maxIterations = Math.min(
     Math.max(input.maxIterations ?? EVA_MAX_TOOL_ITERATIONS, 1),
     EVA_MAX_TOOL_ITERATIONS
   );
   const timeoutMs = input.toolTimeoutMs ?? EVA_TOOL_TIMEOUT_MS;
+  const turnDeadlineMs = input.turnDeadlineMs ?? EVA_TURN_DEADLINE_MS;
 
   const [rawHistory, recentActions] = await Promise.all([
     input.loadHistory
@@ -228,10 +238,22 @@ export async function runEvaTurn(
         }).catch(() => []),
   ]);
 
+  const rollingSummary = await compactConversationIfNeeded({
+    organizationId: input.trustedContext.organizationId,
+    ownerUserId: input.trustedContext.ownerUserId,
+    conversationId: input.conversationId,
+    rawHistory,
+    historyWindow: EVA_HISTORY_WINDOW,
+    existingSummary: input.rollingSummary,
+    provider,
+    persistSummary: input.persistSummary,
+  });
+
   const systemInstruction = await buildEvaSystemPrompt(input.trustedContext, {
     shopScopeId: input.shopScopeId,
     loadDirectory: input.loadDirectory,
     recentActions,
+    rollingSummary,
   });
 
   const recentHistory = rawHistory
@@ -306,6 +328,7 @@ export async function runEvaTurn(
   const activeWriteRegistry = input.writeToolRegistryOverride ?? writeToolRegistry;
 
   let selectedTools: EvaRoutedTool[];
+  let routedDomains: EvaDomainKey[] = ["overview"];
   if (input.toolRegistryOverride || input.writeToolRegistryOverride) {
     selectedTools = [
       ...Array.from(readRegistryMap.values()),
@@ -320,32 +343,69 @@ export async function runEvaTurn(
       .map((m) => m.content)
       .filter(Boolean)
       .join(" ");
-    selectedTools = routeToolsForTurn({
+    const routed = routeToolsForTurn({
       userMessage: input.userMessage,
       recentHistoryText,
       hasSpreadsheetAttachments,
       hasImageOrPdfAttachments,
       readTools: ALL_READ_TOOLS,
       writeTools: activeWriteRegistry.list(),
-    }).tools;
+    });
+    routedDomains = routed.domains;
+    selectedTools = routed.tools;
   }
+
+  const hasAttachments = currentAttachments.length > 0;
+  const hasWriteIntent = selectedTools.some((t) => "riskTier" in t);
 
   const structuredBlocks: EvaStructuredBlock[] = [];
   const toolCallsMeta: EvaToolCallMeta[] = [];
-  let latestTokenUsage: EvaTokenUsage | null = null;
+  let accPromptTokens = 0;
+  let accCompletionTokens = 0;
+  let accTotalTokens = 0;
+  let accCostUsd = 0;
+  let hasAnyUsage = false;
   let latestModel = "eva-unknown";
   let finalAnswerText = "";
   let stopAfterTier2Draft = false;
 
+  const accumulateUsage = (usage: EvaTokenUsage | undefined, modelName: string) => {
+    if (!usage) return;
+    hasAnyUsage = true;
+    const p = Number(usage.promptTokens || 0);
+    const c = Number(usage.completionTokens || 0);
+    const t = Number(usage.totalTokens || p + c);
+    accPromptTokens += p;
+    accCompletionTokens += c;
+    accTotalTokens += t;
+    accCostUsd +=
+      usage.estimatedCostUsd !== undefined
+        ? Number(usage.estimatedCostUsd)
+        : estimateTurnCostUsd(modelName, p, c);
+  };
+
   for (let iteration = 0; iteration < maxIterations; iteration++) {
+    if (iteration > 0 && Date.now() - turnStartedAt >= turnDeadlineMs) {
+      finalAnswerText =
+        "I gathered partial CRM data above, but reached the response time budget before finishing all steps. Please ask a narrower follow-up if you need more detail.";
+      input.callbacks?.onDelta?.(finalAnswerText);
+      break;
+    }
+
     let streamedDuringTurn = false;
+    const useMain = shouldUseMainModel({
+      domains: routedDomains,
+      hasAttachments,
+      hasWriteIntent,
+      iteration,
+    });
 
     const llmTurn = await provider.generateTurn({
       organizationId: input.trustedContext.organizationId,
       systemInstruction,
       messages: llmMessages,
       tools: stopAfterTier2Draft ? [] : selectedTools,
-      modelTier: iteration === 0 ? "fast" : "main",
+      modelTier: useMain ? "main" : "fast",
       onTextDelta: (delta) => {
         streamedDuringTurn = true;
         input.callbacks?.onDelta?.(delta);
@@ -353,9 +413,7 @@ export async function runEvaTurn(
     });
 
     latestModel = llmTurn.model;
-    if (llmTurn.tokenUsage) {
-      latestTokenUsage = llmTurn.tokenUsage;
-    }
+    accumulateUsage(llmTurn.tokenUsage, llmTurn.model);
 
     if (!llmTurn.toolCalls || llmTurn.toolCalls.length === 0) {
       finalAnswerText = llmTurn.text.trim();
@@ -642,9 +700,7 @@ export async function runEvaTurn(
         },
       });
       latestModel = synthesisTurn.model;
-      if (synthesisTurn.tokenUsage) {
-        latestTokenUsage = synthesisTurn.tokenUsage;
-      }
+      accumulateUsage(synthesisTurn.tokenUsage, synthesisTurn.model);
       finalAnswerText = synthesisTurn.text.trim();
       if (!streamedFinal && finalAnswerText) {
         input.callbacks?.onDelta?.(finalAnswerText);
@@ -658,11 +714,22 @@ export async function runEvaTurn(
     input.callbacks?.onDelta?.(finalAnswerText);
   }
 
+  const finalTokenUsage: EvaTokenUsage | null = hasAnyUsage
+    ? {
+        promptTokens: accPromptTokens,
+        completionTokens: accCompletionTokens,
+        totalTokens: accTotalTokens,
+        model: latestModel,
+        modelUsed: latestModel,
+        estimatedCostUsd: Number(accCostUsd.toFixed(6)),
+      }
+    : null;
+
   return {
     content: finalAnswerText,
     structuredBlocks,
     toolCallsMeta,
-    tokenUsage: latestTokenUsage,
+    tokenUsage: finalTokenUsage,
     model: latestModel,
   };
 }

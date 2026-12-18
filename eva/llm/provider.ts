@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { EvaTokenUsage } from "@/db/schema";
 import { getOrganizationAiConfig } from "@/services/organization.service";
 import { resolveGeminiModel, sanitizeGeminiApiKey } from "@/utils/ai.utils";
+import { estimateTurnCostUsd } from "@/eva/llm/pricing";
 
 export interface EvaLlmToolSchemaDef {
   name: string;
@@ -46,6 +47,8 @@ export interface EvaLlmTurnParams {
   messages: EvaLlmMessage[];
   tools: EvaLlmToolSchemaDef[];
   modelTier?: "fast" | "main";
+  temperature?: number;
+  maxOutputTokens?: number;
   onTextDelta?: (delta: string) => void;
 }
 
@@ -245,9 +248,14 @@ export class GeminiEvaProvider implements EvaLlmProvider {
     const genAI = new GoogleGenerativeAI(apiKey);
     const functionDeclarations = toGeminiFunctionDeclarations(params.tools);
 
+    const defaultMaxTokens = Number(process.env.EVA_MAX_OUTPUT_TOKENS) || 2048;
     const model = genAI.getGenerativeModel({
       model: modelName,
       systemInstruction: params.systemInstruction,
+      generationConfig: {
+        temperature: params.temperature ?? 0.2,
+        maxOutputTokens: params.maxOutputTokens ?? defaultMaxTokens,
+      },
       ...(functionDeclarations.length > 0
         ? {
             tools: [{ functionDeclarations }],
@@ -310,8 +318,14 @@ export class GeminiEvaProvider implements EvaLlmProvider {
             completionTokens: usageMeta.candidatesTokenCount,
             totalTokens: usageMeta.totalTokenCount,
             model: modelName,
+            modelUsed: modelName,
+            estimatedCostUsd: estimateTurnCostUsd(
+              modelName,
+              usageMeta.promptTokenCount ?? 0,
+              usageMeta.candidatesTokenCount ?? 0
+            ),
           }
-        : { model: modelName },
+        : { model: modelName, modelUsed: modelName },
     };
   }
 }

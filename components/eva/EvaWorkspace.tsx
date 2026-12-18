@@ -3,6 +3,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  BarChart3,
+  Boxes,
+  Clock,
+  FileScan,
   Loader2,
   Menu,
   RefreshCw,
@@ -13,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { EvaPendingActionStatus } from "@/db/schema";
+import { EvaAvatar, type EvaAvatarState } from "@/components/eva/EvaAvatar";
 import { EvaThreadSidebar } from "@/components/eva/EvaThreadSidebar";
 import { EvaMessageBubble } from "@/components/eva/EvaMessageBubble";
 import {
@@ -45,18 +50,26 @@ const STARTER_PROMPTS = [
   {
     title: "Cross-Branch Revenue",
     prompt: "Compare revenue, invoices, and pending dues across all shops this month.",
+    icon: BarChart3,
+    tint: "bg-sky-50 text-sky-600 border-sky-200/70",
   },
   {
     title: "Low-Stock Frames",
     prompt: "Show low-stock and out-of-stock frames across branches.",
+    icon: Boxes,
+    tint: "bg-indigo-50 text-indigo-600 border-indigo-200/70",
   },
   {
-    title: "Transfer Stock (Approval)",
-    prompt: "Transfer 2 units of a frame from Sector 104 to Gaur City.",
+    title: "Scan Purchase Bill",
+    prompt: "How do I scan a supplier bill PDF or photo and inward stock with branch barcodes?",
+    icon: FileScan,
+    tint: "bg-violet-50 text-violet-600 border-violet-200/70",
   },
   {
-    title: "Update Customer Note (Auto)",
-    prompt: "Find customer Aarav and update their note to VIP frame buyer.",
+    title: "Overdue Lab Orders",
+    prompt: "Which optical orders or lens fitting jobs are overdue across our branches?",
+    icon: Clock,
+    tint: "bg-amber-50 text-amber-600 border-amber-200/70",
   },
 ];
 
@@ -139,6 +152,11 @@ export function EvaWorkspace({
   const activeConversation = conversations.find(
     (c) => c.id === activeConversationId
   );
+  const activeEvaState: EvaAvatarState = liveStatus
+    ? "thinking"
+    : isStreaming
+      ? "streaming"
+      : "idle";
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -600,6 +618,7 @@ export function EvaWorkspace({
         <EvaThreadSidebar
           conversations={conversations}
           activeConversationId={activeConversationId}
+          evaState={activeEvaState}
           onSelectConversation={(id) => void loadConversation(id)}
           onNewChat={handleNewChat}
           onRenameConversation={handleRenameConversation}
@@ -618,6 +637,7 @@ export function EvaWorkspace({
             <EvaThreadSidebar
               conversations={conversations}
               activeConversationId={activeConversationId}
+              evaState={activeEvaState}
               onSelectConversation={(id) => void loadConversation(id)}
               onNewChat={handleNewChat}
               onRenameConversation={handleRenameConversation}
@@ -642,7 +662,7 @@ export function EvaWorkspace({
               <Menu className="w-4 h-4" />
             </button>
             <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
-              {activeConversation?.title || "New Eva Intelligence Chat"}
+              {activeConversation?.title || "Eva AI Copilot"}
             </h1>
           </div>
 
@@ -677,9 +697,9 @@ export function EvaWorkspace({
             />
 
             {/* Live Copilot Status Badge */}
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-[11px] font-bold text-indigo-700">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Copilot Active • Writes Guarded</span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-[11px] font-bold text-emerald-700">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="hidden sm:inline">Approval Guard Active</span>
             </span>
           </div>
         </header>
@@ -694,11 +714,26 @@ export function EvaWorkspace({
               </div>
             </div>
           ) : messages.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center max-w-2xl mx-auto text-center py-6">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/20 mb-4">
-                <Sparkles className="w-6 h-6" />
+            <div className="min-h-full flex flex-col items-center justify-center max-w-2xl mx-auto text-center py-6">
+              {/* Luminous Mascot Orb */}
+              <div className="relative flex items-center justify-center mb-3">
+                <div
+                  aria-hidden="true"
+                  className="absolute w-48 h-48 rounded-full border border-sky-200/50 bg-linear-to-b from-sky-50/40 via-indigo-50/30 to-violet-50/40"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute w-40 h-40 rounded-full border border-indigo-200/50"
+                />
+                <EvaAvatar size="hero" state="idle" showAura interactive />
               </div>
-              <h2 className="text-xl font-bold tracking-tight text-slate-900">
+
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-indigo-100 shadow-xs text-[11px] font-bold text-indigo-700 mb-3">
+                <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+                <span>Eva AI • Active &amp; Ready</span>
+              </span>
+
+              <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
                 Hello {ownerName.split(" ")[0]}, I&apos;m Eva
               </h2>
               <p className="mt-1.5 text-xs sm:text-sm text-slate-500 max-w-md">
@@ -706,11 +741,10 @@ export function EvaWorkspace({
                 <span className="font-semibold text-slate-700">
                   {organizationName}
                 </span>
-                . Query cross-branch data, update customer or inventory details,
-                or draft stock transfers, prices, and payments with approval.
+                . Compare branch sales, scan supplier bills, update stock, or check lab orders with approval guardrails.
               </p>
 
-              <div className="mt-6 w-full">
+              <div className="mt-5 w-full">
                 <EvaPriorityAlertsStrip
                   insights={insights}
                   onAskEva={(prompt) => void sendMessage(prompt)}
@@ -719,22 +753,32 @@ export function EvaWorkspace({
                 />
               </div>
 
-              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full text-left">
-                {STARTER_PROMPTS.map((item) => (
-                  <button
-                    key={item.title}
-                    type="button"
-                    onClick={() => void sendMessage(item.prompt)}
-                    className="p-3.5 rounded-xl bg-white border border-[#E4E9F0] hover:border-indigo-300 hover:bg-indigo-50/30 transition-all shadow-2xs cursor-pointer group"
-                  >
-                    <p className="text-xs font-bold text-slate-900 group-hover:text-indigo-700">
-                      {item.title}
-                    </p>
-                    <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">
-                      {item.prompt}
-                    </p>
-                  </button>
-                ))}
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3 w-full text-left">
+                {STARTER_PROMPTS.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.title}
+                      type="button"
+                      onClick={() => void sendMessage(item.prompt)}
+                      className="p-3.5 rounded-2xl bg-white border border-[#E4E9F0] hover:border-indigo-300 hover:shadow-[0_6px_20px_rgba(79,70,229,0.08)] transition-all shadow-2xs cursor-pointer group flex items-start gap-3"
+                    >
+                      <div
+                        className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${item.tint}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 group-hover:text-indigo-700">
+                          {item.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 line-clamp-2">
+                          {item.prompt}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -757,11 +801,11 @@ export function EvaWorkspace({
               ))}
 
               {liveStatus && (
-                <div className="flex items-center gap-2 pl-9">
-                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-xs font-semibold text-indigo-700">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <div className="flex items-center gap-2.5 pl-1 eva-anim-fade-up">
+                  <div className="inline-flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full bg-white/95 border border-indigo-200/80 shadow-sm backdrop-blur-xs text-xs font-semibold text-indigo-800">
+                    <EvaAvatar size="sm" state="thinking" showAura />
                     <span>{liveStatus}</span>
-                  </span>
+                  </div>
                 </div>
               )}
 

@@ -6,10 +6,10 @@ import {
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
-  Sparkles,
   User,
 } from "lucide-react";
 import type { EvaPendingActionStatus } from "@/db/schema";
+import { EvaAvatar } from "@/components/eva/EvaAvatar";
 import { EvaMarkdown } from "@/components/eva/EvaMarkdown";
 import { EvaStructuredBlocks } from "@/components/eva/EvaStructuredBlocks";
 import { formatFileSize } from "@/components/eva/EvaComposer";
@@ -52,7 +52,7 @@ export function EvaMessageBubble({
     );
 
     return (
-      <div className="flex justify-end gap-2.5">
+      <div className="flex justify-end gap-2.5 eva-anim-fade-up">
         <div className="max-w-[85%] sm:max-w-[75%] flex flex-col items-end gap-1.5">
           {attachments.length > 0 && (
             <div className="flex flex-wrap justify-end gap-1.5">
@@ -97,11 +97,14 @@ export function EvaMessageBubble({
   }
 
   return (
-    <div className="flex items-start gap-2.5">
-      <div className="w-7 h-7 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
-        <Sparkles className="w-3.5 h-3.5" />
-      </div>
-      <div className="flex-1 min-w-0 max-w-full rounded-2xl rounded-tl-sm bg-white border border-[#E4E9F0] px-4 py-3 shadow-2xs">
+    <div className="flex items-start gap-2.5 eva-anim-fade-up">
+      <EvaAvatar
+        size="sm"
+        state={isStreaming ? "streaming" : "idle"}
+        showAura={Boolean(isStreaming)}
+        className="mt-0.5"
+      />
+      <div className="flex-1 min-w-0 max-w-full rounded-2xl rounded-tl-sm bg-white border border-[#E4E9F0] px-4 py-3 shadow-xs">
         {message.toolCallsMeta && message.toolCallsMeta.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 mb-2">
             {message.toolCallsMeta.map((tc, idx) => (

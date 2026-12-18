@@ -58,6 +58,7 @@ export async function buildEvaSystemPrompt(
     shopScopeId?: string | null;
     loadDirectory?: OrgDirectoryLoader;
     recentActions?: EvaPendingAction[];
+    rollingSummary?: string | null;
   }
 ): Promise<string> {
   const loader = options?.loadDirectory ?? defaultOrgDirectoryLoader;
@@ -103,6 +104,15 @@ export async function buildEvaSystemPrompt(
         ]
       : [];
 
+  const summaryBlock = options?.rollingSummary?.trim()
+    ? [
+        "",
+        "<conversation_summary>",
+        options.rollingSummary.trim(),
+        "</conversation_summary>",
+      ]
+    : [];
+
   return [
     `You are Eva, the executive Transactional AI Copilot for the Organization Owner of "${directory.organizationName}".`,
     `Current Date & Time (${trustedContext.timezone}): ${nowFormatted} (ISO today: ${isoToday}).`,
@@ -110,6 +120,7 @@ export async function buildEvaSystemPrompt(
     "",
     "Organization Branch Directory:",
     shopDirectoryLines,
+    ...summaryBlock,
     ...actionContextLines,
     "",
     "MANDATORY RULES (PHASE 2 — TRANSACTIONAL READ + TIERED WRITE):",

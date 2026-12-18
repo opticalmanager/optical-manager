@@ -1,0 +1,156 @@
+@keyframes eva-float-idle {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) scale(1.025);
+  }
+}
+
+@keyframes eva-aura-pulse {
+  0%,
+  100% {
+    opacity: 0.58;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes eva-think-bob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scale(1.04);
+  }
+}
+
+@keyframes eva-ring-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eva-ripple {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38);
+  }
+}
+
+@keyframes eva-stream-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes eva-success-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes eva-fade-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.eva-anim-idle {
+  animation: eva-float-idle 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.eva-anim-aura {
+  animation: eva-aura-pulse 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.eva-anim-thinking {
+  animation: eva-think-bob 1.25s ease-in-out infinite;
+  will-change: transform;
+}
+
+.eva-anim-ring-spin {
+  animation: eva-ring-spin 2.1s linear infinite;
+  will-change: transform;
+}
+
+.eva-anim-ripple {
+  animation: eva-ripple 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.eva-anim-ripple-delayed {
+  animation: eva-ripple 1.8s cubic-bezier(0.22, 1, 0.36, 1) 0.9s infinite;
+  will-change: transform, opacity;
+}
+
+.eva-anim-streaming {
+  animation: eva-stream-pulse 1.3s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.eva-anim-success {
+  animation: eva-success-pop 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
+}
+
+.eva-anim-fade-up {
+  animation: eva-fade-up 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.eva-interactive {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.eva-interactive:hover {
+  transform: translate3d(0, -4px, 0) rotate(-2.5deg) scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eva-anim-idle,
+  .eva-anim-aura,
+  .eva-anim-thinking,
+  .eva-anim-ring-spin,
+  .eva-anim-ripple,
+  .eva-anim-ripple-delayed,
+  .eva-anim-streaming,
+  .eva-anim-success,
+  .eva-anim-fade-up {
+    animation: none !important;
+  }
+  .eva-interactive:hover {
+    transform: none !important;
+  }
+}
