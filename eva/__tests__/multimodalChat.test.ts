@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import { and, eq } from "drizzle-orm";
 import { db } from "../../lib/drizzle";
-import { evaAttachments, profiles, shops } from "../../db/schema";
+import { evaAttachments, profiles, shops, type EvaAttachment } from "../../db/schema";
 import { EvaAuthError, type TrustedContext } from "../security/contextGuard";
 import type { EvaLlmProvider, EvaLlmTurnParams } from "../llm/provider";
 import { handleEvaChatPost } from "../api/chatHandler";
 import { createAttachment } from "../repositories/evaAttachments";
-import type { EvaAttachment } from "../repositories/evaAttachments";
 
 const DEMO_VISION_CARE_ORG_ID = "737709a3-6a37-48a0-84de-3dc1c043dc7a";
 
@@ -78,7 +77,7 @@ test("1. multipart/form-data JPEG upload forwards inlineAttachments to EvaLlmPro
         text: "This looks like a customer prescription card.",
         toolCalls: [],
         model: "mock-fast",
-        tokenUsage: { inputTokens: 120, outputTokens: 18 },
+        tokenUsage: { promptTokens: 120, completionTokens: 18, totalTokens: 138 },
       };
     },
   };

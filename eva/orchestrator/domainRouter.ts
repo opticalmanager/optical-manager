@@ -3,6 +3,7 @@ import type { EvaAnyWriteToolDefinition, EvaWriteDomain } from "@/eva/tools/writ
 import { EVA_TOOLS } from "@/eva/tools";
 import { resolveCrmEntityTool } from "@/eva/tools/resolvers/resolveTools";
 import { inspectAttachmentRowsTool } from "@/eva/tools/reads/inspectAttachmentRows";
+import { scanPurchaseBillAttachmentTool } from "@/eva/tools/reads/scanPurchaseBillAttachment";
 import { EVA_WRITE_TOOLS } from "@/eva/tools/writes";
 
 export type EvaDomainKey =
@@ -28,6 +29,7 @@ export const ALL_READ_TOOLS: EvaAnyToolDefinition[] = [
   ...EVA_TOOLS,
   resolveCrmEntityTool,
   inspectAttachmentRowsTool,
+  scanPurchaseBillAttachmentTool,
 ];
 
 export type EvaRoutedTool = EvaAnyToolDefinition | EvaAnyWriteToolDefinition;
@@ -69,6 +71,7 @@ export function classifyDomains(userMessage: string): EvaDomainKey[] {
 export function routeToolsForTurn(params: {
   userMessage: string;
   hasSpreadsheetAttachments?: boolean;
+  hasImageOrPdfAttachments?: boolean;
   readTools?: EvaAnyToolDefinition[];
   writeTools?: EvaAnyWriteToolDefinition[];
 }): {
@@ -80,6 +83,11 @@ export function routeToolsForTurn(params: {
   if (domainSet.has("sales")) domainSet.add("billing");
   if (domainSet.has("billing")) domainSet.add("sales");
 
+  const hasPurchaseIntent =
+    /\b(purchase|bill|invoice|inward|inwarding|ocr|scan|vendor|supplier|po)\b/i.test(
+      params.userMessage
+    );
+
   const readTools = params.readTools ?? ALL_READ_TOOLS;
   const writeTools = params.writeTools ?? EVA_WRITE_TOOLS;
 
@@ -87,13 +95,21 @@ export function routeToolsForTurn(params: {
   if (params.hasSpreadsheetAttachments) {
     alwaysIncluded.add("inspect_attachment_rows");
   }
+  if (
+    params.hasImageOrPdfAttachments ||
+    params.hasSpreadsheetAttachments ||
+    hasPurchaseIntent
+  ) {
+    alwaysIncluded.add("scan_purchase_bill_attachment");
+    alwaysIncluded.add("draft_create_purchase_order");
+  }
 
   const selectedReads = readTools.filter(
     (t) => alwaysIncluded.has(t.name) || domainSet.has(t.domain)
   );
 
-  const selectedWrites = writeTools.filter((t) =>
-    domainSet.has(t.domain as EvaWriteDomain)
+  const selectedWrites = writeTools.filter(
+    (t) => alwaysIncluded.has(t.name) || domainSet.has(t.domain as EvaWriteDomain)
   );
 
   const combined: EvaRoutedTool[] = [...selectedReads, ...selectedWrites];

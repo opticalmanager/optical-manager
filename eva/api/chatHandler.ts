@@ -111,7 +111,7 @@ export async function handleEvaChatPost(
   let reqConversationId: string | undefined;
   let message = "";
   let shopScopeId: string | null | undefined;
-  let rawUploadedFiles: Array<{
+  const rawUploadedFiles: Array<{
     fileName: string;
     mimeType?: string | null;
     buffer: Buffer;

@@ -26,6 +26,14 @@ import { ensureUniqueShopSku } from "@/services/sku.service";
 import { generateRegistrationId } from "@/services/customer.service";
 import { generateReceiptNumber } from "@/services/receipt.service";
 import { createStockTransfer } from "@/services/stock-transfer.service";
+import { createPurchaseOrder } from "@/services/purchase.service";
+import {
+  prepareShopPurchasePayload,
+} from "@/eva/adapters/purchaseBillAdapter";
+import {
+  buildExtractedBillFromDraftInput,
+  type DraftCreatePurchaseOrderInput,
+} from "@/eva/tools/writes/purchases/purchaseWriteTools";
 import { validateInventoryAdjustmentRule } from "@/eva/tools/writes/inventory/inventoryWriteTools";
 import { validateInvoicePaymentRule } from "@/eva/tools/writes/billing/billingWriteTools";
 
@@ -1075,6 +1083,60 @@ export async function executeDomainMutation(params: {
         beforeSnapshot: beforeFields,
         afterSnapshot: { isActive: updated.isActive },
         summaryMessage: `${updated.fullName} is now ${updated.isActive ? "Active" : "Inactive"}.`,
+      };
+    }
+
+    case "draft_create_purchase_order": {
+      const draftInput = payload as unknown as DraftCreatePurchaseOrderInput;
+      const prepared = await prepareShopPurchasePayload({
+        extractedBill: buildExtractedBillFromDraftInput(draftInput),
+        organizationId: ctx.organizationId,
+        targetShopId: draftInput.targetShopId,
+        overrides: {
+          vendorId: draftInput.vendorId ?? null,
+          newVendorName: draftInput.newVendorName,
+          vendorGstin: draftInput.vendorGstin,
+          invoiceNumber: draftInput.invoiceNumber,
+          invoiceDate: draftInput.invoiceDate,
+          taxType: draftInput.taxType,
+          taxRule: draftInput.taxRule,
+        },
+      });
+
+      const poResult = await createPurchaseOrder({
+        shopId: prepared.shopId,
+        organizationId: ctx.organizationId,
+        vendorId: prepared.vendorId,
+        vendorName: prepared.vendorName,
+        purchaseNumber: prepared.invoiceNumber,
+        purchaseDate: prepared.invoiceDate,
+        documentType: "TAX_INVOICE",
+        status: "COMPLETED",
+        taxRule: prepared.taxRule,
+        taxType: prepared.taxType,
+        roundOff: 0,
+        notes: draftInput.notes || "Created via Eva AI Copilot",
+        createdBy: ctx.ownerUserId,
+        items: prepared.items,
+      });
+
+      const assignedBarcodes = prepared.items.flatMap(
+        (it) => it.barcodeRangeCodes
+      );
+
+      return {
+        targetEntityId: poResult.order.id,
+        beforeSnapshot: null,
+        afterSnapshot: {
+          purchaseOrderId: poResult.order.id,
+          purchaseNumber: poResult.order.purchaseNumber,
+          shopId: prepared.shopId,
+          vendorName: prepared.vendorName,
+          itemCount: poResult.items.length,
+          totalAmount: prepared.totalAmount,
+          assignedBarcodes,
+        },
+        summaryMessage: `Created Purchase Order #${poResult.order.purchaseNumber} for ${prepared.vendorName} (${poResult.items.length} line item(s), Grand Total ₹${prepared.totalAmount.toFixed(2)}).`,
       };
     }
 

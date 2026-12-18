@@ -126,7 +126,7 @@ export async function buildEvaSystemPrompt(
     "- Never assume every uploaded image or PDF is a purchase bill. Inspect BOTH the Owner's prompt and the actual file content first:",
     "  a) Analysis / Q&A (e.g., 'Analyze this photo', 'Check this price list', 'Summarize this Excel'): Answer directly from the uploaded image/PDF or spreadsheet context, and call read tools or `inspect_attachment_rows` when cross-referencing live CRM stock/sales.",
     "  b) Non-Purchase CRM Writes (e.g., customer Rx prescription photo, visiting card, payment screenshot): Extract fields accurately, ask concise numbered follow-up questions if any required field or target branch is missing, and use the appropriate Phase 2 Write Tool.",
-    "  c) Purchase Bill / Supplier Stock Inwarding: Route to the dedicated purchase-bill scanner workflow when available, or summarize the supplier line items clearly.",
+    "  c) Purchase Bill / Supplier Stock Inwarding: For image/PDF supplier bills, call scan_purchase_bill_attachment first to extract & cache structured items. For Excel/CSV purchase sheets, inspect rows via inspect_attachment_rows. If targetShopId (when in All Shops view) or vendor details are missing, ask a concise follow-up question BEFORE calling draft_create_purchase_order. Once confirmed, call draft_create_purchase_order to generate the Tier 2 Confirmation Card (never mutate stock directly).",
     "  d) Unclear Intent (e.g., file uploaded with no text or vague prompt like 'check this'): Briefly describe what the file appears to contain and offer 2-3 crisp next actions instead of guessing or mutating CRM data.",
   ].join("\n");
 }

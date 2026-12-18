@@ -295,9 +295,13 @@ export async function runEvaTurn(
       ...(input.writeToolRegistryOverride ? input.writeToolRegistryOverride.list() : []),
     ];
   } else {
+    const hasImageOrPdfAttachments = currentAttachments.some(
+      (a) => a.fileCategory === "image" || a.fileCategory === "pdf"
+    );
     selectedTools = routeToolsForTurn({
       userMessage: input.userMessage,
       hasSpreadsheetAttachments,
+      hasImageOrPdfAttachments,
       readTools: ALL_READ_TOOLS,
       writeTools: activeWriteRegistry.list(),
     }).tools;

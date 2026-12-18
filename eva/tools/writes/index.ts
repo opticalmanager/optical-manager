@@ -24,6 +24,7 @@ import {
   updateShopProfileTool,
   toggleStaffStatusTool,
 } from "@/eva/tools/writes/shops/shopWriteTools";
+import { draftCreatePurchaseOrderTool } from "@/eva/tools/writes/purchases/purchaseWriteTools";
 
 const FORBIDDEN_WRITE_NAME_PATTERN = /(delete|drop|purge|truncate|destroy|wipe|remove)/i;
 
@@ -77,6 +78,7 @@ export const EVA_WRITE_TOOLS: EvaAnyWriteToolDefinition[] = [
   recordInvoicePaymentTool,
   updateShopProfileTool,
   toggleStaffStatusTool,
+  draftCreatePurchaseOrderTool,
 ];
 
 export const writeToolRegistry = new WriteToolRegistry(EVA_WRITE_TOOLS);
