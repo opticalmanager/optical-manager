@@ -11,14 +11,16 @@ import {
   type EvaAuditLog,
   type EvaMessageRole,
   type EvaAuditStatus,
-  type EvaActionTier,
-  type EvaPendingActionTier,
+  type EvaRiskTier,
   type EvaPendingActionStatus,
+  type EvaAuditActionType,
+  type EvaDiffPreviewField,
+  type EvaConcurrencySnapshot,
   type EvaStructuredBlock,
   type EvaToolCallMeta,
   type EvaTokenUsage,
 } from "@/db/schema";
-import { eq, and, asc, desc } from "drizzle-orm";
+import { eq, and, asc, desc, lt } from "drizzle-orm";
 
 export interface EvaTenantScope {
   organizationId: string;
@@ -64,43 +66,43 @@ export interface ListEvaMessagesInput extends EvaTenantScope {
 export interface CreateEvaAuditLogInput extends EvaTenantScope {
   conversationId?: string | null;
   toolName: string;
-  actionTier?: EvaActionTier;
+  actionType?: EvaAuditActionType;
   pendingActionId?: string | null;
   sanitizedArgs: Record<string, unknown>;
   beforeSnapshot?: Record<string, unknown> | null;
   afterSnapshot?: Record<string, unknown> | null;
+  ownerEditedBeforeConfirm?: boolean;
   rowCountReturned: number;
   executionMs: number;
   status: EvaAuditStatus;
   errorCode?: string | null;
 }
 
-export interface CreateEvaPendingActionInput extends EvaTenantScope {
+export interface CreatePendingActionInput extends EvaTenantScope {
   conversationId: string;
   messageId?: string | null;
-  toolName: string;
-  tier: EvaPendingActionTier;
-  status?: EvaPendingActionStatus;
-  targetTable: string;
-  targetRecordId?: string | null;
-  proposedArgs: Record<string, unknown>;
-  beforeSnapshot?: Record<string, unknown> | null;
-  expectedUpdatedAt?: Date | null;
-  snapshotHash?: string | null;
   idempotencyKey: string;
-  expiresAt: Date;
+  toolName: string;
+  domain: string;
+  riskTier: EvaRiskTier;
+  targetEntityType: string;
+  targetEntityId?: string | null;
+  targetShopIds?: string[];
+  proposedPayload: Record<string, unknown>;
+  diffPreview?: EvaDiffPreviewField[] | null;
+  concurrencySnapshot?: EvaConcurrencySnapshot | null;
+  expiresAt?: Date;
 }
 
-export interface TransitionEvaPendingActionInput extends EvaTenantScope {
+export interface MarkActionStatusInput extends EvaTenantScope {
   actionId: string;
-  expectedStatus: EvaPendingActionStatus;
+  expectedStatus?: EvaPendingActionStatus;
   nextStatus: EvaPendingActionStatus;
-  confirmedArgs?: Record<string, unknown> | null;
-  beforeSnapshot?: Record<string, unknown> | null;
-  afterSnapshot?: Record<string, unknown> | null;
-  targetRecordId?: string | null;
-  confirmedAt?: Date | null;
-  undoneAt?: Date | null;
+  finalPayload?: Record<string, unknown> | null;
+  targetEntityId?: string | null;
+  rejectionReason?: string | null;
+  errorMessage?: string | null;
+  resolvedAt?: Date | null;
 }
 
 export interface ListEvaAuditLogsInput extends EvaTenantScope {
@@ -355,11 +357,12 @@ export async function recordEvaAuditLog(
       ownerUserId: input.ownerUserId,
       conversationId: input.conversationId ?? null,
       toolName: input.toolName,
-      actionTier: input.actionTier ?? null,
+      actionType: input.actionType ?? null,
       pendingActionId: input.pendingActionId ?? null,
       sanitizedArgs: input.sanitizedArgs ?? {},
       beforeSnapshot: input.beforeSnapshot ?? null,
       afterSnapshot: input.afterSnapshot ?? null,
+      ownerEditedBeforeConfirm: input.ownerEditedBeforeConfirm ?? false,
       rowCountReturned: Math.max(0, Math.floor(input.rowCountReturned)),
       executionMs: Math.max(0, Math.floor(input.executionMs)),
       status: input.status,
@@ -394,10 +397,12 @@ export async function listEvaAuditLogs(
 
 // ─── Pending Actions CRUD (Phase 2) ────────────────────────────────────────────
 
-export async function createEvaPendingAction(
-  input: CreateEvaPendingActionInput
+export async function createPendingAction(
+  input: CreatePendingActionInput
 ): Promise<EvaPendingAction> {
   await assertConversationOwnership(input, input.conversationId);
+  const expiresAt =
+    input.expiresAt ?? new Date(Date.now() + 15 * 60 * 1000);
 
   const [created] = await db
     .insert(evaPendingActions)
@@ -406,24 +411,25 @@ export async function createEvaPendingAction(
       ownerUserId: input.ownerUserId,
       conversationId: input.conversationId,
       messageId: input.messageId ?? null,
-      toolName: input.toolName,
-      tier: input.tier,
-      status: input.status ?? "PENDING",
-      targetTable: input.targetTable,
-      targetRecordId: input.targetRecordId ?? null,
-      proposedArgs: input.proposedArgs,
-      beforeSnapshot: input.beforeSnapshot ?? null,
-      expectedUpdatedAt: input.expectedUpdatedAt ?? null,
-      snapshotHash: input.snapshotHash ?? null,
       idempotencyKey: input.idempotencyKey,
-      expiresAt: input.expiresAt,
+      toolName: input.toolName,
+      domain: input.domain,
+      riskTier: input.riskTier,
+      targetEntityType: input.targetEntityType,
+      targetEntityId: input.targetEntityId ?? null,
+      targetShopIds: input.targetShopIds ?? [],
+      proposedPayload: input.proposedPayload,
+      diffPreview: input.diffPreview ?? null,
+      concurrencySnapshot: input.concurrencySnapshot ?? null,
+      status: "pending_approval",
+      expiresAt,
     })
     .returning();
 
   return created;
 }
 
-export async function getEvaPendingActionById(
+export async function getPendingActionById(
   scope: EvaTenantScope & { actionId: string }
 ): Promise<EvaPendingAction | null> {
   assertMandatoryScope(scope);
@@ -442,7 +448,7 @@ export async function getEvaPendingActionById(
   return action ?? null;
 }
 
-export async function listEvaPendingActionsForConversation(
+export async function listPendingActionsForConversation(
   scope: EvaTenantScope & { conversationId: string; limit?: number }
 ): Promise<EvaPendingAction[]> {
   await assertConversationOwnership(scope, scope.conversationId);
@@ -462,32 +468,33 @@ export async function listEvaPendingActionsForConversation(
     .limit(limit);
 }
 
-export async function transitionEvaPendingActionStatus(
-  input: TransitionEvaPendingActionInput
+export async function markActionStatus(
+  input: MarkActionStatusInput
 ): Promise<EvaPendingAction | null> {
   assertMandatoryScope(input);
+  const expectedStatus = input.expectedStatus ?? "pending_approval";
+  const now = new Date();
 
   const updateSet: Partial<typeof evaPendingActions.$inferInsert> = {
     status: input.nextStatus,
-    updatedAt: new Date(),
+    updatedAt: now,
   };
-  if (input.confirmedArgs !== undefined) {
-    updateSet.confirmedArgs = input.confirmedArgs;
+  if (input.finalPayload !== undefined) {
+    updateSet.finalPayload = input.finalPayload;
   }
-  if (input.beforeSnapshot !== undefined) {
-    updateSet.beforeSnapshot = input.beforeSnapshot;
+  if (input.targetEntityId !== undefined) {
+    updateSet.targetEntityId = input.targetEntityId;
   }
-  if (input.afterSnapshot !== undefined) {
-    updateSet.afterSnapshot = input.afterSnapshot;
+  if (input.rejectionReason !== undefined) {
+    updateSet.rejectionReason = input.rejectionReason;
   }
-  if (input.targetRecordId !== undefined) {
-    updateSet.targetRecordId = input.targetRecordId;
+  if (input.errorMessage !== undefined) {
+    updateSet.errorMessage = input.errorMessage;
   }
-  if (input.confirmedAt !== undefined) {
-    updateSet.confirmedAt = input.confirmedAt;
-  }
-  if (input.undoneAt !== undefined) {
-    updateSet.undoneAt = input.undoneAt;
+  if (input.resolvedAt !== undefined) {
+    updateSet.resolvedAt = input.resolvedAt;
+  } else if (input.nextStatus !== "pending_approval") {
+    updateSet.resolvedAt = now;
   }
 
   const [updated] = await db
@@ -498,10 +505,36 @@ export async function transitionEvaPendingActionStatus(
         eq(evaPendingActions.id, input.actionId),
         eq(evaPendingActions.organizationId, input.organizationId),
         eq(evaPendingActions.ownerUserId, input.ownerUserId),
-        eq(evaPendingActions.status, input.expectedStatus)
+        eq(evaPendingActions.status, expectedStatus)
       )
     )
     .returning();
 
   return updated ?? null;
+}
+
+export async function expireStaleActions(
+  scope: EvaTenantScope
+): Promise<number> {
+  assertMandatoryScope(scope);
+  const now = new Date();
+
+  const expiredRows = await db
+    .update(evaPendingActions)
+    .set({
+      status: "expired",
+      resolvedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(evaPendingActions.organizationId, scope.organizationId),
+        eq(evaPendingActions.ownerUserId, scope.ownerUserId),
+        eq(evaPendingActions.status, "pending_approval"),
+        lt(evaPendingActions.expiresAt, now)
+      )
+    )
+    .returning({ id: evaPendingActions.id });
+
+  return expiredRows.length;
 }

@@ -7,36 +7,41 @@ CREATE TABLE IF NOT EXISTS "eva_pending_actions" (
   "owner_user_id" uuid NOT NULL REFERENCES "profiles"("id") ON DELETE CASCADE,
   "conversation_id" uuid NOT NULL REFERENCES "eva_conversations"("id") ON DELETE CASCADE,
   "message_id" uuid REFERENCES "eva_messages"("id") ON DELETE SET NULL,
-  "tool_name" varchar(100) NOT NULL,
-  "tier" varchar(10) NOT NULL,
-  "status" varchar(20) NOT NULL DEFAULT 'PENDING',
-  "target_table" varchar(80) NOT NULL,
-  "target_record_id" uuid,
-  "proposed_args" jsonb NOT NULL,
-  "confirmed_args" jsonb,
-  "before_snapshot" jsonb,
-  "after_snapshot" jsonb,
-  "expected_updated_at" timestamptz,
-  "snapshot_hash" varchar(64),
   "idempotency_key" varchar(120) NOT NULL,
-  "expires_at" timestamptz NOT NULL,
-  "confirmed_at" timestamptz,
-  "undone_at" timestamptz,
+  "tool_name" varchar(100) NOT NULL,
+  "domain" varchar(50) NOT NULL,
+  "risk_tier" varchar(20) NOT NULL,
+  "target_entity_type" varchar(80) NOT NULL,
+  "target_entity_id" text,
+  "target_shop_ids" jsonb NOT NULL DEFAULT '[]'::jsonb,
+  "proposed_payload" jsonb NOT NULL,
+  "final_payload" jsonb,
+  "diff_preview" jsonb,
+  "concurrency_snapshot" jsonb,
+  "status" varchar(30) NOT NULL DEFAULT 'pending_approval',
+  "rejection_reason" text,
+  "error_message" text,
+  "expires_at" timestamptz NOT NULL DEFAULT (now() + interval '15 minutes'),
+  "resolved_at" timestamptz,
   "created_at" timestamptz NOT NULL DEFAULT now(),
   "updated_at" timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS "eva_pending_actions_org_owner_status_idx"
-  ON "eva_pending_actions" ("organization_id", "owner_user_id", "status", "created_at" DESC);
+CREATE INDEX IF NOT EXISTS "eva_pending_actions_org_idx"
+  ON "eva_pending_actions" ("organization_id");
+
+CREATE INDEX IF NOT EXISTS "eva_pending_actions_org_owner_status_expires_idx"
+  ON "eva_pending_actions" ("organization_id", "owner_user_id", "status", "expires_at");
 
 CREATE INDEX IF NOT EXISTS "eva_pending_actions_conv_created_idx"
   ON "eva_pending_actions" ("conversation_id", "created_at" DESC);
 
-CREATE UNIQUE INDEX IF NOT EXISTS "eva_pending_actions_org_idempotency_unique"
-  ON "eva_pending_actions" ("organization_id", "idempotency_key");
+CREATE UNIQUE INDEX IF NOT EXISTS "eva_pending_actions_idempotency_unique"
+  ON "eva_pending_actions" ("idempotency_key");
 
 ALTER TABLE "eva_audit_logs"
-  ADD COLUMN IF NOT EXISTS "action_tier" varchar(10),
+  ADD COLUMN IF NOT EXISTS "action_type" varchar(30),
   ADD COLUMN IF NOT EXISTS "pending_action_id" uuid REFERENCES "eva_pending_actions"("id") ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS "before_snapshot" jsonb,
-  ADD COLUMN IF NOT EXISTS "after_snapshot" jsonb;
+  ADD COLUMN IF NOT EXISTS "after_snapshot" jsonb,
+  ADD COLUMN IF NOT EXISTS "owner_edited_before_confirm" boolean NOT NULL DEFAULT false;

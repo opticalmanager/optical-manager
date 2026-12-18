@@ -10,21 +10,42 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { organizations } from "./organizations";
 import { profiles } from "./profiles";
 import { shops } from "./shops";
 
 export type EvaMessageRole = "user" | "assistant" | "tool";
 export type EvaAuditStatus = "success" | "error" | "denied";
-export type EvaActionTier = "READ" | "TIER_1" | "TIER_2" | "BLOCKED";
-export type EvaPendingActionTier = "TIER_1" | "TIER_2";
+export type EvaRiskTier = "tier_1_low" | "tier_2_high";
 export type EvaPendingActionStatus =
-  | "PENDING"
-  | "CONFIRMED"
-  | "REJECTED"
-  | "EXPIRED"
-  | "FAILED"
-  | "UNDONE";
+  | "pending_approval"
+  | "committed"
+  | "rejected"
+  | "expired"
+  | "failed"
+  | "reverted";
+export type EvaAuditActionType =
+  | "read"
+  | "write_auto"
+  | "write_confirmed"
+  | "write_rejected"
+  | "write_reverted"
+  | "blocked_delete";
+
+export interface EvaDiffPreviewField {
+  field: string;
+  label: string;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
+  editable?: boolean;
+}
+
+export interface EvaConcurrencySnapshot {
+  updatedAt?: string | null;
+  version?: number | null;
+  fieldHash?: string | null;
+}
 
 export interface EvaStructuredBlock {
   type: "kpi_grid" | "table" | "chart" | "callout" | "confirmation_card" | "audit_receipt";
@@ -124,26 +145,32 @@ export const evaPendingActions = pgTable(
     messageId: uuid("message_id").references(() => evaMessages.id, {
       onDelete: "set null",
     }),
+    idempotencyKey: varchar("idempotency_key", { length: 120 }).notNull(),
     toolName: varchar("tool_name", { length: 100 }).notNull(),
-    tier: varchar("tier", { length: 10 }).$type<EvaPendingActionTier>().notNull(),
-    status: varchar("status", { length: 20 })
-      .$type<EvaPendingActionStatus>()
+    domain: varchar("domain", { length: 50 }).notNull(),
+    riskTier: varchar("risk_tier", { length: 20 }).$type<EvaRiskTier>().notNull(),
+    targetEntityType: varchar("target_entity_type", { length: 80 }).notNull(),
+    targetEntityId: text("target_entity_id"),
+    targetShopIds: jsonb("target_shop_ids")
+      .$type<string[]>()
       .notNull()
-      .default("PENDING"),
-    targetTable: varchar("target_table", { length: 80 }).notNull(),
-    targetRecordId: uuid("target_record_id"),
-    proposedArgs: jsonb("proposed_args")
+      .default([]),
+    proposedPayload: jsonb("proposed_payload")
       .$type<Record<string, unknown>>()
       .notNull(),
-    confirmedArgs: jsonb("confirmed_args").$type<Record<string, unknown> | null>(),
-    beforeSnapshot: jsonb("before_snapshot").$type<Record<string, unknown> | null>(),
-    afterSnapshot: jsonb("after_snapshot").$type<Record<string, unknown> | null>(),
-    expectedUpdatedAt: timestamp("expected_updated_at", { withTimezone: true }),
-    snapshotHash: varchar("snapshot_hash", { length: 64 }),
-    idempotencyKey: varchar("idempotency_key", { length: 120 }).notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
-    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    finalPayload: jsonb("final_payload").$type<Record<string, unknown> | null>(),
+    diffPreview: jsonb("diff_preview").$type<EvaDiffPreviewField[] | null>(),
+    concurrencySnapshot: jsonb("concurrency_snapshot").$type<EvaConcurrencySnapshot | null>(),
+    status: varchar("status", { length: 30 })
+      .$type<EvaPendingActionStatus>()
+      .notNull()
+      .default("pending_approval"),
+    rejectionReason: text("rejection_reason"),
+    errorMessage: text("error_message"),
+    expiresAt: timestamp("expires_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '15 minutes'`),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -152,18 +179,18 @@ export const evaPendingActions = pgTable(
       .defaultNow(),
   },
   (table) => ({
-    orgOwnerStatusCreatedIdx: index("eva_pending_actions_org_owner_status_idx").on(
+    orgIdx: index("eva_pending_actions_org_idx").on(table.organizationId),
+    orgOwnerStatusExpiresIdx: index("eva_pending_actions_org_owner_status_expires_idx").on(
       table.organizationId,
       table.ownerUserId,
       table.status,
-      table.createdAt.desc()
+      table.expiresAt
     ),
     convCreatedIdx: index("eva_pending_actions_conv_created_idx").on(
       table.conversationId,
       table.createdAt.desc()
     ),
-    orgIdempotencyUnique: uniqueIndex("eva_pending_actions_org_idempotency_unique").on(
-      table.organizationId,
+    idempotencyUnique: uniqueIndex("eva_pending_actions_idempotency_unique").on(
       table.idempotencyKey
     ),
   })
@@ -183,7 +210,7 @@ export const evaAuditLogs = pgTable(
       onDelete: "set null",
     }),
     toolName: varchar("tool_name", { length: 100 }).notNull(),
-    actionTier: varchar("action_tier", { length: 10 }).$type<EvaActionTier>(),
+    actionType: varchar("action_type", { length: 30 }).$type<EvaAuditActionType>(),
     pendingActionId: uuid("pending_action_id").references(() => evaPendingActions.id, {
       onDelete: "set null",
     }),
@@ -193,6 +220,9 @@ export const evaAuditLogs = pgTable(
       .default({}),
     beforeSnapshot: jsonb("before_snapshot").$type<Record<string, unknown> | null>(),
     afterSnapshot: jsonb("after_snapshot").$type<Record<string, unknown> | null>(),
+    ownerEditedBeforeConfirm: boolean("owner_edited_before_confirm")
+      .notNull()
+      .default(false),
     rowCountReturned: integer("row_count_returned").notNull().default(0),
     executionMs: integer("execution_ms").notNull().default(0),
     status: varchar("status", { length: 20 }).$type<EvaAuditStatus>().notNull(),
