@@ -15,7 +15,13 @@ export interface EvaConversationItem {
 }
 
 export interface EvaStructuredBlockItem {
-  type: "kpi_grid" | "table" | "chart" | "callout";
+  type:
+    | "kpi_grid"
+    | "table"
+    | "chart"
+    | "callout"
+    | "confirmation_card"
+    | "audit_receipt";
   title?: string;
   data: Record<string, unknown>;
 }

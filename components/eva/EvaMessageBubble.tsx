@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Database, Sparkles, User } from "lucide-react";
+import type { EvaPendingActionStatus } from "@/db/schema";
 import { EvaMarkdown } from "@/components/eva/EvaMarkdown";
 import { EvaStructuredBlocks } from "@/components/eva/EvaStructuredBlocks";
 import type { EvaMessageItem } from "@/components/eva/types";
@@ -9,9 +10,18 @@ import type { EvaMessageItem } from "@/components/eva/types";
 interface EvaMessageBubbleProps {
   message: EvaMessageItem;
   isStreaming?: boolean;
+  actionStatusMap?: Record<string, EvaPendingActionStatus>;
+  onFollowUpPrompt?: (prompt: string) => void;
+  onActionStatusUpdated?: (actionId: string, nextStatus: EvaPendingActionStatus) => void;
 }
 
-export function EvaMessageBubble({ message, isStreaming }: EvaMessageBubbleProps) {
+export function EvaMessageBubble({
+  message,
+  isStreaming,
+  actionStatusMap,
+  onFollowUpPrompt,
+  onActionStatusUpdated,
+}: EvaMessageBubbleProps) {
   const isUser = message.role === "user";
 
   if (isUser) {
@@ -56,7 +66,12 @@ export function EvaMessageBubble({ message, isStreaming }: EvaMessageBubbleProps
           <span className="inline-block w-2 h-4 bg-indigo-500 animate-pulse rounded-xs" />
         ) : null}
 
-        <EvaStructuredBlocks blocks={message.structuredBlocks} />
+        <EvaStructuredBlocks
+          blocks={message.structuredBlocks}
+          actionStatusMap={actionStatusMap}
+          onFollowUpPrompt={onFollowUpPrompt}
+          onActionStatusUpdated={onActionStatusUpdated}
+        />
       </div>
     </div>
   );

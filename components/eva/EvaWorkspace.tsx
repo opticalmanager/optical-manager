@@ -13,6 +13,7 @@ import {
   Store,
 } from "lucide-react";
 import { toast } from "sonner";
+import type { EvaPendingActionStatus } from "@/db/schema";
 import { EvaThreadSidebar } from "@/components/eva/EvaThreadSidebar";
 import { EvaMessageBubble } from "@/components/eva/EvaMessageBubble";
 import type {
@@ -73,6 +74,9 @@ export function EvaWorkspace({
     lastPrompt: string;
   } | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [actionStatusMap, setActionStatusMap] = useState<
+    Record<string, EvaPendingActionStatus>
+  >({});
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -95,7 +99,10 @@ export function EvaWorkspace({
     setActiveConversationId(id);
 
     try {
-      const res = await fetch(`/api/eva/conversations/${id}`);
+      const [res, actionsRes] = await Promise.all([
+        fetch(`/api/eva/conversations/${id}`),
+        fetch(`/api/eva/actions?conversationId=${id}`),
+      ]);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Failed to load conversation.");
@@ -103,6 +110,17 @@ export function EvaWorkspace({
       setMessages(data.messages || []);
       if (data.conversation?.shopScopeId !== undefined) {
         setSelectedShopScopeId(data.conversation.shopScopeId);
+      }
+
+      if (actionsRes.ok) {
+        const actionsJson = await actionsRes.json().catch(() => ({}));
+        const nextMap: Record<string, EvaPendingActionStatus> = {};
+        for (const a of actionsJson.actions || []) {
+          if (a?.id && a?.status) {
+            nextMap[a.id] = a.status;
+          }
+        }
+        setActionStatusMap(nextMap);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Unable to load chat.";
@@ -118,6 +136,7 @@ export function EvaWorkspace({
     }
     setActiveConversationId(null);
     setMessages([]);
+    setActionStatusMap({});
     setErrorBanner(null);
     setLiveStatus(null);
   };
@@ -415,10 +434,10 @@ export function EvaWorkspace({
               </select>
             </div>
 
-            {/* Read-Only Mode Badge */}
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-[11px] font-bold text-emerald-700">
+            {/* Live Copilot Status Badge */}
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-[11px] font-bold text-indigo-700">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Read-Only Mode</span>
+              <span className="hidden sm:inline">Live Copilot • Approval Guard Active</span>
             </span>
           </div>
         </header>
@@ -441,12 +460,12 @@ export function EvaWorkspace({
                 Hello {ownerName.split(" ")[0]}, I&apos;m Eva
               </h2>
               <p className="mt-1.5 text-xs sm:text-sm text-slate-500 max-w-md">
-                Your read-only AI Copilot for{" "}
+                Your Owner AI Copilot for{" "}
                 <span className="font-semibold text-slate-700">
                   {organizationName}
                 </span>
-                . Ask about cross-branch sales, inventory alerts, lab fitting
-                orders, or customer insights.
+                . Ask about cross-branch sales, inventory alerts, or request
+                approval-guarded updates across your stores.
               </p>
 
               <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full text-left">
@@ -473,6 +492,11 @@ export function EvaWorkspace({
                 <EvaMessageBubble
                   key={msg.id}
                   message={msg}
+                  actionStatusMap={actionStatusMap}
+                  onFollowUpPrompt={(prompt) => setInputText(prompt)}
+                  onActionStatusUpdated={(actionId, nextStatus) =>
+                    setActionStatusMap((prev) => ({ ...prev, [actionId]: nextStatus }))
+                  }
                   isStreaming={
                     isStreaming &&
                     idx === messages.length - 1 &&

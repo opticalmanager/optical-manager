@@ -2,7 +2,16 @@
 
 import React, { useMemo, useState } from "react";
 import { ArrowUpDown, Download, TrendingUp } from "lucide-react";
+import type { EvaPendingActionStatus } from "@/db/schema";
 import type { EvaStructuredBlockItem } from "@/components/eva/types";
+import {
+  ActionConfirmationCard,
+  type ConfirmationCardData,
+} from "@/components/eva/ActionConfirmationCard";
+import {
+  ActionReceiptCard,
+  type ActionReceiptData,
+} from "@/components/eva/ActionReceiptCard";
 
 interface MetricItem {
   label: string;
@@ -218,14 +227,45 @@ function EvaInteractiveTableBlock({
 
 export function EvaStructuredBlocks({
   blocks,
+  actionStatusMap,
+  onFollowUpPrompt,
+  onActionStatusUpdated,
 }: {
   blocks?: EvaStructuredBlockItem[] | null;
+  actionStatusMap?: Record<string, EvaPendingActionStatus>;
+  onFollowUpPrompt?: (prompt: string) => void;
+  onActionStatusUpdated?: (actionId: string, nextStatus: EvaPendingActionStatus) => void;
 }) {
   if (!blocks || blocks.length === 0) return null;
 
   return (
     <div className="mt-3 space-y-3">
       {blocks.map((block, idx) => {
+        if (block.type === "confirmation_card") {
+          const cardData = block.data as unknown as ConfirmationCardData;
+          return (
+            <ActionConfirmationCard
+              key={cardData.actionId || idx}
+              data={cardData}
+              persistedStatus={actionStatusMap?.[cardData.actionId]}
+              onFollowUpPrompt={onFollowUpPrompt}
+              onStatusUpdated={onActionStatusUpdated}
+            />
+          );
+        }
+
+        if (block.type === "audit_receipt") {
+          const receiptData = block.data as unknown as ActionReceiptData;
+          return (
+            <ActionReceiptCard
+              key={receiptData.actionId || idx}
+              data={receiptData}
+              persistedStatus={actionStatusMap?.[receiptData.actionId]}
+              onStatusUpdated={onActionStatusUpdated}
+            />
+          );
+        }
+
         if (block.type === "kpi_grid") {
           const metrics = Array.isArray(block.data?.metrics)
             ? (block.data.metrics as MetricItem[])
