@@ -265,17 +265,26 @@ export class GeminiEvaProvider implements EvaLlmProvider {
 
     let fullText = "";
     const toolCalls: EvaLlmToolCall[] = [];
+    const rawModelParts: Part[] = [];
 
     for await (const chunk of streamResult.stream) {
-      const chunkCalls = chunk.functionCalls?.() || [];
-      for (const fc of chunkCalls) {
-        toolCalls.push({
-          name: fc.name,
-          args:
-            fc.args && typeof fc.args === "object"
-              ? (fc.args as Record<string, unknown>)
-              : {},
-        });
+      const candidateParts = chunk.candidates?.[0]?.content?.parts || [];
+      for (const p of candidateParts) {
+        if ("functionCall" in p && p.functionCall) {
+          rawModelParts.push(p);
+          const fc = p.functionCall;
+          const sig = (p as Part & { thoughtSignature?: string }).thoughtSignature;
+          toolCalls.push({
+            name: fc.name,
+            args:
+              fc.args && typeof fc.args === "object"
+                ? (fc.args as Record<string, unknown>)
+                : {},
+            ...(sig ? { thoughtSignature: sig } : {}),
+          });
+        } else if ("text" in p && p.text) {
+          rawModelParts.push(p);
+        }
       }
 
       const deltaText = chunk.text();
@@ -288,31 +297,12 @@ export class GeminiEvaProvider implements EvaLlmProvider {
     }
 
     const finalResponse = await streamResult.response;
-    const rawModelParts = finalResponse.candidates?.[0]?.content?.parts;
-    if (rawModelParts && rawModelParts.length > 0) {
-      const fcParts = rawModelParts.filter((p) => "functionCall" in p && p.functionCall);
-      if (fcParts.length > 0) {
-        toolCalls.length = 0;
-        for (const p of fcParts) {
-          const fc = (p as Part & { thoughtSignature?: string }).functionCall!;
-          const sig = (p as Part & { thoughtSignature?: string }).thoughtSignature;
-          toolCalls.push({
-            name: fc.name,
-            args:
-              fc.args && typeof fc.args === "object"
-                ? (fc.args as Record<string, unknown>)
-                : {},
-            ...(sig ? { thoughtSignature: sig } : {}),
-          });
-        }
-      }
-    }
     const usageMeta = finalResponse.usageMetadata;
 
     return {
       text: fullText,
       toolCalls,
-      rawModelParts,
+      rawModelParts: rawModelParts.length > 0 ? rawModelParts : undefined,
       model: modelName,
       tokenUsage: usageMeta
         ? {
