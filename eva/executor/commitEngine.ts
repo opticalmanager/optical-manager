@@ -519,7 +519,7 @@ export async function revertTier1Action(
   const revertFn = deps?.revertMutation ?? revertTier1DomainMutation;
 
   try {
-    const txResult: CommitResponse = await db.transaction(async (tx): Promise<CommitResponse> => {
+    return await db.transaction(async (tx): Promise<CommitResponse> => {
       const [action] = await tx
         .select()
         .from(evaPendingActions)

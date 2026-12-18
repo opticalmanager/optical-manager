@@ -175,7 +175,7 @@ export async function dispatchDailyBriefingForOrg(params: {
         .where(
           and(
             eq(whatsappConfigs.organizationId, params.organizationId),
-            eq(whatsappConfigs.isActive, true)
+            eq(whatsappConfigs.status, "CONNECTED")
           )
         )
         .limit(1);
