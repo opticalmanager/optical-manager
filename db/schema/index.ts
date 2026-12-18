@@ -74,9 +74,13 @@ export {
 export {
   evaConversations,
   evaMessages,
+  evaPendingActions,
   evaAuditLogs,
   type EvaMessageRole,
   type EvaAuditStatus,
+  type EvaActionTier,
+  type EvaPendingActionTier,
+  type EvaPendingActionStatus,
   type EvaStructuredBlock,
   type EvaToolCallMeta,
   type EvaTokenUsage,
@@ -84,6 +88,8 @@ export {
   type NewEvaConversation,
   type EvaMessage,
   type NewEvaMessage,
+  type EvaPendingAction,
+  type NewEvaPendingAction,
   type EvaAuditLog,
   type NewEvaAuditLog,
 } from "./eva";

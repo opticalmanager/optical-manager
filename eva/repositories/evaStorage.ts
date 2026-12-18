@@ -2,13 +2,18 @@ import { db } from "@/lib/drizzle";
 import {
   evaConversations,
   evaMessages,
+  evaPendingActions,
   evaAuditLogs,
   shops,
   type EvaConversation,
   type EvaMessage,
+  type EvaPendingAction,
   type EvaAuditLog,
   type EvaMessageRole,
   type EvaAuditStatus,
+  type EvaActionTier,
+  type EvaPendingActionTier,
+  type EvaPendingActionStatus,
   type EvaStructuredBlock,
   type EvaToolCallMeta,
   type EvaTokenUsage,
@@ -59,11 +64,43 @@ export interface ListEvaMessagesInput extends EvaTenantScope {
 export interface CreateEvaAuditLogInput extends EvaTenantScope {
   conversationId?: string | null;
   toolName: string;
+  actionTier?: EvaActionTier;
+  pendingActionId?: string | null;
   sanitizedArgs: Record<string, unknown>;
+  beforeSnapshot?: Record<string, unknown> | null;
+  afterSnapshot?: Record<string, unknown> | null;
   rowCountReturned: number;
   executionMs: number;
   status: EvaAuditStatus;
   errorCode?: string | null;
+}
+
+export interface CreateEvaPendingActionInput extends EvaTenantScope {
+  conversationId: string;
+  messageId?: string | null;
+  toolName: string;
+  tier: EvaPendingActionTier;
+  status?: EvaPendingActionStatus;
+  targetTable: string;
+  targetRecordId?: string | null;
+  proposedArgs: Record<string, unknown>;
+  beforeSnapshot?: Record<string, unknown> | null;
+  expectedUpdatedAt?: Date | null;
+  snapshotHash?: string | null;
+  idempotencyKey: string;
+  expiresAt: Date;
+}
+
+export interface TransitionEvaPendingActionInput extends EvaTenantScope {
+  actionId: string;
+  expectedStatus: EvaPendingActionStatus;
+  nextStatus: EvaPendingActionStatus;
+  confirmedArgs?: Record<string, unknown> | null;
+  beforeSnapshot?: Record<string, unknown> | null;
+  afterSnapshot?: Record<string, unknown> | null;
+  targetRecordId?: string | null;
+  confirmedAt?: Date | null;
+  undoneAt?: Date | null;
 }
 
 export interface ListEvaAuditLogsInput extends EvaTenantScope {
@@ -318,7 +355,11 @@ export async function recordEvaAuditLog(
       ownerUserId: input.ownerUserId,
       conversationId: input.conversationId ?? null,
       toolName: input.toolName,
+      actionTier: input.actionTier ?? null,
+      pendingActionId: input.pendingActionId ?? null,
       sanitizedArgs: input.sanitizedArgs ?? {},
+      beforeSnapshot: input.beforeSnapshot ?? null,
+      afterSnapshot: input.afterSnapshot ?? null,
       rowCountReturned: Math.max(0, Math.floor(input.rowCountReturned)),
       executionMs: Math.max(0, Math.floor(input.executionMs)),
       status: input.status,
@@ -349,4 +390,118 @@ export async function listEvaAuditLogs(
     .where(and(...conditions))
     .orderBy(desc(evaAuditLogs.createdAt))
     .limit(limit);
+}
+
+// ─── Pending Actions CRUD (Phase 2) ────────────────────────────────────────────
+
+export async function createEvaPendingAction(
+  input: CreateEvaPendingActionInput
+): Promise<EvaPendingAction> {
+  await assertConversationOwnership(input, input.conversationId);
+
+  const [created] = await db
+    .insert(evaPendingActions)
+    .values({
+      organizationId: input.organizationId,
+      ownerUserId: input.ownerUserId,
+      conversationId: input.conversationId,
+      messageId: input.messageId ?? null,
+      toolName: input.toolName,
+      tier: input.tier,
+      status: input.status ?? "PENDING",
+      targetTable: input.targetTable,
+      targetRecordId: input.targetRecordId ?? null,
+      proposedArgs: input.proposedArgs,
+      beforeSnapshot: input.beforeSnapshot ?? null,
+      expectedUpdatedAt: input.expectedUpdatedAt ?? null,
+      snapshotHash: input.snapshotHash ?? null,
+      idempotencyKey: input.idempotencyKey,
+      expiresAt: input.expiresAt,
+    })
+    .returning();
+
+  return created;
+}
+
+export async function getEvaPendingActionById(
+  scope: EvaTenantScope & { actionId: string }
+): Promise<EvaPendingAction | null> {
+  assertMandatoryScope(scope);
+  const [action] = await db
+    .select()
+    .from(evaPendingActions)
+    .where(
+      and(
+        eq(evaPendingActions.id, scope.actionId),
+        eq(evaPendingActions.organizationId, scope.organizationId),
+        eq(evaPendingActions.ownerUserId, scope.ownerUserId)
+      )
+    )
+    .limit(1);
+
+  return action ?? null;
+}
+
+export async function listEvaPendingActionsForConversation(
+  scope: EvaTenantScope & { conversationId: string; limit?: number }
+): Promise<EvaPendingAction[]> {
+  await assertConversationOwnership(scope, scope.conversationId);
+  const limit = Math.min(Math.max(scope.limit ?? 50, 1), 100);
+
+  return db
+    .select()
+    .from(evaPendingActions)
+    .where(
+      and(
+        eq(evaPendingActions.conversationId, scope.conversationId),
+        eq(evaPendingActions.organizationId, scope.organizationId),
+        eq(evaPendingActions.ownerUserId, scope.ownerUserId)
+      )
+    )
+    .orderBy(desc(evaPendingActions.createdAt))
+    .limit(limit);
+}
+
+export async function transitionEvaPendingActionStatus(
+  input: TransitionEvaPendingActionInput
+): Promise<EvaPendingAction | null> {
+  assertMandatoryScope(input);
+
+  const updateSet: Partial<typeof evaPendingActions.$inferInsert> = {
+    status: input.nextStatus,
+    updatedAt: new Date(),
+  };
+  if (input.confirmedArgs !== undefined) {
+    updateSet.confirmedArgs = input.confirmedArgs;
+  }
+  if (input.beforeSnapshot !== undefined) {
+    updateSet.beforeSnapshot = input.beforeSnapshot;
+  }
+  if (input.afterSnapshot !== undefined) {
+    updateSet.afterSnapshot = input.afterSnapshot;
+  }
+  if (input.targetRecordId !== undefined) {
+    updateSet.targetRecordId = input.targetRecordId;
+  }
+  if (input.confirmedAt !== undefined) {
+    updateSet.confirmedAt = input.confirmedAt;
+  }
+  if (input.undoneAt !== undefined) {
+    updateSet.undoneAt = input.undoneAt;
+  }
+
+  const [updated] = await db
+    .update(evaPendingActions)
+    .set(updateSet)
+    .where(
+      and(
+        eq(evaPendingActions.id, input.actionId),
+        eq(evaPendingActions.organizationId, input.organizationId),
+        eq(evaPendingActions.ownerUserId, input.ownerUserId),
+        eq(evaPendingActions.status, input.expectedStatus)
+      )
+    )
+    .returning();
+
+  return updated ?? null;
 }
