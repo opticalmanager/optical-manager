@@ -40,12 +40,12 @@ const STARTER_PROMPTS = [
     prompt: "Show low-stock and out-of-stock frames across branches.",
   },
   {
-    title: "Overdue Lab Orders",
-    prompt: "Which optical and lab fitting orders are currently overdue?",
+    title: "Transfer Stock (Approval)",
+    prompt: "Transfer 2 units of a frame from Sector 104 to Gaur City.",
   },
   {
-    title: "Today's Sales & Dues",
-    prompt: "Summarize today's sales, payment collections, and pending dues.",
+    title: "Update Customer Note (Auto)",
+    prompt: "Find customer Aarav and update their note to VIP frame buyer.",
   },
 ];
 
@@ -308,6 +308,66 @@ export function EvaWorkspace({
                   : m
               )
             );
+          } else if (eventName === "pending_action") {
+            const actionId = String(payload.actionId || "");
+            if (actionId) {
+              setActionStatusMap((prev) => ({
+                ...prev,
+                [actionId]: "pending_approval",
+              }));
+              setMessages((prev) =>
+                prev.map((m) => {
+                  if (m.id !== tempAssistantId) return m;
+                  const alreadyExists = (m.structuredBlocks || []).some(
+                    (b) =>
+                      b.type === "confirmation_card" &&
+                      String(b.data?.actionId || "") === actionId
+                  );
+                  if (alreadyExists) return m;
+                  return {
+                    ...m,
+                    structuredBlocks: [
+                      ...(m.structuredBlocks || []),
+                      {
+                        type: "confirmation_card",
+                        title: `Approval Required: ${String(payload.toolName || "action").replace(/_/g, " ")}`,
+                        data: payload,
+                      },
+                    ],
+                  };
+                })
+              );
+            }
+          } else if (eventName === "action_receipt") {
+            const actionId = String(payload.actionId || "");
+            if (actionId) {
+              setActionStatusMap((prev) => ({
+                ...prev,
+                [actionId]: "committed",
+              }));
+              setMessages((prev) =>
+                prev.map((m) => {
+                  if (m.id !== tempAssistantId) return m;
+                  const alreadyExists = (m.structuredBlocks || []).some(
+                    (b) =>
+                      b.type === "audit_receipt" &&
+                      String(b.data?.actionId || "") === actionId
+                  );
+                  if (alreadyExists) return m;
+                  return {
+                    ...m,
+                    structuredBlocks: [
+                      ...(m.structuredBlocks || []),
+                      {
+                        type: "audit_receipt",
+                        title: "Auto-Applied Update",
+                        data: payload,
+                      },
+                    ],
+                  };
+                })
+              );
+            }
           } else if (eventName === "delta") {
             const deltaText = String(payload.text || "");
             setLiveStatus(null);
@@ -437,7 +497,7 @@ export function EvaWorkspace({
             {/* Live Copilot Status Badge */}
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-[11px] font-bold text-indigo-700">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Live Copilot • Approval Guard Active</span>
+              <span className="hidden sm:inline">Copilot Active • Writes Guarded</span>
             </span>
           </div>
         </header>
@@ -460,12 +520,12 @@ export function EvaWorkspace({
                 Hello {ownerName.split(" ")[0]}, I&apos;m Eva
               </h2>
               <p className="mt-1.5 text-xs sm:text-sm text-slate-500 max-w-md">
-                Your Owner AI Copilot for{" "}
+                Your AI Copilot for{" "}
                 <span className="font-semibold text-slate-700">
                   {organizationName}
                 </span>
-                . Ask about cross-branch sales, inventory alerts, or request
-                approval-guarded updates across your stores.
+                . Query cross-branch data, update customer or inventory details,
+                or draft stock transfers, prices, and payments with approval.
               </p>
 
               <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full text-left">
@@ -553,7 +613,7 @@ export function EvaWorkspace({
                   void sendMessage(inputText);
                 }
               }}
-              placeholder="Ask Eva about sales, stock levels, overdue lab orders, or shop comparisons..."
+              placeholder="Ask Eva to query sales, update customer/stock details, or draft transfers and payments..."
               disabled={isStreaming}
               className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:bg-white disabled:opacity-60"
             />
