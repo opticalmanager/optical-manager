@@ -31,7 +31,7 @@ import {
   prepareShopPurchasePayload,
 } from "@/eva/adapters/purchaseBillAdapter";
 import {
-  buildExtractedBillFromDraftInput,
+  resolveDraftPurchaseExtractedBill,
   type DraftCreatePurchaseOrderInput,
 } from "@/eva/tools/writes/purchases/purchaseWriteTools";
 import { validateInventoryAdjustmentRule } from "@/eva/tools/writes/inventory/inventoryWriteTools";
@@ -1088,18 +1088,19 @@ export async function executeDomainMutation(params: {
 
     case "draft_create_purchase_order": {
       const draftInput = payload as unknown as DraftCreatePurchaseOrderInput;
+      const resolvedBill = await resolveDraftPurchaseExtractedBill(draftInput, ctx);
       const prepared = await prepareShopPurchasePayload({
-        extractedBill: buildExtractedBillFromDraftInput(draftInput),
+        extractedBill: resolvedBill.extractedBill,
         organizationId: ctx.organizationId,
         targetShopId: draftInput.targetShopId,
         overrides: {
-          vendorId: draftInput.vendorId ?? null,
-          newVendorName: draftInput.newVendorName,
-          vendorGstin: draftInput.vendorGstin,
-          invoiceNumber: draftInput.invoiceNumber,
-          invoiceDate: draftInput.invoiceDate,
-          taxType: draftInput.taxType,
-          taxRule: draftInput.taxRule,
+          vendorId: draftInput.vendorId ?? resolvedBill.extractedBill.matchedVendorId ?? null,
+          newVendorName: draftInput.newVendorName ?? resolvedBill.extractedBill.vendorName,
+          vendorGstin: draftInput.vendorGstin ?? resolvedBill.extractedBill.vendorGstin,
+          invoiceNumber: draftInput.invoiceNumber ?? resolvedBill.extractedBill.invoiceNumber,
+          invoiceDate: draftInput.invoiceDate ?? resolvedBill.extractedBill.invoiceDate,
+          taxType: draftInput.taxType ?? resolvedBill.extractedBill.taxType,
+          taxRule: draftInput.taxRule ?? resolvedBill.extractedBill.taxRule,
         },
       });
 

@@ -6,7 +6,9 @@ import { assertShopsBelongToOrg } from "@/eva/security/contextGuard";
 import {
   PurchaseBillAdapterError,
   prepareShopPurchasePayload,
+  scanPurchaseBillAttachments,
 } from "@/eva/adapters/purchaseBillAdapter";
+import type { TrustedContext } from "@/eva/security/contextGuard";
 import {
   buildConcurrencySnapshot,
   type EvaWriteToolDefinition,
@@ -63,10 +65,11 @@ export const draftCreatePurchaseOrderSchema = z
       .optional()
       .describe("Vendor name if creating or recording an unmatched vendor."),
     vendorGstin: z.string().trim().max(30).optional(),
-    invoiceNumber: z.string().trim().min(1).max(80),
+    invoiceNumber: z.string().trim().min(1).max(80).optional(),
     invoiceDate: z
       .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD format"),
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD format")
+      .optional(),
     taxType: z.enum(["SGST_CGST", "IGST"]).default("SGST_CGST"),
     taxRule: z.enum(["EXCLUDE", "INCLUDE"]).default("EXCLUDE"),
     paidAmount: z.number().min(0).max(50_000_000).optional(),
@@ -74,7 +77,7 @@ export const draftCreatePurchaseOrderSchema = z
       .enum(["CASH", "UPI", "CARD", "BANK_TRANSFER", "CHEQUE"])
       .optional(),
     notes: z.string().trim().max(500).optional(),
-    items: z.array(purchaseDraftItemSchema).min(1).max(100),
+    items: z.array(purchaseDraftItemSchema).min(1).max(100).optional(),
   })
   .strict();
 
@@ -85,7 +88,7 @@ export type DraftCreatePurchaseOrderInput = z.infer<
 export function buildExtractedBillFromDraftInput(
   input: DraftCreatePurchaseOrderInput
 ): ExtractedBillData {
-  const items: ExtractedBillItem[] = input.items.map((it, idx) => {
+  const items: ExtractedBillItem[] = (input.items || []).map((it, idx) => {
     const qty = Math.max(1, Math.round(it.quantity));
     const unitPrice = Math.max(0, Number(it.unitPrice) || 0);
     const discPct = Math.max(0, Math.min(100, Number(it.discountPercent) || 0));
@@ -158,13 +161,46 @@ export function buildExtractedBillFromDraftInput(
   };
 }
 
+export async function resolveDraftPurchaseExtractedBill(
+  input: DraftCreatePurchaseOrderInput,
+  ctx: Pick<TrustedContext, "organizationId" | "ownerUserId">
+): Promise<{
+  extractedBill: ExtractedBillData;
+  warnings: string[];
+}> {
+  if (input.items && input.items.length > 0) {
+    return {
+      extractedBill: buildExtractedBillFromDraftInput(input),
+      warnings: [],
+    };
+  }
+
+  if (!input.attachmentIds || input.attachmentIds.length === 0) {
+    throw new PurchaseBillAdapterError(
+      "ITEMS_OR_ATTACHMENT_REQUIRED",
+      "Provide either line items or attachmentIds from a scanned purchase bill."
+    );
+  }
+
+  const scanRes = await scanPurchaseBillAttachments({
+    attachmentIds: input.attachmentIds,
+    organizationId: ctx.organizationId,
+    ownerUserId: ctx.ownerUserId,
+  });
+
+  return {
+    extractedBill: scanRes.extractedBill,
+    warnings: scanRes.warnings,
+  };
+}
+
 export const draftCreatePurchaseOrderTool: EvaWriteToolDefinition<
   typeof draftCreatePurchaseOrderSchema
 > = {
   name: "draft_create_purchase_order",
   domain: "inventory",
   description:
-    "Creates a confirmation-gated Purchase Order & inventory inward draft for a specific branch using that shop's Barcode Series. Tier 2 High-Risk: never saves until the Owner clicks Approve on the confirmation card.",
+    "Creates a confirmation-gated Purchase Order & inventory inward draft for a specific branch using that shop's Barcode Series. When drafting from a scanned bill, pass attachmentIds (to load all cached line items accurately without truncation) plus targetShopId. Tier 2 High-Risk: never saves until the Owner clicks Approve on the confirmation card.",
   riskTier: "tier_2_high",
   operationType: "create",
   targetEntityType: "purchase_order",
@@ -180,7 +216,22 @@ export const draftCreatePurchaseOrderTool: EvaWriteToolDefinition<
   async dryRunValidateAndPreview(input, ctx) {
     await assertShopsBelongToOrg(ctx.organizationId, [input.targetShopId]);
 
-    if (!input.vendorId && !input.newVendorName?.trim()) {
+    let resolvedBill;
+    try {
+      resolvedBill = await resolveDraftPurchaseExtractedBill(input, ctx);
+    } catch (err: unknown) {
+      if (err instanceof PurchaseBillAdapterError) {
+        return { ok: false, errorCode: err.code, message: err.message };
+      }
+      throw err;
+    }
+
+    const effectiveVendorName =
+      input.newVendorName?.trim() || resolvedBill.extractedBill.vendorName?.trim();
+    const effectiveVendorId =
+      input.vendorId ?? resolvedBill.extractedBill.matchedVendorId ?? undefined;
+
+    if (!effectiveVendorId && !effectiveVendorName) {
       return {
         ok: false,
         errorCode: "VENDOR_REQUIRED",
@@ -188,6 +239,15 @@ export const draftCreatePurchaseOrderTool: EvaWriteToolDefinition<
           "Either vendorId or newVendorName is required to draft a purchase order.",
       };
     }
+
+    const effectiveInvoiceNumber =
+      input.invoiceNumber?.trim() ||
+      resolvedBill.extractedBill.invoiceNumber?.trim() ||
+      `PO-${Date.now().toString().slice(-6)}`;
+    const effectiveInvoiceDate =
+      input.invoiceDate?.trim() ||
+      resolvedBill.extractedBill.invoiceDate?.trim() ||
+      new Date().toISOString().slice(0, 10);
 
     const [shopRow] = await db
       .select({ id: shops.id, name: shops.name })
@@ -207,7 +267,7 @@ export const draftCreatePurchaseOrderTool: EvaWriteToolDefinition<
         and(
           eq(purchaseOrders.organizationId, ctx.organizationId),
           eq(purchaseOrders.shopId, input.targetShopId),
-          eq(purchaseOrders.purchaseNumber, input.invoiceNumber)
+          eq(purchaseOrders.purchaseNumber, effectiveInvoiceNumber)
         )
       )
       .limit(1);
@@ -215,17 +275,17 @@ export const draftCreatePurchaseOrderTool: EvaWriteToolDefinition<
     let prepared;
     try {
       prepared = await prepareShopPurchasePayload({
-        extractedBill: buildExtractedBillFromDraftInput(input),
+        extractedBill: resolvedBill.extractedBill,
         organizationId: ctx.organizationId,
         targetShopId: input.targetShopId,
         overrides: {
-          vendorId: input.vendorId ?? null,
-          newVendorName: input.newVendorName,
-          vendorGstin: input.vendorGstin,
-          invoiceNumber: input.invoiceNumber,
-          invoiceDate: input.invoiceDate,
-          taxType: input.taxType,
-          taxRule: input.taxRule,
+          vendorId: effectiveVendorId ?? null,
+          newVendorName: effectiveVendorName,
+          vendorGstin: input.vendorGstin ?? resolvedBill.extractedBill.vendorGstin,
+          invoiceNumber: effectiveInvoiceNumber,
+          invoiceDate: effectiveInvoiceDate,
+          taxType: input.taxType ?? resolvedBill.extractedBill.taxType,
+          taxRule: input.taxRule ?? resolvedBill.extractedBill.taxRule,
         },
       });
     } catch (err: unknown) {
@@ -235,10 +295,12 @@ export const draftCreatePurchaseOrderTool: EvaWriteToolDefinition<
       throw err;
     }
 
-    const warnings = [...prepared.warnings];
+    const warnings = Array.from(
+      new Set([...resolvedBill.warnings, ...prepared.warnings])
+    );
     if (existingPo) {
       warnings.push(
-        `Invoice number "${input.invoiceNumber}" already exists in ${shopRow?.name || "this shop"}. Edit the invoice number if this is not intentional.`
+        `Invoice number "${effectiveInvoiceNumber}" already exists in ${shopRow?.name || "this shop"}. Edit the invoice number if this is not intentional.`
       );
     }
 

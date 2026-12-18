@@ -46,7 +46,19 @@ import {
 
 export const EVA_MAX_TOOL_ITERATIONS = 5;
 export const EVA_TOOL_TIMEOUT_MS = 8000;
+export const EVA_OCR_TOOL_TIMEOUT_MS = 45000;
+export const EVA_WRITE_DRY_RUN_TIMEOUT_MS = 15000;
 export const EVA_HISTORY_WINDOW = 12;
+
+function resolveToolTimeoutMs(toolName: string, defaultMs: number): number {
+  if (toolName === "scan_purchase_bill_attachment") {
+    return Math.max(defaultMs, EVA_OCR_TOOL_TIMEOUT_MS);
+  }
+  if (toolName === "draft_create_purchase_order") {
+    return Math.max(defaultMs, EVA_WRITE_DRY_RUN_TIMEOUT_MS);
+  }
+  return defaultMs;
+}
 
 const TOOL_STATUS_LABELS: Record<string, string> = {
   list_organization_shops: "Loading organization branches...",
@@ -348,6 +360,7 @@ export async function runEvaTurn(
       role: "assistant",
       content: llmTurn.text || undefined,
       toolCalls: llmTurn.toolCalls,
+      rawModelParts: llmTurn.rawModelParts,
     });
 
     for (const call of llmTurn.toolCalls) {
@@ -533,6 +546,7 @@ export async function runEvaTurn(
       );
 
       let execResult;
+      const effectiveTimeoutMs = resolveToolTimeoutMs(call.name, timeoutMs);
       try {
         execResult = await withTimeout(
           executeToolWithAudit(call.name, call.args, input.trustedContext, {
@@ -540,8 +554,8 @@ export async function runEvaTurn(
             toolRegistryOverride: readRegistryMap,
             auditWriter: input.auditWriter,
           }),
-          timeoutMs,
-          `Tool ${call.name} timed out after ${timeoutMs}ms`
+          effectiveTimeoutMs,
+          `Tool ${call.name} timed out after ${effectiveTimeoutMs}ms`
         );
       } catch (timeoutErr: unknown) {
         const msg =

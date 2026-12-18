@@ -29,13 +29,15 @@ export interface EvaLlmMessage {
   role: "user" | "assistant" | "tool";
   content?: string;
   inlineAttachments?: EvaInlineAttachment[];
-  toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
+  toolCalls?: EvaLlmToolCall[];
+  rawModelParts?: Part[];
   toolResponse?: { name: string; response: unknown };
 }
 
 export interface EvaLlmToolCall {
   name: string;
   args: Record<string, unknown>;
+  thoughtSignature?: string;
 }
 
 export interface EvaLlmTurnParams {
@@ -50,6 +52,7 @@ export interface EvaLlmTurnParams {
 export interface EvaLlmTurnResponse {
   text: string;
   toolCalls: EvaLlmToolCall[];
+  rawModelParts?: Part[];
   tokenUsage?: EvaTokenUsage;
   model: string;
 }
@@ -174,6 +177,10 @@ function toGeminiContents(messages: EvaLlmMessage[]): Content[] {
         parts,
       });
     } else if (msg.role === "assistant") {
+      if (msg.rawModelParts && msg.rawModelParts.length > 0) {
+        contents.push({ role: "model", parts: msg.rawModelParts });
+        continue;
+      }
       const parts: Part[] = [];
       if (msg.content) {
         parts.push({ text: msg.content });
@@ -185,24 +192,35 @@ function toGeminiContents(messages: EvaLlmMessage[]): Content[] {
               name: call.name,
               args: call.args,
             },
-          });
+            ...(call.thoughtSignature
+              ? { thoughtSignature: call.thoughtSignature }
+              : {}),
+          } as Part);
         }
       }
       if (parts.length > 0) {
         contents.push({ role: "model", parts });
       }
     } else if (msg.role === "tool" && msg.toolResponse) {
-      contents.push({
-        role: "function",
-        parts: [
-          {
-            functionResponse: {
-              name: msg.toolResponse.name,
-              response: { result: msg.toolResponse.response },
-            },
-          },
-        ],
-      });
+      const fnPart: Part = {
+        functionResponse: {
+          name: msg.toolResponse.name,
+          response: { result: msg.toolResponse.response },
+        },
+      };
+      const prev = contents[contents.length - 1];
+      if (
+        prev &&
+        prev.role === "user" &&
+        prev.parts.every((p) => "functionResponse" in p)
+      ) {
+        prev.parts.push(fnPart);
+      } else {
+        contents.push({
+          role: "user",
+          parts: [fnPart],
+        });
+      }
     }
   }
   return contents;
@@ -270,11 +288,31 @@ export class GeminiEvaProvider implements EvaLlmProvider {
     }
 
     const finalResponse = await streamResult.response;
+    const rawModelParts = finalResponse.candidates?.[0]?.content?.parts;
+    if (rawModelParts && rawModelParts.length > 0) {
+      const fcParts = rawModelParts.filter((p) => "functionCall" in p && p.functionCall);
+      if (fcParts.length > 0) {
+        toolCalls.length = 0;
+        for (const p of fcParts) {
+          const fc = (p as Part & { thoughtSignature?: string }).functionCall!;
+          const sig = (p as Part & { thoughtSignature?: string }).thoughtSignature;
+          toolCalls.push({
+            name: fc.name,
+            args:
+              fc.args && typeof fc.args === "object"
+                ? (fc.args as Record<string, unknown>)
+                : {},
+            ...(sig ? { thoughtSignature: sig } : {}),
+          });
+        }
+      }
+    }
     const usageMeta = finalResponse.usageMetadata;
 
     return {
       text: fullText,
       toolCalls,
+      rawModelParts,
       model: modelName,
       tokenUsage: usageMeta
         ? {
