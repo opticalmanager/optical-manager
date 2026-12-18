@@ -74,6 +74,7 @@ export function OwnerSidebar({ user, onCloseMobile }: OwnerSidebarProps) {
     { name: "Reports", href: "/owner/reports", icon: TrendingUp },
     { name: "Analytics", href: "/owner/analytics", icon: BarChart3 },
     { name: "Promotion", href: "/owner/promotions", icon: Megaphone, hasDropdown: true },
+    { name: "Eva AI", href: "/owner/eva", icon: Sparkles },
     { name: "Settings", href: "/owner/settings", icon: Settings },
   ];
 

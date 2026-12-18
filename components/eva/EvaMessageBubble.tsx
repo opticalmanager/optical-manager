@@ -1,0 +1,63 @@
+"use client";
+
+import React from "react";
+import { Database, Sparkles, User } from "lucide-react";
+import { EvaMarkdown } from "@/components/eva/EvaMarkdown";
+import { EvaStructuredBlocks } from "@/components/eva/EvaStructuredBlocks";
+import type { EvaMessageItem } from "@/components/eva/types";
+
+interface EvaMessageBubbleProps {
+  message: EvaMessageItem;
+  isStreaming?: boolean;
+}
+
+export function EvaMessageBubble({ message, isStreaming }: EvaMessageBubbleProps) {
+  const isUser = message.role === "user";
+
+  if (isUser) {
+    return (
+      <div className="flex justify-end gap-2.5">
+        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 shadow-xs">
+          <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">
+            {message.content}
+          </p>
+        </div>
+        <div className="w-7 h-7 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 mt-0.5">
+          <User className="w-3.5 h-3.5" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-start gap-2.5">
+      <div className="w-7 h-7 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+        <Sparkles className="w-3.5 h-3.5" />
+      </div>
+      <div className="flex-1 min-w-0 max-w-full rounded-2xl rounded-tl-sm bg-white border border-[#E4E9F0] px-4 py-3 shadow-2xs">
+        {message.toolCallsMeta && message.toolCallsMeta.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+            {message.toolCallsMeta.map((tc, idx) => (
+              <span
+                key={idx}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200/70"
+              >
+                <Database className="w-2.5 h-2.5 text-indigo-500" />
+                <span>{tc.toolName}</span>
+                <span className="text-slate-400">· {tc.executionMs}ms</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {message.content ? (
+          <EvaMarkdown content={message.content} />
+        ) : isStreaming ? (
+          <span className="inline-block w-2 h-4 bg-indigo-500 animate-pulse rounded-xs" />
+        ) : null}
+
+        <EvaStructuredBlocks blocks={message.structuredBlocks} />
+      </div>
+    </div>
+  );
+}
