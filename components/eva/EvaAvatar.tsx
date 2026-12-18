@@ -19,7 +19,7 @@ const SIZE_PX: Record<EvaAvatarSize, number> = {
   sm: 32,
   md: 44,
   lg: 64,
-  hero: 144,
+  hero: 128,
 };
 
 export function EvaAvatar({
@@ -30,6 +30,7 @@ export function EvaAvatar({
   className = "",
 }: EvaAvatarProps) {
   const px = SIZE_PX[size];
+  const isHero = size === "hero";
   const useLargeAsset = size === "lg" || size === "hero";
   const src = useLargeAsset
     ? "/images/eva/eva-mascot.png"
@@ -46,10 +47,10 @@ export function EvaAvatar({
 
   return (
     <div
-      style={{ width: px, height: px }}
+      style={isHero ? undefined : { width: px, height: px }}
       className={`relative inline-flex items-center justify-center shrink-0 select-none ${
-        interactive ? "eva-interactive cursor-pointer" : ""
-      } ${className}`}
+        isHero ? "w-24 h-24 sm:w-28 sm:h-28 xl:w-32 xl:h-32" : ""
+      } ${interactive ? "eva-interactive cursor-pointer" : ""} ${className}`}
     >
       {/* Ambient Pastel Cyan-to-Violet Glow */}
       {(showAura || state === "streaming" || state === "thinking") && (

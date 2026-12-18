@@ -1,14 +1,15 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertCircle,
+  ArrowDown,
   BarChart3,
   Boxes,
   Clock,
   FileScan,
   Loader2,
-  Menu,
+  PanelLeft,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -102,6 +103,25 @@ export function EvaWorkspace({
     lastFiles?: File[];
   } | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const desktopSidebarOpen = useSyncExternalStore(
+    (callback) => {
+      window.addEventListener("storage", callback);
+      window.addEventListener("eva:sidebar-change", callback);
+      return () => {
+        window.removeEventListener("storage", callback);
+        window.removeEventListener("eva:sidebar-change", callback);
+      };
+    },
+    () => {
+      try {
+        return localStorage.getItem("eva:sidebar-open") !== "false";
+      } catch {
+        return true;
+      }
+    },
+    () => true
+  );
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [insightsDrawerOpen, setInsightsDrawerOpen] = useState(false);
   const [insights, setInsights] = useState<EvaInsightItem[]>([]);
   const [isRefreshingInsights, setIsRefreshingInsights] = useState(false);
@@ -117,6 +137,15 @@ export function EvaWorkspace({
       })
       .catch(() => {});
   }, []);
+
+  const toggleDesktopSidebar = () => {
+    try {
+      localStorage.setItem("eva:sidebar-open", String(!desktopSidebarOpen));
+      window.dispatchEvent(new Event("eva:sidebar-change"));
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const handleRefreshInsights = async () => {
     setIsRefreshingInsights(true);
@@ -146,21 +175,39 @@ export function EvaWorkspace({
   };
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const tempSeqRef = useRef<number>(0);
 
   const activeConversation = conversations.find(
     (c) => c.id === activeConversationId
   );
+  const activeShop = shops.find((s) => s.id === selectedShopScopeId);
+  const shopScopeLabel = activeShop
+    ? activeShop.nickname || activeShop.name
+    : `All Shops (${shops.length})`;
   const activeEvaState: EvaAvatarState = liveStatus
     ? "thinking"
     : isStreaming
       ? "streaming"
       : "idle";
 
+  const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+    messagesEndRef.current?.scrollIntoView({ behavior });
+  };
+
+  const handleViewportScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 140);
+  };
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, liveStatus]);
+    if (!showScrollBottom) {
+      scrollToBottom("smooth");
+    }
+  }, [messages, liveStatus, showScrollBottom]);
 
   const loadConversation = async (id: string) => {
     if (isStreaming) {
@@ -598,10 +645,10 @@ export function EvaWorkspace({
         const dropped = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
         if (dropped.length > 0) handleAddFiles(dropped);
       }}
-      className="h-[calc(100vh-8.5rem)] min-h-[540px] flex rounded-2xl border border-[#E4E9F0] bg-white shadow-sm overflow-hidden relative"
+      className="h-full w-full flex bg-white overflow-hidden relative"
     >
       {isDraggingFiles && (
-        <div className="absolute inset-0 z-40 bg-indigo-600/10 backdrop-blur-[2px] border-2 border-dashed border-indigo-500 rounded-2xl flex flex-col items-center justify-center pointer-events-none">
+        <div className="absolute inset-2 z-40 bg-indigo-600/10 backdrop-blur-[2px] border-2 border-dashed border-indigo-500 rounded-2xl flex flex-col items-center justify-center pointer-events-none">
           <div className="px-5 py-4 rounded-2xl bg-white shadow-lg border border-indigo-200 flex flex-col items-center gap-2">
             <UploadCloud className="w-8 h-8 text-indigo-600" />
             <p className="text-sm font-bold text-slate-900">
@@ -613,8 +660,12 @@ export function EvaWorkspace({
           </div>
         </div>
       )}
-      {/* Desktop Thread Sidebar */}
-      <div className="hidden md:block h-full shrink-0">
+      {/* Desktop Collapsible Thread Sidebar */}
+      <div
+        className={`hidden lg:block h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out ${
+          desktopSidebarOpen ? "w-[272px]" : "w-0"
+        }`}
+      >
         <EvaThreadSidebar
           conversations={conversations}
           activeConversationId={activeConversationId}
@@ -626,14 +677,14 @@ export function EvaWorkspace({
         />
       </div>
 
-      {/* Mobile Thread Drawer */}
+      {/* Mobile & Tablet Thread Drawer */}
       {mobileDrawerOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/20 backdrop-blur-[2px]"
             onClick={() => setMobileDrawerOpen(false)}
           />
-          <div className="relative z-10 h-full bg-white shadow-xl">
+          <div className="relative z-10 h-full bg-white shadow-2xl">
             <EvaThreadSidebar
               conversations={conversations}
               activeConversationId={activeConversationId}
@@ -648,34 +699,46 @@ export function EvaWorkspace({
         </div>
       )}
 
-      {/* Main Chat Pane */}
-      <div className="flex-1 flex flex-col min-w-0 bg-[#F9FAFC]">
-        {/* Top Bar */}
-        <header className="px-4 py-3 bg-white border-b border-[#E4E9F0] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+      {/* Main Chat Canvas */}
+      <div className="flex-1 flex flex-col min-w-0 bg-white relative">
+        {/* Minimal Sticky Translucent Header */}
+        <header className="h-[52px] px-3 sm:px-5 bg-white/85 backdrop-blur-md border-b border-slate-200/70 flex items-center justify-between gap-2 shrink-0 z-10">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
-              className="md:hidden p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+              className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
               aria-label="Open conversations"
+              title="Conversations"
             >
-              <Menu className="w-4 h-4" />
+              <PanelLeft className="w-4 h-4" />
             </button>
-            <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+
+            <button
+              type="button"
+              onClick={toggleDesktopSidebar}
+              className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+              aria-label={desktopSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              title={desktopSidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+
+            <h1 className="text-sm font-semibold text-slate-900 truncate">
               {activeConversation?.title || "Eva AI Copilot"}
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Shop Scope Selector */}
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Compact Shop Scope Selector */}
+            <div className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200/90 text-xs hover:border-slate-300 transition-colors">
               <Store className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               <select
                 value={selectedShopScopeId || ""}
                 onChange={(e) => setSelectedShopScopeId(e.target.value || null)}
                 disabled={isStreaming}
                 aria-label="Filter Eva by branch"
-                className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer pr-1"
+                className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none cursor-pointer pr-1 max-w-[115px] sm:max-w-[160px] truncate"
               >
                 <option value="">All Shops ({shops.length})</option>
                 {shops.map((s) => (
@@ -696,16 +759,23 @@ export function EvaWorkspace({
               onClick={() => setInsightsDrawerOpen(true)}
             />
 
-            {/* Live Copilot Status Badge */}
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-[11px] font-bold text-emerald-700">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="hidden sm:inline">Approval Guard Active</span>
+            {/* Minimal Approval Guard Indicator */}
+            <span
+              title="Approval Guard Active: Tier 2 changes require Owner confirmation"
+              className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-full bg-emerald-50/90 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 select-none"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span className="hidden xl:inline">Guarded</span>
             </span>
           </div>
         </header>
 
         {/* Scrollable Message Viewport */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-4">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleViewportScroll}
+          className="flex-1 overflow-y-auto eva-scrollbar px-3 sm:px-6 py-4 sm:py-6 space-y-5"
+        >
           {isLoadingThread ? (
             <div className="h-full flex items-center justify-center">
               <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
@@ -714,29 +784,29 @@ export function EvaWorkspace({
               </div>
             </div>
           ) : messages.length === 0 ? (
-            <div className="min-h-full flex flex-col items-center justify-center max-w-2xl mx-auto text-center py-6">
-              {/* Luminous Mascot Orb */}
-              <div className="relative flex items-center justify-center mb-3">
+            <div className="min-h-full flex flex-col items-center justify-center max-w-2xl mx-auto text-center py-3 sm:py-5">
+              {/* Proportioned Luminous Mascot Orb */}
+              <div className="relative flex items-center justify-center mb-2.5">
                 <div
                   aria-hidden="true"
-                  className="absolute w-48 h-48 rounded-full border border-sky-200/50 bg-linear-to-b from-sky-50/40 via-indigo-50/30 to-violet-50/40"
+                  className="absolute w-32 h-32 sm:w-36 sm:h-36 rounded-full border border-sky-200/45 bg-linear-to-b from-sky-50/35 via-indigo-50/25 to-violet-50/35"
                 />
                 <div
                   aria-hidden="true"
-                  className="absolute w-40 h-40 rounded-full border border-indigo-200/50"
+                  className="absolute w-28 h-28 sm:w-32 sm:h-32 rounded-full border border-indigo-200/40"
                 />
                 <EvaAvatar size="hero" state="idle" showAura interactive />
               </div>
 
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-indigo-100 shadow-xs text-[11px] font-bold text-indigo-700 mb-3">
-                <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-indigo-100 shadow-2xs text-[11px] font-semibold text-indigo-700 mb-2">
+                <Sparkles className="w-3 h-3 text-sky-500" />
                 <span>Eva AI • Active &amp; Ready</span>
               </span>
 
-              <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
                 Hello {ownerName.split(" ")[0]}, I&apos;m Eva
               </h2>
-              <p className="mt-1.5 text-xs sm:text-sm text-slate-500 max-w-md">
+              <p className="mt-1 text-xs sm:text-[13px] text-slate-500 max-w-md leading-relaxed">
                 Your AI Copilot for{" "}
                 <span className="font-semibold text-slate-700">
                   {organizationName}
@@ -744,7 +814,7 @@ export function EvaWorkspace({
                 . Compare branch sales, scan supplier bills, update stock, or check lab orders with approval guardrails.
               </p>
 
-              <div className="mt-5 w-full">
+              <div className="mt-3 w-full">
                 <EvaPriorityAlertsStrip
                   insights={insights}
                   onAskEva={(prompt) => void sendMessage(prompt)}
@@ -753,7 +823,7 @@ export function EvaWorkspace({
                 />
               </div>
 
-              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3 w-full text-left">
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full text-left">
                 {STARTER_PROMPTS.map((item) => {
                   const Icon = item.icon;
                   return (
@@ -761,7 +831,7 @@ export function EvaWorkspace({
                       key={item.title}
                       type="button"
                       onClick={() => void sendMessage(item.prompt)}
-                      className="p-3.5 rounded-2xl bg-white border border-[#E4E9F0] hover:border-indigo-300 hover:shadow-[0_6px_20px_rgba(79,70,229,0.08)] transition-all shadow-2xs cursor-pointer group flex items-start gap-3"
+                      className="p-3 rounded-2xl bg-slate-50/60 hover:bg-white border border-slate-200/80 hover:border-indigo-300 hover:shadow-[0_6px_20px_rgba(79,70,229,0.08)] transition-all cursor-pointer group flex items-start gap-2.5"
                     >
                       <div
                         className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${item.tint}`}
@@ -801,7 +871,7 @@ export function EvaWorkspace({
               ))}
 
               {liveStatus && (
-                <div className="flex items-center gap-2.5 pl-1 eva-anim-fade-up">
+                <div className="max-w-4xl mx-auto w-full flex items-center gap-2.5 pl-1 eva-anim-fade-up">
                   <div className="inline-flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full bg-white/95 border border-indigo-200/80 shadow-sm backdrop-blur-xs text-xs font-semibold text-indigo-800">
                     <EvaAvatar size="sm" state="thinking" showAura />
                     <span>{liveStatus}</span>
@@ -814,21 +884,38 @@ export function EvaWorkspace({
           )}
         </div>
 
-        {/* Error Banner */}
-        {errorBanner && (
-          <div className="mx-4 mb-2 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs text-rose-800 min-w-0">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-              <span className="truncate">{errorBanner.message}</span>
-            </div>
+        {/* Floating Scroll-to-Bottom Button */}
+        {showScrollBottom && messages.length > 0 && (
+          <div className="pointer-events-none absolute bottom-32 left-0 right-0 flex justify-center z-20">
             <button
               type="button"
-              onClick={() => void sendMessage(errorBanner.lastPrompt, errorBanner.lastFiles)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-rose-200 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
+              onClick={() => scrollToBottom("smooth")}
+              aria-label="Scroll to bottom"
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 border border-slate-200 shadow-md text-xs font-medium text-slate-700 hover:text-indigo-700 hover:border-indigo-300 backdrop-blur-xs transition-all cursor-pointer"
             >
-              <RefreshCw className="w-3 h-3" />
-              <span>Retry</span>
+              <ArrowDown className="w-3.5 h-3.5" />
+              <span>Scroll to bottom</span>
             </button>
+          </div>
+        )}
+
+        {/* Error Banner */}
+        {errorBanner && (
+          <div className="max-w-3xl mx-auto w-full px-3 sm:px-6 mb-2">
+            <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-rose-800 min-w-0">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span className="truncate">{errorBanner.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void sendMessage(errorBanner.lastPrompt, errorBanner.lastFiles)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-rose-200 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Retry</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -843,6 +930,7 @@ export function EvaWorkspace({
           isStreaming={isStreaming}
           onSend={() => void sendMessage(inputText)}
           onStopGenerating={handleStopGenerating}
+          shopScopeLabel={shopScopeLabel}
         />
       </div>
 

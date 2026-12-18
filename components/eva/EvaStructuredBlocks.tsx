@@ -183,7 +183,7 @@ function EvaInteractiveTableBlock({
         </button>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto eva-scrollbar">
         <table className="min-w-full text-xs text-left">
           <thead className="bg-slate-50/50 border-b border-slate-200">
             <tr>
