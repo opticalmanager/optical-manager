@@ -34,6 +34,7 @@ import {
   resolveDraftPurchaseExtractedBill,
   type DraftCreatePurchaseOrderInput,
 } from "@/eva/tools/writes/purchases/purchaseWriteTools";
+import { enqueueBulkJobInTx } from "@/eva/executor/bulkJobExecutor";
 import { validateInventoryAdjustmentRule } from "@/eva/tools/writes/inventory/inventoryWriteTools";
 import { validateInvoicePaymentRule } from "@/eva/tools/writes/billing/billingWriteTools";
 
@@ -107,8 +108,10 @@ export async function executeDomainMutation(params: {
   payload: Record<string, unknown>;
   ctx: TrustedContext;
   concurrencySnapshot?: EvaConcurrencySnapshot | null;
+  actionId?: string;
+  conversationId?: string;
 }): Promise<DomainExecutionOutput> {
-  const { tx, toolName, payload, ctx, concurrencySnapshot } = params;
+  const { tx, toolName, payload, ctx, concurrencySnapshot, actionId, conversationId } = params;
   const now = new Date();
 
   switch (toolName) {
@@ -1138,6 +1141,41 @@ export async function executeDomainMutation(params: {
           assignedBarcodes,
         },
         summaryMessage: `Created Purchase Order #${poResult.order.purchaseNumber} for ${prepared.vendorName} (${poResult.items.length} line item(s), Grand Total ₹${prepared.totalAmount.toFixed(2)}).`,
+      };
+    }
+
+    case "draft_bulk_price_update":
+    case "draft_bulk_stock_rebalance": {
+      if (!actionId || !conversationId) {
+        throw new BusinessValidationError(
+          "BULK_ACTION_CONTEXT_MISSING",
+          "Bulk jobs require a confirmed pending action context."
+        );
+      }
+      const jobType =
+        toolName === "draft_bulk_price_update"
+          ? "bulk_price_update"
+          : "bulk_stock_rebalance";
+      const enqueued = await enqueueBulkJobInTx({
+        tx,
+        organizationId: ctx.organizationId,
+        ownerUserId: ctx.ownerUserId,
+        conversationId,
+        pendingActionId: actionId,
+        jobType,
+        payload,
+        ctx,
+      });
+      return {
+        targetEntityId: enqueued.bulkJobId,
+        beforeSnapshot: null,
+        afterSnapshot: {
+          bulkJobId: enqueued.bulkJobId,
+          jobType,
+          totalItems: enqueued.totalItems,
+          status: enqueued.totalItems === 0 ? "completed" : "queued",
+        },
+        summaryMessage: `Queued ${jobType.replace(/_/g, " ")} (${enqueued.totalItems} item(s)) for chunked execution.`,
       };
     }
 

@@ -19,6 +19,7 @@ import {
   type DomainExecutionOutput,
   type DrizzleTx,
 } from "@/eva/executor/domainExecutors";
+import { processNextBulkJobChunk } from "@/eva/executor/bulkJobExecutor";
 
 export interface CommitResponse {
   ok: boolean;
@@ -81,6 +82,8 @@ export interface CommitEngineDeps {
     payload: Record<string, unknown>;
     ctx: TrustedContext;
     concurrencySnapshot?: EvaPendingAction["concurrencySnapshot"];
+    actionId?: string;
+    conversationId?: string;
   }) => Promise<DomainExecutionOutput>;
   revertMutation?: (params: {
     tx: DrizzleTx;
@@ -102,7 +105,7 @@ export async function executeApprovedAction(
   const runMutation = deps?.executeMutation ?? executeDomainMutation;
 
   try {
-    return await db.transaction(async (tx) => {
+    const txResult: CommitResponse = await db.transaction(async (tx): Promise<CommitResponse> => {
       const [action] = await tx
         .select()
         .from(evaPendingActions)
@@ -238,6 +241,8 @@ export async function executeApprovedAction(
         payload: parsed.data as Record<string, unknown>,
         ctx: trustedContext,
         concurrencySnapshot: action.concurrencySnapshot,
+        actionId: action.id,
+        conversationId: action.conversationId,
       });
       const executionMs = Date.now() - startedAt;
 
@@ -313,6 +318,27 @@ export async function executeApprovedAction(
         },
       };
     });
+
+    if (
+      txResult.ok &&
+      typeof txResult.receipt?.afterSnapshot?.bulkJobId === "string"
+    ) {
+      const firstChunk = await processNextBulkJobChunk(
+        txResult.receipt.afterSnapshot.bulkJobId,
+        trustedContext
+      );
+      if (firstChunk) {
+        txResult.receipt.afterSnapshot = {
+          ...txResult.receipt.afterSnapshot,
+          bulkJobStatus: firstChunk.job.status,
+          processedItems: firstChunk.job.processedItems,
+          succeededItems: firstChunk.job.succeededItems,
+          failedItems: firstChunk.job.failedItems,
+        };
+      }
+    }
+
+    return txResult;
   } catch (err: unknown) {
     if (err instanceof OptimisticConflictError) {
       return {
@@ -390,7 +416,7 @@ export async function executeTier1AutoAction(
   const idempotencyKey = `t1-${params.toolName}-${crypto.randomUUID()}`;
 
   try {
-    return await db.transaction(async (tx) => {
+    const txResult: CommitResponse = await db.transaction(async (tx): Promise<CommitResponse> => {
       const startedAt = Date.now();
       const execOut = await runMutation({
         tx,
@@ -493,7 +519,7 @@ export async function revertTier1Action(
   const revertFn = deps?.revertMutation ?? revertTier1DomainMutation;
 
   try {
-    return await db.transaction(async (tx) => {
+    const txResult: CommitResponse = await db.transaction(async (tx): Promise<CommitResponse> => {
       const [action] = await tx
         .select()
         .from(evaPendingActions)

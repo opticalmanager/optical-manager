@@ -116,7 +116,7 @@ test("2. Cross-organization shop_id injection is blocked (Anti-IDOR)", async () 
 });
 
 test("3. LLM tool schemas reject tenant/owner fields and invalid arguments cleanly", () => {
-  assert.equal(EVA_TOOLS.length, 6);
+  assert.equal(EVA_TOOLS.length, 9);
 
   for (const tool of EVA_TOOLS) {
     const injectedOrg = tool.inputSchema.safeParse({

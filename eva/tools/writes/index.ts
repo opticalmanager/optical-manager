@@ -25,6 +25,10 @@ import {
   toggleStaffStatusTool,
 } from "@/eva/tools/writes/shops/shopWriteTools";
 import { draftCreatePurchaseOrderTool } from "@/eva/tools/writes/purchases/purchaseWriteTools";
+import {
+  draftBulkPriceUpdateTool,
+  draftBulkStockRebalanceTool,
+} from "@/eva/tools/writes/bulk/bulkWriteTools";
 
 const FORBIDDEN_WRITE_NAME_PATTERN = /(delete|drop|purge|truncate|destroy|wipe|remove)/i;
 
@@ -79,6 +83,8 @@ export const EVA_WRITE_TOOLS: EvaAnyWriteToolDefinition[] = [
   updateShopProfileTool,
   toggleStaffStatusTool,
   draftCreatePurchaseOrderTool,
+  draftBulkPriceUpdateTool,
+  draftBulkStockRebalanceTool,
 ];
 
 export const writeToolRegistry = new WriteToolRegistry(EVA_WRITE_TOOLS);

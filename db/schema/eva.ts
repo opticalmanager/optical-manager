@@ -49,6 +49,16 @@ export type EvaAuditActionType =
   | "write_reverted"
   | "blocked_delete";
 
+export type EvaBulkJobType = "bulk_price_update" | "bulk_stock_rebalance";
+export type EvaBulkJobStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "partial_failed"
+  | "failed"
+  | "cancelled";
+export type EvaBulkJobItemStatus = "pending" | "succeeded" | "failed" | "skipped";
+
 export interface EvaDiffPreviewField {
   field: string;
   label: string;
@@ -302,6 +312,92 @@ export const evaAttachments = pgTable(
   })
 );
 
+export const evaBulkJobs = pgTable(
+  "eva_bulk_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    ownerUserId: uuid("owner_user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => evaConversations.id, { onDelete: "cascade" }),
+    pendingActionId: uuid("pending_action_id")
+      .notNull()
+      .references(() => evaPendingActions.id, { onDelete: "cascade" }),
+    jobType: varchar("job_type", { length: 40 })
+      .$type<EvaBulkJobType>()
+      .notNull(),
+    status: varchar("status", { length: 30 })
+      .$type<EvaBulkJobStatus>()
+      .notNull()
+      .default("queued"),
+    totalItems: integer("total_items").notNull().default(0),
+    processedItems: integer("processed_items").notNull().default(0),
+    succeededItems: integer("succeeded_items").notNull().default(0),
+    failedItems: integer("failed_items").notNull().default(0),
+    chunkSize: integer("chunk_size").notNull().default(25),
+    summaryMeta: jsonb("summary_meta").$type<Record<string, unknown> | null>(),
+    errorMessage: text("error_message"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    orgOwnerStatusCreatedIdx: index("eva_bulk_jobs_org_owner_status_created_idx").on(
+      table.organizationId,
+      table.ownerUserId,
+      table.status,
+      table.createdAt.desc()
+    ),
+    pendingActionIdx: index("eva_bulk_jobs_pending_action_idx").on(
+      table.pendingActionId
+    ),
+  })
+);
+
+export const evaBulkJobItems = pgTable(
+  "eva_bulk_job_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bulkJobId: uuid("bulk_job_id")
+      .notNull()
+      .references(() => evaBulkJobs.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    targetEntityId: uuid("target_entity_id").notNull(),
+    targetShopId: uuid("target_shop_id").references(() => shops.id, {
+      onDelete: "set null",
+    }),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    beforeSnapshot: jsonb("before_snapshot").$type<Record<string, unknown> | null>(),
+    afterSnapshot: jsonb("after_snapshot").$type<Record<string, unknown> | null>(),
+    status: varchar("status", { length: 20 })
+      .$type<EvaBulkJobItemStatus>()
+      .notNull()
+      .default("pending"),
+    errorCode: varchar("error_code", { length: 80 }),
+    errorMessage: text("error_message"),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (table) => ({
+    jobStatusIdx: index("eva_bulk_job_items_job_status_idx").on(
+      table.bulkJobId,
+      table.status
+    ),
+    orgIdx: index("eva_bulk_job_items_org_idx").on(table.organizationId),
+  })
+);
+
 export type EvaConversation = typeof evaConversations.$inferSelect;
 export type NewEvaConversation = typeof evaConversations.$inferInsert;
 export type EvaMessage = typeof evaMessages.$inferSelect;
@@ -312,3 +408,7 @@ export type EvaPendingAction = typeof evaPendingActions.$inferSelect;
 export type NewEvaPendingAction = typeof evaPendingActions.$inferInsert;
 export type EvaAuditLog = typeof evaAuditLogs.$inferSelect;
 export type NewEvaAuditLog = typeof evaAuditLogs.$inferInsert;
+export type EvaBulkJob = typeof evaBulkJobs.$inferSelect;
+export type NewEvaBulkJob = typeof evaBulkJobs.$inferInsert;
+export type EvaBulkJobItem = typeof evaBulkJobItems.$inferSelect;
+export type NewEvaBulkJobItem = typeof evaBulkJobItems.$inferInsert;

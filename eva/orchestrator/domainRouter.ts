@@ -19,7 +19,7 @@ const DOMAIN_KEYWORDS: Record<EvaDomainKey, string[]> = {
   overview: ["overview", "summary", "compare", "performance", "all shops", "branches"],
   sales: ["sale", "sales", "revenue", "gst", "hsn", "tax", "margin", "profit", "cogs", "daily", "collection"],
   billing: ["payment", "pay", "paid", "due", "dues", "receipt", "upi", "cash", "card", "invoice", "note", "notes"],
-  inventory: ["stock", "inventory", "frame", "lens", "sunglass", "sku", "mrp", "price", "cost", "rack", "transfer", "vendor", "supplier", "min qty", "dead stock", "aging", "slow moving"],
+  inventory: ["stock", "inventory", "frame", "lens", "sunglass", "sku", "mrp", "price", "cost", "rack", "transfer", "vendor", "supplier", "min qty", "dead stock", "aging", "slow moving", "bulk", "rebalance"],
   orders: ["order", "lab", "fitting", "job", "delivery", "overdue", "ready", "processing", "fulfillment", "stage"],
   customers: ["customer", "patient", "rx", "prescription", "sphere", "cylinder", "axis", "pd", "appointment", "phone", "mobile", "contact", "address", "email", "note", "notes"],
   shops: ["shop", "branch", "store", "outlet", "staff", "manager", "activate", "deactivate", "nickname"],
