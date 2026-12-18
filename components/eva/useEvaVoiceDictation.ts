@@ -109,6 +109,8 @@ async function decodeAndResampleTo16kMono(blob: Blob): Promise<{
   }
 }
 
+export type EvaMicPermissionState = "unknown" | "prompt" | "granted" | "denied";
+
 export interface UseEvaVoiceDictationOptions {
   onTranscript: (text: string) => void;
   languageHint?: "auto" | "en" | "hi";
@@ -129,6 +131,8 @@ export function useEvaVoiceDictation({
   );
 
   const [voiceState, setVoiceState] = useState<EvaVoiceState>("idle");
+  const [micPermission, setMicPermission] =
+    useState<EvaMicPermissionState>("unknown");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
@@ -181,12 +185,38 @@ export function useEvaVoiceDictation({
   }, []);
 
   useEffect(() => {
+    if (!isSupported || !navigator.permissions?.query) return;
+    let mounted = true;
+    let permStatus: PermissionStatus | null = null;
+
+    navigator.permissions
+      .query({ name: "microphone" as PermissionName })
+      .then((status) => {
+        if (!mounted) return;
+        permStatus = status;
+        setMicPermission(status.state as EvaMicPermissionState);
+        status.onchange = () => {
+          if (!mounted) return;
+          const next = status.state as EvaMicPermissionState;
+          setMicPermission(next);
+          if (next === "granted") {
+            setVoiceNotice(null);
+            setVoiceState((prev) => (prev === "error" ? "idle" : prev));
+          }
+        };
+      })
+      .catch(() => {
+        // Safari/unsupported Permissions API falls back gracefully to getUserMedia
+      });
+
     return () => {
+      mounted = false;
+      if (permStatus) permStatus.onchange = null;
       cancelledRef.current = true;
       transcribeAbortRef.current?.abort();
       cleanupHardware();
     };
-  }, [cleanupHardware]);
+  }, [cleanupHardware, isSupported]);
 
   const stopAndTranscribe = useCallback(() => {
     if (recorderRef.current && recorderRef.current.state === "recording") {
@@ -225,6 +255,29 @@ export function useEvaVoiceDictation({
     cancelledRef.current = false;
     livePeakRmsRef.current = 0;
     chunksRef.current = [];
+
+    // Pre-check Permissions API when available so denied state gives clear recovery instructions
+    let queriedState: EvaMicPermissionState = micPermission;
+    if (navigator.permissions?.query) {
+      try {
+        const status = await navigator.permissions.query({
+          name: "microphone" as PermissionName,
+        });
+        queriedState = status.state as EvaMicPermissionState;
+        setMicPermission(queriedState);
+      } catch {
+        // Ignore browsers that do not support microphone permission query
+      }
+    }
+
+    if (queriedState === "denied") {
+      setVoiceNotice(
+        "Microphone access is blocked in your browser. Click the site settings icon in the address bar → Allow Microphone, then click Retry."
+      );
+      setVoiceState("error");
+      return;
+    }
+
     setVoiceState("requesting_permission");
 
     try {
@@ -242,6 +295,7 @@ export function useEvaVoiceDictation({
         return;
       }
 
+      setMicPermission("granted");
       streamRef.current = stream;
 
       const AudioCtx =
@@ -425,11 +479,24 @@ export function useEvaVoiceDictation({
           err.name === "NotAllowedError" ||
           err.name === "PermissionDeniedError"
         ) {
+          setMicPermission("denied");
           setVoiceNotice(
-            "Microphone permission denied. Please allow mic access in your browser."
+            "Microphone access was not granted. Click Allow in the browser prompt (or enable Microphone in site settings) and click Retry."
           );
-        } else if (err.name === "NotFoundError") {
-          setVoiceNotice("No microphone found on this device.");
+        } else if (
+          err.name === "NotFoundError" ||
+          err.name === "DevicesNotFoundError"
+        ) {
+          setVoiceNotice(
+            "No microphone detected. Please connect a microphone or headset and try again."
+          );
+        } else if (
+          err.name === "NotReadableError" ||
+          err.name === "TrackStartError"
+        ) {
+          setVoiceNotice(
+            "Your microphone is currently in use by another application or tab."
+          );
         } else {
           setVoiceNotice(err.message || "Could not access microphone.");
         }
@@ -442,6 +509,7 @@ export function useEvaVoiceDictation({
     cleanupHardware,
     isSupported,
     languageHint,
+    micPermission,
     onTranscript,
     stopAndTranscribe,
   ]);
@@ -449,6 +517,7 @@ export function useEvaVoiceDictation({
   return {
     isSupported,
     voiceState,
+    micPermission,
     elapsedSeconds,
     audioLevel,
     frequencyDataRef,

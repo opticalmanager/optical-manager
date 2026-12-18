@@ -48,9 +48,10 @@ test("1. Rejects Shop-role and unauthenticated callers with 403", async () => {
         id: OWNER_ID,
         email: "shop@example.com",
         fullName: "Shop User",
-        role: "SHOP",
+        role: "SHOP_MANAGER",
         organizationId: ORG_ID,
         shopId: SHOP_ID,
+        avatarUrl: null,
         isActive: true,
       }),
   });
@@ -108,6 +109,7 @@ test("3. Injects branch names, cleans transcript & silence, and writes eva_audit
       getOrgAiConfig: async () => ({
         apiKey: "test-key",
         model: "gemini-3.5-flash-lite",
+        isConfigured: true,
       }),
       loadOrgShopNames: async () => ["Sector 76", "Gaur City", "Store 104"],
       generateTranscription: async (args) => {
@@ -116,9 +118,10 @@ test("3. Injects branch names, cleans transcript & silence, and writes eva_audit
         return {
           text: '"Show today sales for Sector 76 branch."',
           tokenUsage: {
-            promptTokenCount: 120,
-            candidatesTokenCount: 12,
-            totalTokenCount: 132,
+            promptTokens: 120,
+            completionTokens: 12,
+            totalTokens: 132,
+            model: "gemini-3.5-flash-lite",
           },
         };
       },
@@ -168,6 +171,7 @@ test("3. Injects branch names, cleans transcript & silence, and writes eva_audit
       getOrgAiConfig: async () => ({
         apiKey: "test-key",
         model: "gemini-3.5-flash-lite",
+        isConfigured: true,
       }),
       loadOrgShopNames: async () => ["Store 104"],
       generateTranscription: async () => ({ text: '""' }),

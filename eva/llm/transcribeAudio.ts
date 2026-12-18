@@ -57,15 +57,14 @@ async function defaultLoadOrgShopNames(organizationId: string): Promise<string[]
   }
 
   const rows = await db
-    .select({ name: shops.name, nickname: shops.nickname })
+    .select({ name: shops.name })
     .from(shops)
     .where(eq(shops.organizationId, organizationId));
 
   const names = Array.from(
     new Set(
       rows
-        .flatMap((r) => [r.nickname, r.name])
-        .map((n) => (n || "").trim())
+        .map((r) => (r.name || "").trim())
         .filter(Boolean)
     )
   ).slice(0, 30);
@@ -203,9 +202,10 @@ async function defaultGenerateTranscription(args: {
 
     const tokenUsage: EvaTokenUsage | undefined = usageMeta
       ? {
-          promptTokenCount: usageMeta.promptTokenCount ?? 0,
-          candidatesTokenCount: usageMeta.candidatesTokenCount ?? 0,
-          totalTokenCount: usageMeta.totalTokenCount ?? 0,
+          promptTokens: usageMeta.promptTokenCount ?? 0,
+          completionTokens: usageMeta.candidatesTokenCount ?? 0,
+          totalTokens: usageMeta.totalTokenCount ?? 0,
+          model: args.modelName,
           modelUsed: args.modelName,
           estimatedCostUsd: estimateTurnCostUsd(
             args.modelName,
