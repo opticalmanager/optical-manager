@@ -1,0 +1,261 @@
+import {
+  GoogleGenerativeAI,
+  SchemaType,
+  type Content,
+  type FunctionDeclaration,
+  type FunctionDeclarationSchema,
+  type FunctionDeclarationSchemaProperty,
+  type Part,
+} from "@google/generative-ai";
+import { z } from "zod";
+import type { EvaTokenUsage } from "@/db/schema";
+import { getOrganizationAiConfig } from "@/services/organization.service";
+import { resolveGeminiModel, sanitizeGeminiApiKey } from "@/utils/ai.utils";
+import type { EvaAnyToolDefinition } from "@/eva/tools/types";
+
+export interface EvaLlmMessage {
+  role: "user" | "assistant" | "tool";
+  content?: string;
+  toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
+  toolResponse?: { name: string; response: unknown };
+}
+
+export interface EvaLlmToolCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface EvaLlmTurnParams {
+  organizationId: string;
+  systemInstruction: string;
+  messages: EvaLlmMessage[];
+  tools: EvaAnyToolDefinition[];
+  modelTier?: "fast" | "main";
+  onTextDelta?: (delta: string) => void;
+}
+
+export interface EvaLlmTurnResponse {
+  text: string;
+  toolCalls: EvaLlmToolCall[];
+  tokenUsage?: EvaTokenUsage;
+  model: string;
+}
+
+export interface EvaLlmProvider {
+  generateTurn(params: EvaLlmTurnParams): Promise<EvaLlmTurnResponse>;
+}
+
+function unwrapZodType(schema: z.ZodTypeAny): z.ZodTypeAny {
+  let current: z.ZodTypeAny = schema;
+  while (
+    current instanceof z.ZodOptional ||
+    current instanceof z.ZodNullable ||
+    current instanceof z.ZodDefault ||
+    current instanceof z.ZodEffects
+  ) {
+    if (current instanceof z.ZodEffects) {
+      current = current.innerType();
+    } else if (current instanceof z.ZodDefault) {
+      current = current.removeDefault();
+    } else {
+      current = current.unwrap();
+    }
+  }
+  return current;
+}
+
+function zodPropertyToGeminiSchema(
+  schema: z.ZodTypeAny
+): FunctionDeclarationSchemaProperty {
+  const inner = unwrapZodType(schema);
+
+  if (inner instanceof z.ZodString) {
+    return { type: SchemaType.STRING };
+  }
+  if (inner instanceof z.ZodNumber) {
+    return { type: SchemaType.NUMBER };
+  }
+  if (inner instanceof z.ZodBoolean) {
+    return { type: SchemaType.BOOLEAN };
+  }
+  if (inner instanceof z.ZodEnum) {
+    return {
+      type: SchemaType.STRING,
+      format: "enum",
+      enum: [...inner.options] as string[],
+    };
+  }
+  if (inner instanceof z.ZodArray) {
+    return {
+      type: SchemaType.ARRAY,
+      items: zodPropertyToGeminiSchema(inner.element),
+    };
+  }
+  if (inner instanceof z.ZodObject) {
+    return zodObjectToGeminiParameters(inner);
+  }
+  return { type: SchemaType.STRING };
+}
+
+function zodObjectToGeminiParameters(
+  schema: z.ZodTypeAny
+): FunctionDeclarationSchema & { type: typeof SchemaType.OBJECT } {
+  const unwrapped = unwrapZodType(schema);
+  if (!(unwrapped instanceof z.ZodObject)) {
+    return {
+      type: SchemaType.OBJECT,
+      properties: {},
+    };
+  }
+
+  const shape = unwrapped.shape as Record<string, z.ZodTypeAny>;
+  const properties: Record<string, FunctionDeclarationSchemaProperty> = {};
+  const required: string[] = [];
+
+  for (const [key, fieldSchema] of Object.entries(shape)) {
+    properties[key] = zodPropertyToGeminiSchema(fieldSchema);
+    const isOptional =
+      fieldSchema instanceof z.ZodOptional ||
+      fieldSchema instanceof z.ZodDefault ||
+      fieldSchema instanceof z.ZodNullable;
+    if (!isOptional) {
+      required.push(key);
+    }
+  }
+
+  return {
+    type: SchemaType.OBJECT,
+    properties,
+    ...(required.length > 0 ? { required } : {}),
+  };
+}
+
+function toGeminiFunctionDeclarations(
+  tools: EvaAnyToolDefinition[]
+): FunctionDeclaration[] {
+  return tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    parameters: zodObjectToGeminiParameters(tool.inputSchema),
+  }));
+}
+
+function toGeminiContents(messages: EvaLlmMessage[]): Content[] {
+  const contents: Content[] = [];
+  for (const msg of messages) {
+    if (msg.role === "user") {
+      contents.push({
+        role: "user",
+        parts: [{ text: msg.content || "" }],
+      });
+    } else if (msg.role === "assistant") {
+      const parts: Part[] = [];
+      if (msg.content) {
+        parts.push({ text: msg.content });
+      }
+      if (msg.toolCalls && msg.toolCalls.length > 0) {
+        for (const call of msg.toolCalls) {
+          parts.push({
+            functionCall: {
+              name: call.name,
+              args: call.args,
+            },
+          });
+        }
+      }
+      if (parts.length > 0) {
+        contents.push({ role: "model", parts });
+      }
+    } else if (msg.role === "tool" && msg.toolResponse) {
+      contents.push({
+        role: "function",
+        parts: [
+          {
+            functionResponse: {
+              name: msg.toolResponse.name,
+              response: { result: msg.toolResponse.response },
+            },
+          },
+        ],
+      });
+    }
+  }
+  return contents;
+}
+
+export class GeminiEvaProvider implements EvaLlmProvider {
+  async generateTurn(params: EvaLlmTurnParams): Promise<EvaLlmTurnResponse> {
+    const orgAiConfig = await getOrganizationAiConfig(params.organizationId);
+    const apiKey =
+      sanitizeGeminiApiKey(process.env.EVA_LLM_API_KEY) || orgAiConfig.apiKey;
+
+    if (!apiKey) {
+      throw new Error("EVA_LLM_NOT_CONFIGURED");
+    }
+
+    const rawEnvModel =
+      params.modelTier === "main"
+        ? process.env.EVA_MODEL_MAIN || orgAiConfig.model
+        : process.env.EVA_MODEL_FAST || orgAiConfig.model;
+    const modelName = resolveGeminiModel(rawEnvModel);
+
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const functionDeclarations = toGeminiFunctionDeclarations(params.tools);
+
+    const model = genAI.getGenerativeModel({
+      model: modelName,
+      systemInstruction: params.systemInstruction,
+      ...(functionDeclarations.length > 0
+        ? { tools: [{ functionDeclarations }] }
+        : {}),
+    });
+
+    const contents = toGeminiContents(params.messages);
+    const streamResult = await model.generateContentStream({ contents });
+
+    let fullText = "";
+    const toolCalls: EvaLlmToolCall[] = [];
+
+    for await (const chunk of streamResult.stream) {
+      const chunkCalls = chunk.functionCalls?.() || [];
+      for (const fc of chunkCalls) {
+        toolCalls.push({
+          name: fc.name,
+          args:
+            fc.args && typeof fc.args === "object"
+              ? (fc.args as Record<string, unknown>)
+              : {},
+        });
+      }
+
+      const deltaText = chunk.text();
+      if (deltaText) {
+        fullText += deltaText;
+        if (toolCalls.length === 0) {
+          params.onTextDelta?.(deltaText);
+        }
+      }
+    }
+
+    const finalResponse = await streamResult.response;
+    const usageMeta = finalResponse.usageMetadata;
+
+    return {
+      text: fullText,
+      toolCalls,
+      model: modelName,
+      tokenUsage: usageMeta
+        ? {
+            promptTokens: usageMeta.promptTokenCount,
+            completionTokens: usageMeta.candidatesTokenCount,
+            totalTokens: usageMeta.totalTokenCount,
+            model: modelName,
+          }
+        : { model: modelName },
+    };
+  }
+}
+
+export function createDefaultEvaLlmProvider(): EvaLlmProvider {
+  return new GeminiEvaProvider();
+}
