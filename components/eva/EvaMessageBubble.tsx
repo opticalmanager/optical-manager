@@ -1,10 +1,18 @@
 "use client";
 
 import React from "react";
-import { Database, Sparkles, User } from "lucide-react";
+import {
+  Database,
+  FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
+  Sparkles,
+  User,
+} from "lucide-react";
 import type { EvaPendingActionStatus } from "@/db/schema";
 import { EvaMarkdown } from "@/components/eva/EvaMarkdown";
 import { EvaStructuredBlocks } from "@/components/eva/EvaStructuredBlocks";
+import { formatFileSize } from "@/components/eva/EvaComposer";
 import type { EvaMessageItem } from "@/components/eva/types";
 
 interface EvaMessageBubbleProps {
@@ -25,12 +33,61 @@ export function EvaMessageBubble({
   const isUser = message.role === "user";
 
   if (isUser) {
+    const attachmentBlock = (message.structuredBlocks || []).find(
+      (b) =>
+        b.type === "callout" &&
+        Array.isArray((b.data as { attachments?: unknown })?.attachments)
+    );
+    const attachments = (
+      (attachmentBlock?.data as {
+        attachments?: Array<{
+          id?: string;
+          fileName: string;
+          mimeType?: string;
+          fileCategory: "image" | "pdf" | "spreadsheet";
+          sizeBytes?: number;
+          sheetSummary?: string;
+        }>;
+      })?.attachments ?? []
+    );
+
     return (
       <div className="flex justify-end gap-2.5">
-        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 shadow-xs">
-          <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">
-            {message.content}
-          </p>
+        <div className="max-w-[85%] sm:max-w-[75%] flex flex-col items-end gap-1.5">
+          {attachments.length > 0 && (
+            <div className="flex flex-wrap justify-end gap-1.5">
+              {attachments.map((att, idx) => (
+                <span
+                  key={att.id || `${att.fileName}-${idx}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-slate-700 shadow-2xs"
+                >
+                  {att.fileCategory === "image" ? (
+                    <ImageIcon className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  ) : att.fileCategory === "spreadsheet" ? (
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                  )}
+                  <span className="max-w-[160px] truncate font-semibold text-slate-800">
+                    {att.fileName}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {att.sheetSummary
+                      ? `${att.sheetSummary} · `
+                      : ""}
+                    {typeof att.sizeBytes === "number"
+                      ? formatFileSize(att.sizeBytes)
+                      : att.fileCategory.toUpperCase()}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-2.5 shadow-xs">
+            <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap">
+              {message.content}
+            </p>
+          </div>
         </div>
         <div className="w-7 h-7 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 mt-0.5">
           <User className="w-3.5 h-3.5" />

@@ -283,6 +283,160 @@ export function ActionConfirmationCard({
         </div>
       )}
 
+      {/* Purchase Bill Rich Preview (for draft_create_purchase_order) */}
+      {data.toolName === "draft_create_purchase_order" && (() => {
+        const totalsField = (data.diffPreview || []).find(
+          (d) => d.field === "_purchase_totals_json"
+        );
+        const itemsField = (data.diffPreview || []).find(
+          (d) => d.field === "_purchase_items_json"
+        );
+        let headerSummary: {
+          targetShopName?: string;
+          vendorName?: string;
+          vendorGstin?: string | null;
+          isNewVendor?: boolean;
+          invoiceNumber?: string;
+          invoiceDate?: string;
+          taxType?: string;
+          taxRule?: string;
+          totalGst?: number;
+          totalAmount?: number;
+          totalQty?: number;
+        } | null = null;
+        let parsedItems: Array<{
+          productName: string;
+          category: string;
+          hsnCode: string;
+          barcodeRange: string;
+          quantity: number;
+          unitPrice: number;
+          gstPercent: number;
+          totalPurchasePrice: number;
+        }> = [];
+        try {
+          if (typeof totalsField?.after === "string") {
+            headerSummary = JSON.parse(totalsField.after);
+          }
+          if (typeof itemsField?.after === "string") {
+            parsedItems = JSON.parse(itemsField.after);
+          }
+        } catch {
+          // fallback to generic diff table
+        }
+
+        if (!headerSummary) return null;
+        return (
+          <div className="border-b border-slate-200 bg-slate-50/40 p-3.5 space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+              <div className="p-2 rounded-lg bg-white border border-slate-200">
+                <p className="text-[10px] font-semibold uppercase text-slate-400">
+                  Target Branch
+                </p>
+                <p className="font-bold text-slate-900 truncate mt-0.5">
+                  {headerSummary.targetShopName || "Branch"}
+                </p>
+              </div>
+              <div className="p-2 rounded-lg bg-white border border-slate-200">
+                <p className="text-[10px] font-semibold uppercase text-slate-400">
+                  Vendor
+                </p>
+                <p className="font-bold text-slate-900 truncate mt-0.5">
+                  {headerSummary.vendorName}
+                </p>
+                <div className="flex items-center gap-1 mt-0.5">
+                  {headerSummary.vendorGstin && (
+                    <span className="text-[10px] text-slate-500 truncate">
+                      {headerSummary.vendorGstin}
+                    </span>
+                  )}
+                  {headerSummary.isNewVendor && (
+                    <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                      New Vendor
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="p-2 rounded-lg bg-white border border-slate-200">
+                <p className="text-[10px] font-semibold uppercase text-slate-400">
+                  Invoice &amp; Date
+                </p>
+                <p className="font-bold text-slate-900 truncate mt-0.5">
+                  #{String(editedValues.invoiceNumber ?? headerSummary.invoiceNumber ?? "")}
+                </p>
+                <p className="text-[10px] text-slate-500">
+                  {String(editedValues.invoiceDate ?? headerSummary.invoiceDate ?? "")} ·{" "}
+                  {headerSummary.taxType}
+                </p>
+              </div>
+              <div className="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200">
+                <p className="text-[10px] font-semibold uppercase text-indigo-600">
+                  Grand Total
+                </p>
+                <p className="font-extrabold text-indigo-900 text-sm mt-0.5">
+                  ₹{Number(headerSummary.totalAmount || 0).toFixed(2)}
+                </p>
+                <p className="text-[10px] text-indigo-700">
+                  GST ₹{Number(headerSummary.totalGst || 0).toFixed(2)} ·{" "}
+                  {headerSummary.totalQty ?? parsedItems.length} units
+                </p>
+              </div>
+            </div>
+
+            {parsedItems.length > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                <div className="max-h-56 overflow-auto">
+                  <table className="min-w-full text-[11px] text-left">
+                    <thead className="bg-slate-50 border-b border-slate-200 sticky top-0">
+                      <tr>
+                        <th className="px-2.5 py-1.5 font-semibold text-slate-600">Product</th>
+                        <th className="px-2.5 py-1.5 font-semibold text-slate-600">Cat</th>
+                        <th className="px-2.5 py-1.5 font-semibold text-slate-600">HSN</th>
+                        <th className="px-2.5 py-1.5 font-semibold text-slate-600">Barcode Range</th>
+                        <th className="px-2.5 py-1.5 font-semibold text-slate-600 text-right">Qty</th>
+                        <th className="px-2.5 py-1.5 font-semibold text-slate-600 text-right">Rate</th>
+                        <th className="px-2.5 py-1.5 font-semibold text-slate-600 text-right">GST%</th>
+                        <th className="px-2.5 py-1.5 font-semibold text-slate-600 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {parsedItems.map((it, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/70">
+                          <td className="px-2.5 py-1.5 font-medium text-slate-900 max-w-[180px] truncate">
+                            {it.productName}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                            {it.category}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-slate-500 whitespace-nowrap">
+                            {it.hsnCode}
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono text-[10px] text-indigo-700 whitespace-nowrap">
+                            {it.barcodeRange}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right text-slate-800">
+                            {it.quantity}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right text-slate-800">
+                            ₹{Number(it.unitPrice).toFixed(2)}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right text-slate-600">
+                            {it.gstPercent}%
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right font-semibold text-slate-900">
+                            ₹{Number(it.totalPurchasePrice).toFixed(2)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Before -> After Diff Table */}
       <div className="overflow-x-auto">
         <table className="min-w-full text-xs text-left">
@@ -294,7 +448,18 @@ export function ActionConfirmationCard({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {(data.diffPreview || []).map((row) => {
+            {(data.diffPreview || [])
+              .filter((row) => {
+                if (row.field.startsWith("_")) return false;
+                if (
+                  data.toolName === "draft_create_purchase_order" &&
+                  (row.field === "items" || row.field === "summary")
+                ) {
+                  return false;
+                }
+                return true;
+              })
+              .map((row) => {
               const isFieldEditable = isEditing && editableSet.has(row.field);
               const currentEditVal = editedValues[row.field] ?? row.after ?? "";
 
@@ -434,7 +599,13 @@ export function ActionConfirmationCard({
               ) : (
                 <CheckCircle2 className="w-3.5 h-3.5" />
               )}
-              <span>{isSubmitting ? "Saving..." : "Approve & Save"}</span>
+              <span>
+                {isSubmitting
+                  ? "Saving..."
+                  : data.toolName === "draft_create_purchase_order"
+                    ? "Approve & Save Purchase"
+                    : "Approve & Save"}
+              </span>
             </button>
           </>
         )}

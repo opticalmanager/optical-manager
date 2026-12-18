@@ -195,7 +195,7 @@ export async function scanPurchaseBillAttachments(
       attachmentId: att.id,
       organizationId: params.organizationId,
       ownerUserId: params.ownerUserId,
-      extractedBill: res.data,
+      extractedBillCache: res.data,
     });
 
     extractedPages.push(res.data);

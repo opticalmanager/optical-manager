@@ -8,7 +8,7 @@ import {
   prepareShopPurchasePayload,
 } from "@/eva/adapters/purchaseBillAdapter";
 import {
-  computeSnapshotHash,
+  buildConcurrencySnapshot,
   type EvaWriteToolDefinition,
 } from "@/eva/tools/writes/types";
 import type { ExtractedBillData, ExtractedBillItem } from "@/types/bill-scan";
@@ -306,16 +306,55 @@ export const draftCreatePurchaseOrderTool: EvaWriteToolDefinition<
                 ? `${itemsSummary} | ... (+${prepared.items.length - 10} more)`
                 : itemsSummary,
           },
+          {
+            field: "_purchase_totals_json",
+            label: "Purchase Header JSON",
+            before: null,
+            after: JSON.stringify({
+              targetShopName: shopRow?.name || input.targetShopId,
+              vendorName: prepared.vendorName,
+              vendorGstin: prepared.vendorGstin || null,
+              isNewVendor: prepared.isNewVendor,
+              invoiceNumber: prepared.invoiceNumber,
+              invoiceDate: prepared.invoiceDate,
+              taxType: prepared.taxType,
+              taxRule: prepared.taxRule,
+              totalGst: prepared.totalGst,
+              totalAmount: prepared.totalAmount,
+              totalQty,
+            }),
+          },
+          {
+            field: "_purchase_items_json",
+            label: "Purchase Items JSON",
+            before: null,
+            after: JSON.stringify(
+              prepared.items.map((it) => ({
+                productName: it.productName,
+                category: it.category,
+                hsnCode: it.hsnCode || "-",
+                barcodeRange:
+                  it.barcodeRangeCodes.length > 1
+                    ? `${it.barcodeRangeCodes[0]}..${it.barcodeRangeCodes[it.barcodeRangeCodes.length - 1]}`
+                    : it.productCode,
+                quantity: it.quantity,
+                unitPrice: it.unitPrice,
+                gstPercent: it.gstPercent,
+                totalPurchasePrice: it.totalPurchasePrice,
+              }))
+            ),
+          },
         ],
         warnings: warnings.length > 0 ? warnings : undefined,
-        concurrencySnapshot: {
-          recordHash: computeSnapshotHash({
+        concurrencySnapshot: buildConcurrencySnapshot({
+          fields: {
             targetShopId: input.targetShopId,
             invoiceNumber: prepared.invoiceNumber,
             totalAmount: prepared.totalAmount,
             itemCount: prepared.items.length,
-          }),
-        },
+          },
+        }),
+        beforeSnapshot: null,
       },
     };
   },

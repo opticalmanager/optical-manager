@@ -56,6 +56,8 @@ const TOOL_STATUS_LABELS: Record<string, string> = {
   search_orders: "Searching optical & lab orders...",
   get_customer_insights: "Analyzing customer & Rx insights...",
   compare_shops_performance: "Comparing branch performance...",
+  scan_purchase_bill_attachment: "Scanning purchase bill with AI...",
+  inspect_attachment_rows: "Reading spreadsheet rows...",
 };
 
 function buildStructuredBlocksFromToolResult(

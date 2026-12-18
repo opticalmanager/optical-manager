@@ -37,7 +37,7 @@ const TRUSTED_CTX: TrustedContext = {
 };
 
 test("1. Tier 1 vs Tier 2 classification is strictly declared and LLM cannot inject tenant or tier overrides", () => {
-  assert.equal(EVA_WRITE_TOOLS.length, 15);
+  assert.equal(EVA_WRITE_TOOLS.length, 16);
 
   const tier1Names = EVA_WRITE_TOOLS.filter((t) => t.riskTier === "tier_1_low").map(
     (t) => t.name

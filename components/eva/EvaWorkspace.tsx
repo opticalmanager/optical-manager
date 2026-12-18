@@ -6,16 +6,21 @@ import {
   Loader2,
   Menu,
   RefreshCw,
-  Send,
   ShieldCheck,
   Sparkles,
-  Square,
   Store,
+  UploadCloud,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { EvaPendingActionStatus } from "@/db/schema";
 import { EvaThreadSidebar } from "@/components/eva/EvaThreadSidebar";
 import { EvaMessageBubble } from "@/components/eva/EvaMessageBubble";
+import {
+  EvaComposer,
+  classifyClientFile,
+  validateAndStageFiles,
+  type StagedEvaFile,
+} from "@/components/eva/EvaComposer";
 import type {
   EvaConversationItem,
   EvaMessageItem,
@@ -66,12 +71,16 @@ export function EvaWorkspace({
     null
   );
   const [inputText, setInputText] = useState("");
+  const [stagedFiles, setStagedFiles] = useState<StagedEvaFile[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [liveStatus, setLiveStatus] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<{
     message: string;
     lastPrompt: string;
+    lastFiles?: File[];
   } | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [actionStatusMap, setActionStatusMap] = useState<
@@ -178,26 +187,75 @@ export function EvaWorkspace({
     setLiveStatus(null);
   };
 
-  const sendMessage = async (promptText: string) => {
+  const handleAddFiles = (incoming: File[]) => {
+    const { accepted, error } = validateAndStageFiles(incoming, stagedFiles);
+    setStagedFiles(accepted);
+    setFileError(error);
+  };
+
+  const handleRemoveFile = (id: string) => {
+    setStagedFiles((prev) => {
+      const target = prev.find((f) => f.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((f) => f.id !== id);
+    });
+    setFileError(null);
+  };
+
+  const sendMessage = async (promptText: string, explicitFiles?: File[]) => {
+    const filesToSend = explicitFiles ?? stagedFiles.map((s) => s.file);
     const cleanPrompt = promptText.trim();
-    if (!cleanPrompt || isStreaming) return;
+    if ((!cleanPrompt && filesToSend.length === 0) || isStreaming) return;
+
+    const displayPrompt =
+      cleanPrompt ||
+      `Please inspect the attached file${filesToSend.length > 1 ? "s" : ""}.`;
 
     setErrorBanner(null);
+    setFileError(null);
     setInputText("");
+    if (!explicitFiles) {
+      for (const s of stagedFiles) {
+        if (s.previewUrl) URL.revokeObjectURL(s.previewUrl);
+      }
+      setStagedFiles([]);
+    }
     setIsStreaming(true);
-    setLiveStatus("Connecting to Eva...");
+    setLiveStatus(
+      filesToSend.length > 0 ? "Uploading & analyzing files..." : "Connecting to Eva..."
+    );
 
     tempSeqRef.current += 1;
     const seq = tempSeqRef.current;
     const tempUserId = `user-${seq}`;
     const tempAssistantId = `assistant-${seq}`;
 
+    const optimisticAttachmentBlocks: EvaStructuredBlockItem[] =
+      filesToSend.length > 0
+        ? [
+            {
+              type: "callout",
+              title: "Attached Files",
+              data: {
+                attachments: filesToSend.map((f, idx) => ({
+                  id: `temp-att-${seq}-${idx}`,
+                  fileName: f.name,
+                  mimeType: f.type,
+                  fileCategory: classifyClientFile(f) ?? "pdf",
+                  sizeBytes: f.size,
+                })),
+              },
+            },
+          ]
+        : [];
+
     setMessages((prev) => [
       ...prev,
       {
         id: tempUserId,
         role: "user",
-        content: cleanPrompt,
+        content: displayPrompt,
+        structuredBlocks: optimisticAttachmentBlocks,
         createdAt: new Date().toISOString(),
       },
       {
@@ -213,16 +271,36 @@ export function EvaWorkspace({
     abortControllerRef.current = controller;
 
     try {
-      const response = await fetch("/api/eva/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          ...(activeConversationId ? { conversationId: activeConversationId } : {}),
-          message: cleanPrompt,
-          shopScopeId: selectedShopScopeId,
-        }),
-      });
+      let response: Response;
+      if (filesToSend.length > 0) {
+        const formData = new FormData();
+        formData.append("message", cleanPrompt);
+        if (activeConversationId) {
+          formData.append("conversationId", activeConversationId);
+        }
+        if (selectedShopScopeId) {
+          formData.append("shopScopeId", selectedShopScopeId);
+        }
+        for (const file of filesToSend) {
+          formData.append("files", file);
+        }
+        response = await fetch("/api/eva/chat", {
+          method: "POST",
+          signal: controller.signal,
+          body: formData,
+        });
+      } else {
+        response = await fetch("/api/eva/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            ...(activeConversationId ? { conversationId: activeConversationId } : {}),
+            message: cleanPrompt,
+            shopScopeId: selectedShopScopeId,
+          }),
+        });
+      }
 
       if (!response.ok) {
         const errJson = await response.json().catch(() => ({}));
@@ -293,6 +371,24 @@ export function EvaWorkspace({
                   ...prev,
                 ];
               });
+            }
+            if (Array.isArray(payload.attachments) && payload.attachments.length > 0) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === tempUserId
+                    ? {
+                        ...m,
+                        structuredBlocks: [
+                          {
+                            type: "callout",
+                            title: "Attached Files",
+                            data: { attachments: payload.attachments },
+                          },
+                        ],
+                      }
+                    : m
+                )
+              );
             }
           } else if (eventName === "status") {
             setLiveStatus(String(payload.message || "Analyzing CRM data..."));
@@ -402,7 +498,11 @@ export function EvaWorkspace({
         err instanceof Error
           ? err.message
           : "Unable to complete Eva response.";
-      setErrorBanner({ message: errMsg, lastPrompt: cleanPrompt });
+      setErrorBanner({
+        message: errMsg,
+        lastPrompt: cleanPrompt,
+        lastFiles: filesToSend.length > 0 ? filesToSend : undefined,
+      });
       // Remove empty assistant placeholder on hard failure
       setMessages((prev) =>
         prev.filter(
@@ -416,13 +516,40 @@ export function EvaWorkspace({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    void sendMessage(inputText);
-  };
-
   return (
-    <div className="h-[calc(100vh-8.5rem)] min-h-[540px] flex rounded-2xl border border-[#E4E9F0] bg-white shadow-sm overflow-hidden relative">
+    <div
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes("Files")) {
+          e.preventDefault();
+          setIsDraggingFiles(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) {
+          setIsDraggingFiles(false);
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDraggingFiles(false);
+        const dropped = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+        if (dropped.length > 0) handleAddFiles(dropped);
+      }}
+      className="h-[calc(100vh-8.5rem)] min-h-[540px] flex rounded-2xl border border-[#E4E9F0] bg-white shadow-sm overflow-hidden relative"
+    >
+      {isDraggingFiles && (
+        <div className="absolute inset-0 z-40 bg-indigo-600/10 backdrop-blur-[2px] border-2 border-dashed border-indigo-500 rounded-2xl flex flex-col items-center justify-center pointer-events-none">
+          <div className="px-5 py-4 rounded-2xl bg-white shadow-lg border border-indigo-200 flex flex-col items-center gap-2">
+            <UploadCloud className="w-8 h-8 text-indigo-600" />
+            <p className="text-sm font-bold text-slate-900">
+              Drop files to attach to Eva
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Bill photos, Rx cards, PDFs, or Excel/CSV sheets (max 5 files)
+            </p>
+          </div>
+        </div>
+      )}
       {/* Desktop Thread Sidebar */}
       <div className="hidden md:block h-full shrink-0">
         <EvaThreadSidebar
@@ -588,7 +715,7 @@ export function EvaWorkspace({
             </div>
             <button
               type="button"
-              onClick={() => void sendMessage(errorBanner.lastPrompt)}
+              onClick={() => void sendMessage(errorBanner.lastPrompt, errorBanner.lastFiles)}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-rose-200 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
             >
               <RefreshCw className="w-3 h-3" />
@@ -597,48 +724,18 @@ export function EvaWorkspace({
           </div>
         )}
 
-        {/* Composer */}
-        <form
-          onSubmit={handleSubmit}
-          className="p-3.5 bg-white border-t border-[#E4E9F0] shrink-0"
-        >
-          <div className="flex items-end gap-2">
-            <textarea
-              rows={1}
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void sendMessage(inputText);
-                }
-              }}
-              placeholder="Ask Eva to query sales, update customer/stock details, or draft transfers and payments..."
-              disabled={isStreaming}
-              className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:bg-white disabled:opacity-60"
-            />
-
-            {isStreaming ? (
-              <button
-                type="button"
-                onClick={handleStopGenerating}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer shrink-0"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" />
-                <span>Stop</span>
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={!inputText.trim()}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer shrink-0"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Ask Eva</span>
-              </button>
-            )}
-          </div>
-        </form>
+        <EvaComposer
+          inputText={inputText}
+          onInputChange={setInputText}
+          stagedFiles={stagedFiles}
+          onAddFiles={handleAddFiles}
+          onRemoveFile={handleRemoveFile}
+          fileError={fileError}
+          onClearFileError={() => setFileError(null)}
+          isStreaming={isStreaming}
+          onSend={() => void sendMessage(inputText)}
+          onStopGenerating={handleStopGenerating}
+        />
       </div>
     </div>
   );
