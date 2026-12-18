@@ -1,17 +1,38 @@
+import crypto from "node:crypto";
 import type {
   EvaMessage,
+  EvaPendingAction,
   EvaStructuredBlock,
   EvaTokenUsage,
   EvaToolCallMeta,
 } from "@/db/schema";
-import { listEvaMessages } from "@/eva/repositories/evaStorage";
-import type { TrustedContext } from "@/eva/security/contextGuard";
 import {
-  EVA_TOOLS,
-  executeToolWithAudit,
-  type EvaAuditWriter,
-} from "@/eva/tools";
-import type { EvaAnyToolDefinition, EvaToolDomain, EvaToolResult } from "@/eva/tools/types";
+  createPendingAction,
+  listEvaMessages,
+  listPendingActionsForConversation,
+  type CreatePendingActionInput,
+} from "@/eva/repositories/evaStorage";
+import type { TrustedContext } from "@/eva/security/contextGuard";
+import { executeToolWithAudit, type EvaAuditWriter } from "@/eva/tools";
+import type { EvaAnyToolDefinition, EvaToolResult } from "@/eva/tools/types";
+import {
+  writeToolRegistry,
+  type WriteToolRegistry,
+} from "@/eva/tools/writes";
+import type { EvaAnyWriteToolDefinition } from "@/eva/tools/writes/types";
+import {
+  executeTier1AutoAction,
+  type CommitEngineDeps,
+} from "@/eva/executor/commitEngine";
+import {
+  getBlockedActionPolicyResponse,
+  isBlockedDeletionRequest,
+} from "@/eva/policy/blockedActionPolicy";
+import {
+  ALL_READ_TOOLS,
+  routeToolsForTurn,
+  type EvaRoutedTool,
+} from "@/eva/orchestrator/domainRouter";
 import {
   createDefaultEvaLlmProvider,
   type EvaLlmMessage,
@@ -26,49 +47,15 @@ export const EVA_MAX_TOOL_ITERATIONS = 5;
 export const EVA_TOOL_TIMEOUT_MS = 8000;
 export const EVA_HISTORY_WINDOW = 12;
 
-const DOMAIN_KEYWORDS: Record<EvaToolDomain, string[]> = {
-  overview: ["shop", "branch", "store", "compare", "performance", "overview", "summary", "all"],
-  sales: ["sale", "sales", "revenue", "invoice", "gst", "tax", "payment", "upi", "cash", "card", "due", "dues", "collection"],
-  inventory: ["stock", "inventory", "frame", "lens", "sunglass", "sku", "low stock", "out of stock", "brand", "mrp"],
-  orders: ["order", "lab", "fitting", "job", "delivery", "overdue", "pending", "ready"],
-  customers: ["customer", "patient", "rx", "prescription", "repeat", "credit", "phone"],
-};
-
 const TOOL_STATUS_LABELS: Record<string, string> = {
   list_organization_shops: "Loading organization branches...",
+  resolve_crm_entity: "Resolving matching CRM records...",
   get_sales_summary: "Checking sales & payment collections...",
   get_inventory_overview: "Inspecting inventory stock levels...",
   search_orders: "Searching optical & lab orders...",
   get_customer_insights: "Analyzing customer & Rx insights...",
   compare_shops_performance: "Comparing branch performance...",
 };
-
-/**
- * Selects domain-relevant tools for the user prompt.
- * When the active registry has <= 8 tools (Phase 1), returns the full compact registry
- * so multi-domain queries work seamlessly, while scaling via keyword routing as tools grow.
- */
-export function selectToolsForIntent(
-  userMessage: string,
-  registry: EvaAnyToolDefinition[] = EVA_TOOLS
-): EvaAnyToolDefinition[] {
-  if (registry.length <= 8) {
-    return registry;
-  }
-
-  const lower = userMessage.toLowerCase();
-  const matchedDomains = new Set<EvaToolDomain>(["overview"]);
-  for (const [domain, keywords] of Object.entries(DOMAIN_KEYWORDS) as Array<
-    [EvaToolDomain, string[]]
-  >) {
-    if (keywords.some((kw) => lower.includes(kw))) {
-      matchedDomains.add(domain);
-    }
-  }
-
-  const filtered = registry.filter((t) => matchedDomains.has(t.domain));
-  return filtered.length > 0 ? filtered : registry;
-}
 
 function buildStructuredBlocksFromToolResult(
   toolName: string,
@@ -122,9 +109,34 @@ async function withTimeout<T>(
   }
 }
 
+export interface EvaPendingActionEventPayload {
+  actionId: string;
+  toolName: string;
+  domain: string;
+  targetEntityType: string;
+  targetEntityId: string | null;
+  diffPreview: NonNullable<EvaPendingAction["diffPreview"]>;
+  editableFields: string[];
+  proposedPayload: Record<string, unknown>;
+  warnings?: string[];
+  expiresAt: string;
+}
+
+export interface EvaActionReceiptEventPayload {
+  actionId: string;
+  toolName: string;
+  targetEntityType: string;
+  targetEntityId: string | null;
+  summaryMessage: string;
+  reversible: boolean;
+  ownerEditedBeforeConfirm: boolean;
+}
+
 export interface RunEvaTurnCallbacks {
   onStatus?: (message: string) => void;
   onStructuredBlock?: (block: EvaStructuredBlock) => void;
+  onPendingAction?: (payload: EvaPendingActionEventPayload) => void;
+  onActionReceipt?: (payload: EvaActionReceiptEventPayload) => void;
   onDelta?: (delta: string) => void;
 }
 
@@ -134,11 +146,14 @@ export interface RunEvaTurnInput {
   userMessage: string;
   shopScopeId?: string | null;
   callbacks?: RunEvaTurnCallbacks;
-  // Dependency injection hooks for deterministic integration tests
   provider?: EvaLlmProvider;
   loadHistory?: () => Promise<EvaMessage[]>;
+  loadPendingActions?: () => Promise<EvaPendingAction[]>;
   loadDirectory?: OrgDirectoryLoader;
   toolRegistryOverride?: Map<string, EvaAnyToolDefinition>;
+  writeToolRegistryOverride?: WriteToolRegistry;
+  pendingActionCreator?: (input: CreatePendingActionInput) => Promise<EvaPendingAction>;
+  commitDeps?: CommitEngineDeps;
   auditWriter?: EvaAuditWriter;
   toolTimeoutMs?: number;
   maxIterations?: number;
@@ -155,6 +170,19 @@ export interface RunEvaTurnOutput {
 export async function runEvaTurn(
   input: RunEvaTurnInput
 ): Promise<RunEvaTurnOutput> {
+  // Hard-block destructive deletion intents before touching LLM or write tools
+  if (isBlockedDeletionRequest(input.userMessage)) {
+    const blocked = getBlockedActionPolicyResponse(input.userMessage);
+    input.callbacks?.onDelta?.(blocked.message);
+    return {
+      content: blocked.message,
+      structuredBlocks: [],
+      toolCallsMeta: [],
+      tokenUsage: null,
+      model: "policy-guard",
+    };
+  }
+
   const provider = input.provider ?? createDefaultEvaLlmProvider();
   const maxIterations = Math.min(
     Math.max(input.maxIterations ?? EVA_MAX_TOOL_ITERATIONS, 1),
@@ -162,11 +190,7 @@ export async function runEvaTurn(
   );
   const timeoutMs = input.toolTimeoutMs ?? EVA_TOOL_TIMEOUT_MS;
 
-  const [systemInstruction, rawHistory] = await Promise.all([
-    buildEvaSystemPrompt(input.trustedContext, {
-      shopScopeId: input.shopScopeId,
-      loadDirectory: input.loadDirectory,
-    }),
+  const [rawHistory, recentActions] = await Promise.all([
     input.loadHistory
       ? input.loadHistory()
       : listEvaMessages({
@@ -175,9 +199,22 @@ export async function runEvaTurn(
           conversationId: input.conversationId,
           limit: 100,
         }),
+    input.loadPendingActions
+      ? input.loadPendingActions()
+      : listPendingActionsForConversation({
+          organizationId: input.trustedContext.organizationId,
+          ownerUserId: input.trustedContext.ownerUserId,
+          conversationId: input.conversationId,
+          limit: 10,
+        }).catch(() => []),
   ]);
 
-  // Keep the most recent 12 non-tool conversational turns
+  const systemInstruction = await buildEvaSystemPrompt(input.trustedContext, {
+    shopScopeId: input.shopScopeId,
+    loadDirectory: input.loadDirectory,
+    recentActions,
+  });
+
   const recentHistory = rawHistory
     .filter((m) => m.role === "user" || m.role === "assistant")
     .slice(-EVA_HISTORY_WINDOW);
@@ -187,22 +224,36 @@ export async function runEvaTurn(
     content: m.content,
   }));
 
-  // Append current user turn if not already the tail message in persisted history
   const lastHist = recentHistory[recentHistory.length - 1];
   if (!lastHist || lastHist.role !== "user" || lastHist.content !== input.userMessage) {
     llmMessages.push({ role: "user", content: input.userMessage });
   }
 
-  const registryList = input.toolRegistryOverride
-    ? Array.from(input.toolRegistryOverride.values())
-    : EVA_TOOLS;
-  const selectedTools = selectToolsForIntent(input.userMessage, registryList);
+  const readRegistryMap =
+    input.toolRegistryOverride ??
+    new Map<string, EvaAnyToolDefinition>(ALL_READ_TOOLS.map((t) => [t.name, t]));
+  const activeWriteRegistry = input.writeToolRegistryOverride ?? writeToolRegistry;
+
+  let selectedTools: EvaRoutedTool[];
+  if (input.toolRegistryOverride || input.writeToolRegistryOverride) {
+    selectedTools = [
+      ...Array.from(readRegistryMap.values()),
+      ...(input.writeToolRegistryOverride ? input.writeToolRegistryOverride.list() : []),
+    ];
+  } else {
+    selectedTools = routeToolsForTurn({
+      userMessage: input.userMessage,
+      readTools: ALL_READ_TOOLS,
+      writeTools: activeWriteRegistry.list(),
+    }).tools;
+  }
 
   const structuredBlocks: EvaStructuredBlock[] = [];
   const toolCallsMeta: EvaToolCallMeta[] = [];
   let latestTokenUsage: EvaTokenUsage | null = null;
   let latestModel = "eva-unknown";
   let finalAnswerText = "";
+  let stopAfterTier2Draft = false;
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     let streamedDuringTurn = false;
@@ -211,7 +262,7 @@ export async function runEvaTurn(
       organizationId: input.trustedContext.organizationId,
       systemInstruction,
       messages: llmMessages,
-      tools: selectedTools,
+      tools: stopAfterTier2Draft ? [] : selectedTools,
       modelTier: iteration === 0 ? "fast" : "main",
       onTextDelta: (delta) => {
         streamedDuringTurn = true;
@@ -224,7 +275,6 @@ export async function runEvaTurn(
       latestTokenUsage = llmTurn.tokenUsage;
     }
 
-    // No tool calls -> final answer produced
     if (!llmTurn.toolCalls || llmTurn.toolCalls.length === 0) {
       finalAnswerText = llmTurn.text.trim();
       if (!streamedDuringTurn && finalAnswerText) {
@@ -240,6 +290,183 @@ export async function runEvaTurn(
     });
 
     for (const call of llmTurn.toolCalls) {
+      const writeTool: EvaAnyWriteToolDefinition | undefined =
+        activeWriteRegistry.get(call.name);
+
+      if (writeTool) {
+        const startedAt = Date.now();
+
+        if (writeTool.riskTier === "tier_1_low") {
+          input.callbacks?.onStatus?.(`Applying update (${writeTool.name})...`);
+          const commitRes = await executeTier1AutoAction(
+            {
+              conversationId: input.conversationId,
+              toolName: writeTool.name,
+              rawArgs: call.args,
+              trustedContext: input.trustedContext,
+            },
+            input.commitDeps
+          );
+
+          const executionMs = Date.now() - startedAt;
+          toolCallsMeta.push({
+            toolName: writeTool.name,
+            sanitizedArgs: call.args,
+            executionMs,
+            rowCountReturned: commitRes.ok ? 1 : 0,
+            status: commitRes.ok ? "success" : "error",
+          });
+
+          if (commitRes.ok && commitRes.receipt) {
+            const receiptPayload: EvaActionReceiptEventPayload = {
+              actionId: commitRes.receipt.actionId,
+              toolName: commitRes.receipt.toolName,
+              targetEntityType: commitRes.receipt.targetEntityType,
+              targetEntityId: commitRes.receipt.targetEntityId,
+              summaryMessage: commitRes.receipt.summaryMessage,
+              reversible: true,
+              ownerEditedBeforeConfirm: false,
+            };
+            const block: EvaStructuredBlock = {
+              type: "audit_receipt",
+              title: "Auto-Applied Update",
+              data: receiptPayload as unknown as Record<string, unknown>,
+            };
+            structuredBlocks.push(block);
+            input.callbacks?.onStructuredBlock?.(block);
+            input.callbacks?.onActionReceipt?.(receiptPayload);
+
+            llmMessages.push({
+              role: "tool",
+              toolResponse: {
+                name: writeTool.name,
+                response: { status: "committed", receipt: receiptPayload },
+              },
+            });
+          } else {
+            llmMessages.push({
+              role: "tool",
+              toolResponse: {
+                name: writeTool.name,
+                response: { error: commitRes.code, message: commitRes.message },
+              },
+            });
+          }
+          continue;
+        }
+
+        // Tier 2 high-risk write: dry-run validate + create pending confirmation card
+        input.callbacks?.onStatus?.(`Preparing confirmation preview (${writeTool.name})...`);
+        const parsed = writeTool.inputSchema.safeParse(call.args);
+        if (!parsed.success) {
+          const msg = parsed.error.issues[0]?.message || "Invalid parameters.";
+          toolCallsMeta.push({
+            toolName: writeTool.name,
+            sanitizedArgs: call.args,
+            executionMs: Date.now() - startedAt,
+            rowCountReturned: 0,
+            status: "error",
+          });
+          llmMessages.push({
+            role: "tool",
+            toolResponse: {
+              name: writeTool.name,
+              response: { error: "INVALID_ARGUMENTS", message: msg },
+            },
+          });
+          continue;
+        }
+
+        const dryRun = await writeTool.dryRunValidateAndPreview(
+          parsed.data as never,
+          input.trustedContext
+        );
+
+        if (!dryRun.ok) {
+          toolCallsMeta.push({
+            toolName: writeTool.name,
+            sanitizedArgs: call.args,
+            executionMs: Date.now() - startedAt,
+            rowCountReturned: 0,
+            status: dryRun.errorCode === "TENANT_ACCESS_DENIED" ? "denied" : "error",
+          });
+          llmMessages.push({
+            role: "tool",
+            toolResponse: {
+              name: writeTool.name,
+              response: { error: dryRun.errorCode, message: dryRun.message },
+            },
+          });
+          continue;
+        }
+
+        const createActionFn = input.pendingActionCreator ?? createPendingAction;
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+        const created = await createActionFn({
+          organizationId: input.trustedContext.organizationId,
+          ownerUserId: input.trustedContext.ownerUserId,
+          conversationId: input.conversationId,
+          idempotencyKey: `t2-${writeTool.name}-${crypto.randomUUID()}`,
+          toolName: writeTool.name,
+          domain: writeTool.domain,
+          riskTier: "tier_2_high",
+          targetEntityType: dryRun.preview.targetEntityType,
+          targetEntityId: dryRun.preview.targetEntityId,
+          targetShopIds: dryRun.preview.targetShopIds,
+          proposedPayload: parsed.data as Record<string, unknown>,
+          diffPreview: dryRun.preview.diffPreview,
+          concurrencySnapshot: dryRun.preview.concurrencySnapshot,
+          expiresAt,
+        });
+
+        const pendingPayload: EvaPendingActionEventPayload = {
+          actionId: created.id,
+          toolName: writeTool.name,
+          domain: writeTool.domain,
+          targetEntityType: dryRun.preview.targetEntityType,
+          targetEntityId: dryRun.preview.targetEntityId,
+          diffPreview: dryRun.preview.diffPreview,
+          editableFields: writeTool.editableFields,
+          proposedPayload: parsed.data as Record<string, unknown>,
+          warnings: dryRun.preview.warnings,
+          expiresAt: expiresAt.toISOString(),
+        };
+
+        const cardBlock: EvaStructuredBlock = {
+          type: "confirmation_card",
+          title: `Approval Required: ${writeTool.name.replace(/_/g, " ")}`,
+          data: pendingPayload as unknown as Record<string, unknown>,
+        };
+        structuredBlocks.push(cardBlock);
+        input.callbacks?.onStructuredBlock?.(cardBlock);
+        input.callbacks?.onPendingAction?.(pendingPayload);
+
+        toolCallsMeta.push({
+          toolName: writeTool.name,
+          sanitizedArgs: call.args,
+          executionMs: Date.now() - startedAt,
+          rowCountReturned: 1,
+          status: "success",
+        });
+
+        stopAfterTier2Draft = true;
+        llmMessages.push({
+          role: "tool",
+          toolResponse: {
+            name: writeTool.name,
+            response: {
+              status: "awaiting_owner_confirmation",
+              actionId: created.id,
+              diffPreview: dryRun.preview.diffPreview,
+              summary:
+                "Confirmation card created. Direct the Owner to review, edit if needed, and click Approve.",
+            },
+          },
+        });
+        continue;
+      }
+
+      // Standard read-only tool execution
       input.callbacks?.onStatus?.(
         TOOL_STATUS_LABELS[call.name] || `Running ${call.name}...`
       );
@@ -249,7 +476,7 @@ export async function runEvaTurn(
         execResult = await withTimeout(
           executeToolWithAudit(call.name, call.args, input.trustedContext, {
             conversationId: input.conversationId,
-            toolRegistryOverride: input.toolRegistryOverride,
+            toolRegistryOverride: readRegistryMap,
             auditWriter: input.auditWriter,
           }),
           timeoutMs,
@@ -282,7 +509,8 @@ export async function runEvaTurn(
           toolName: call.name,
           sanitizedArgs: call.args,
           executionMs: execResult.executionMs,
-          rowCountReturned: execResult.result.table?.rows.length ?? execResult.result.totalCount,
+          rowCountReturned:
+            execResult.result.table?.rows.length ?? execResult.result.totalCount,
           status: "success",
         });
 
@@ -315,7 +543,6 @@ export async function runEvaTurn(
       }
     }
 
-    // If we hit maxIterations on the final loop pass, run 1 synthesis turn with no tools
     if (iteration === maxIterations - 1 && !finalAnswerText) {
       input.callbacks?.onStatus?.("Synthesizing final summary...");
       let streamedFinal = false;

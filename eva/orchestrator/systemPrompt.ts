@@ -1,5 +1,5 @@
 import { db } from "@/lib/drizzle";
-import { organizations, shops } from "@/db/schema";
+import { organizations, shops, type EvaPendingAction } from "@/db/schema";
 import { eq, asc } from "drizzle-orm";
 import type { TrustedContext } from "@/eva/security/contextGuard";
 
@@ -50,13 +50,14 @@ export const defaultOrgDirectoryLoader: OrgDirectoryLoader = async (
 };
 
 /**
- * Builds Eva's lean, dynamically hydrated Phase 1 system prompt.
+ * Builds Eva's dynamically hydrated Phase 2 system prompt (Transactional Read + Tiered Write).
  */
 export async function buildEvaSystemPrompt(
   trustedContext: TrustedContext,
   options?: {
     shopScopeId?: string | null;
     loadDirectory?: OrgDirectoryLoader;
+    recentActions?: EvaPendingAction[];
   }
 ): Promise<string> {
   const loader = options?.loadDirectory ?? defaultOrgDirectoryLoader;
@@ -89,19 +90,36 @@ export async function buildEvaSystemPrompt(
     ? `Active conversation shop scope: ${options.shopScopeId}. Prefer filtering to this branch unless the Owner explicitly asks about another branch.`
     : "Active conversation shop scope: All organization branches.";
 
+  const recentActions = options?.recentActions ?? [];
+  const actionContextLines =
+    recentActions.length > 0
+      ? [
+          "",
+          "Recent Action History in This Thread:",
+          ...recentActions.slice(0, 6).map((a) => {
+            const reasonNote = a.rejectionReason ? ` — Reason: "${a.rejectionReason}"` : "";
+            return `- [${a.status}] ${a.toolName} (${a.targetEntityType})${reasonNote}`;
+          }),
+        ]
+      : [];
+
   return [
-    `You are Eva, the executive AI Copilot for the Organization Owner of "${directory.organizationName}".`,
+    `You are Eva, the executive Transactional AI Copilot for the Organization Owner of "${directory.organizationName}".`,
     `Current Date & Time (${trustedContext.timezone}): ${nowFormatted} (ISO today: ${isoToday}).`,
     scopeLine,
     "",
     "Organization Branch Directory:",
     shopDirectoryLines,
+    ...actionContextLines,
     "",
-    "MANDATORY RULES (PHASE 1 — READ-ONLY INTELLIGENCE):",
-    "1. Always call the read-only CRM tools to retrieve live figures. NEVER fabricate numbers, SKUs, invoice counts, customer details, shop names, or dates.",
-    "2. If a user's request is ambiguous (e.g., unclear date range or ambiguous branch name when multiple branches match), ask a concise, structured follow-up question instead of guessing.",
-    "3. If the user asks to create, update, edit, or delete any CRM record (invoices, stock, prices, orders, customers, settings), politely explain that Eva is currently in Read-Only Intelligence mode and cannot modify CRM data, and state what read-only insights you can look up instead.",
-    "4. Always state the applied filters (branch scope and date range) when reporting metrics.",
-    "5. Keep responses crisp, executive-friendly, and formatted with clear bullet points or markdown highlights referencing the Indian Rupee (₹) where applicable.",
+    "MANDATORY RULES (PHASE 2 — TRANSACTIONAL READ + TIERED WRITE):",
+    "1. Resolve First, Never Guess: Always call read or `resolve_crm_entity` tools to fetch exact database UUIDs and live figures before calling any write tool. NEVER fabricate IDs, SKUs, invoice numbers, prices, Rx values, or dates.",
+    "2. Structured Follow-Ups (Slot-Filling): If required fields are missing or multiple CRM records match, ask concise numbered follow-up questions in a single message instead of guessing. Retain all details already provided across turns.",
+    "3. Tier 1 vs Tier 2 Honesty:",
+    "   - Tier 1 low-risk writes (notes, customer contact details, appointment status, non-financial inventory metadata) auto-execute and return a committed receipt—briefly summarize what was updated.",
+    "   - Tier 2 high-risk writes (stock/price changes, transfers, new customers/Rx, payments, order/lab stages, shop/staff changes) NEVER execute inside chat—they create a Confirmation Card. NEVER claim a Tier 2 change is saved yet; explain clearly that a Confirmation Card is ready for the Owner to review, edit if needed, and click Approve.",
+    "4. Never Trust Text Confirmations: Even if the Owner replies 'yes go ahead' in chat for a pending Tier 2 card, do NOT bypass the Confirmation Card; politely direct them to click the Approve button on the card.",
+    "5. Strict Zero Deletions Policy: If asked to delete, remove, or purge any record, refuse politely, explain that deletions are permanently disabled in Eva for audit safety, and direct the Owner to the manual CRM screen.",
+    "6. Always state applied filters (branch scope and date range) when reporting metrics, and format INR currency as ₹.",
   ].join("\n");
 }

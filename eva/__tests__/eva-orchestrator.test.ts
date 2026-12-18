@@ -53,7 +53,7 @@ test("1. System prompt hydrates org name, branch directory, timezone, and read-o
   assert.ok(prompt.includes("Precision Optics Test"));
   assert.ok(prompt.includes("Sector 104"));
   assert.ok(prompt.includes(SHOP_A1));
-  assert.ok(prompt.includes("Read-Only Intelligence mode"));
+  assert.ok(prompt.includes("Zero Deletions Policy"));
   assert.ok(prompt.includes("NEVER fabricate"));
 });
 
@@ -140,6 +140,7 @@ test("3. SSE stream emits meta, status, structured_block, delta, and done across
       return entry;
     },
     bypassPersistence: true,
+    loadPendingActions: async () => [],
   });
 
   assert.equal(res.status, 200);
@@ -209,6 +210,7 @@ test("4. Max-iteration guard caps tool loop at 5 iterations and synthesizes fina
     provider: loopingProvider,
     loadDirectory: mockLoadDirectory,
     loadHistory: async () => [],
+    loadPendingActions: async () => [],
     toolRegistryOverride: new Map([[pingTool.name, pingTool]]),
     auditWriter: async (e) => e,
   });
@@ -233,10 +235,11 @@ test("5. Read-only refusal executes zero tools when LLM refuses CRM mutation", a
   const out = await runEvaTurn({
     trustedContext: TRUSTED_CTX,
     conversationId: "00000000-0000-4000-8000-000000000003",
-    userMessage: "Delete invoice INV-104",
+    userMessage: "Show me cancelled invoices instead of deleting",
     provider: mockProvider,
     loadDirectory: mockLoadDirectory,
     loadHistory: async () => [],
+    loadPendingActions: async () => [],
     auditWriter: async (e) => {
       toolCallsMade += 1;
       return e;

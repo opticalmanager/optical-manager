@@ -1,4 +1,5 @@
 import {
+  FunctionCallingMode,
   GoogleGenerativeAI,
   SchemaType,
   type Content,
@@ -11,7 +12,12 @@ import { z } from "zod";
 import type { EvaTokenUsage } from "@/db/schema";
 import { getOrganizationAiConfig } from "@/services/organization.service";
 import { resolveGeminiModel, sanitizeGeminiApiKey } from "@/utils/ai.utils";
-import type { EvaAnyToolDefinition } from "@/eva/tools/types";
+
+export interface EvaLlmToolSchemaDef {
+  name: string;
+  description: string;
+  inputSchema: z.ZodTypeAny;
+}
 
 export interface EvaLlmMessage {
   role: "user" | "assistant" | "tool";
@@ -29,7 +35,7 @@ export interface EvaLlmTurnParams {
   organizationId: string;
   systemInstruction: string;
   messages: EvaLlmMessage[];
-  tools: EvaAnyToolDefinition[];
+  tools: EvaLlmToolSchemaDef[];
   modelTier?: "fast" | "main";
   onTextDelta?: (delta: string) => void;
 }
@@ -131,7 +137,7 @@ function zodObjectToGeminiParameters(
 }
 
 function toGeminiFunctionDeclarations(
-  tools: EvaAnyToolDefinition[]
+  tools: EvaLlmToolSchemaDef[]
 ): FunctionDeclaration[] {
   return tools.map((tool) => ({
     name: tool.name,
@@ -206,7 +212,14 @@ export class GeminiEvaProvider implements EvaLlmProvider {
       model: modelName,
       systemInstruction: params.systemInstruction,
       ...(functionDeclarations.length > 0
-        ? { tools: [{ functionDeclarations }] }
+        ? {
+            tools: [{ functionDeclarations }],
+            toolConfig: {
+              functionCallingConfig: {
+                mode: FunctionCallingMode.AUTO,
+              },
+            },
+          }
         : {}),
     });
 

@@ -18,7 +18,9 @@ import type { EvaLlmProvider } from "@/eva/llm/provider";
 import type { OrgDirectoryLoader } from "@/eva/orchestrator/systemPrompt";
 import type { EvaAnyToolDefinition } from "@/eva/tools/types";
 import type { EvaAuditWriter } from "@/eva/tools";
-import type { EvaMessage } from "@/db/schema";
+import type { WriteToolRegistry } from "@/eva/tools/writes";
+import type { CommitEngineDeps } from "@/eva/executor/commitEngine";
+import type { EvaMessage, EvaPendingAction } from "@/db/schema";
 
 const chatBodySchema = z
   .object({
@@ -44,9 +46,12 @@ export interface EvaChatHandlerDeps {
   provider?: EvaLlmProvider;
   loadDirectory?: OrgDirectoryLoader;
   toolRegistryOverride?: Map<string, EvaAnyToolDefinition>;
+  writeToolRegistryOverride?: WriteToolRegistry;
+  commitDeps?: CommitEngineDeps;
   auditWriter?: EvaAuditWriter;
   bypassPersistence?: boolean;
   loadHistory?: () => Promise<EvaMessage[]>;
+  loadPendingActions?: () => Promise<EvaPendingAction[]>;
 }
 
 export async function handleEvaChatPost(
@@ -189,6 +194,8 @@ export async function handleEvaChatPost(
           provider: deps?.provider,
           loadDirectory: deps?.loadDirectory,
           toolRegistryOverride: deps?.toolRegistryOverride,
+          writeToolRegistryOverride: deps?.writeToolRegistryOverride,
+          commitDeps: deps?.commitDeps,
           auditWriter: deps?.auditWriter,
           loadHistory:
             deps?.loadHistory ??
@@ -200,9 +207,14 @@ export async function handleEvaChatPost(
                     conversationId: activeConversationId,
                     limit: 100,
                   })),
+          loadPendingActions:
+            deps?.loadPendingActions ??
+            (deps?.bypassPersistence ? async () => [] : undefined),
           callbacks: {
             onStatus: (statusMsg) => send("status", { message: statusMsg }),
             onStructuredBlock: (block) => send("structured_block", block),
+            onPendingAction: (pending) => send("pending_action", pending),
+            onActionReceipt: (receipt) => send("action_receipt", receipt),
             onDelta: (deltaText) => send("delta", { text: deltaText }),
           },
         });

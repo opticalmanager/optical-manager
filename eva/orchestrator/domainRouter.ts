@@ -1,0 +1,108 @@
+import type { EvaAnyToolDefinition } from "@/eva/tools/types";
+import type { EvaAnyWriteToolDefinition, EvaWriteDomain } from "@/eva/tools/writes/types";
+import { EVA_TOOLS } from "@/eva/tools";
+import { resolveCrmEntityTool } from "@/eva/tools/resolvers/resolveTools";
+import { EVA_WRITE_TOOLS } from "@/eva/tools/writes";
+
+export type EvaDomainKey =
+  | "overview"
+  | "sales"
+  | "billing"
+  | "inventory"
+  | "orders"
+  | "customers"
+  | "shops";
+
+const DOMAIN_KEYWORDS: Record<EvaDomainKey, string[]> = {
+  overview: ["overview", "summary", "compare", "performance", "all shops", "branches"],
+  sales: ["sale", "sales", "revenue", "gst", "tax", "daily", "collection"],
+  billing: ["payment", "pay", "paid", "due", "dues", "receipt", "upi", "cash", "card", "invoice", "note", "notes"],
+  inventory: ["stock", "inventory", "frame", "lens", "sunglass", "sku", "mrp", "price", "cost", "rack", "transfer", "vendor", "supplier", "min qty"],
+  orders: ["order", "lab", "fitting", "job", "delivery", "overdue", "ready", "processing", "fulfillment", "stage"],
+  customers: ["customer", "patient", "rx", "prescription", "sphere", "cylinder", "axis", "pd", "appointment", "phone", "address", "email"],
+  shops: ["shop", "branch", "store", "outlet", "staff", "manager", "activate", "deactivate", "nickname"],
+};
+
+export const ALL_READ_TOOLS: EvaAnyToolDefinition[] = [
+  ...EVA_TOOLS,
+  resolveCrmEntityTool,
+];
+
+export type EvaRoutedTool = EvaAnyToolDefinition | EvaAnyWriteToolDefinition;
+
+/**
+ * Classifies the user's message into top 1-2 CRM domains.
+ */
+export function classifyDomains(userMessage: string): EvaDomainKey[] {
+  const lower = userMessage.toLowerCase();
+  const scores: Array<{ domain: EvaDomainKey; score: number }> = [];
+
+  for (const [domain, keywords] of Object.entries(DOMAIN_KEYWORDS) as Array<
+    [EvaDomainKey, string[]]
+  >) {
+    let score = 0;
+    for (const kw of keywords) {
+      if (lower.includes(kw)) {
+        score += kw.includes(" ") ? 2 : 1;
+      }
+    }
+    if (score > 0) {
+      scores.push({ domain, score });
+    }
+  }
+
+  scores.sort((a, b) => b.score - a.score);
+  const top = scores.slice(0, 2).map((s) => s.domain);
+
+  if (top.length === 0) {
+    return ["overview", "sales"];
+  }
+  return top;
+}
+
+/**
+ * Selects a lean domain-scoped tool subset (always retaining list_organization_shops
+ * and resolve_crm_entity) so tool count stays compact (~5-12 tools per turn).
+ */
+export function routeToolsForTurn(params: {
+  userMessage: string;
+  readTools?: EvaAnyToolDefinition[];
+  writeTools?: EvaAnyWriteToolDefinition[];
+}): {
+  domains: EvaDomainKey[];
+  tools: EvaRoutedTool[];
+} {
+  const domains = classifyDomains(params.userMessage);
+  const domainSet = new Set<string>(domains);
+  if (domainSet.has("sales")) domainSet.add("billing");
+  if (domainSet.has("billing")) domainSet.add("sales");
+
+  const readTools = params.readTools ?? ALL_READ_TOOLS;
+  const writeTools = params.writeTools ?? EVA_WRITE_TOOLS;
+
+  const alwaysIncluded = new Set(["list_organization_shops", "resolve_crm_entity"]);
+
+  const selectedReads = readTools.filter(
+    (t) => alwaysIncluded.has(t.name) || domainSet.has(t.domain)
+  );
+
+  const selectedWrites = writeTools.filter((t) =>
+    domainSet.has(t.domain as EvaWriteDomain)
+  );
+
+  const combined: EvaRoutedTool[] = [...selectedReads, ...selectedWrites];
+
+  // Fallback: if nothing matched beyond core tools, include overview + sales reads
+  if (combined.length <= 2) {
+    for (const t of readTools) {
+      if (!alwaysIncluded.has(t.name) && (t.domain === "overview" || t.domain === "sales")) {
+        combined.push(t);
+      }
+    }
+  }
+
+  return {
+    domains,
+    tools: combined,
+  };
+}
