@@ -54,6 +54,7 @@ export interface CreateEvaMessageInput extends EvaTenantScope {
   role: EvaMessageRole;
   content: string;
   structuredBlocks?: EvaStructuredBlock[] | null;
+  attachmentIds?: string[] | null;
   toolCallsMeta?: EvaToolCallMeta[] | null;
   tokenUsage?: EvaTokenUsage | null;
 }
@@ -300,6 +301,7 @@ export async function appendEvaMessage(
         role: input.role,
         content: input.content,
         structuredBlocks: input.structuredBlocks ?? null,
+        attachmentIds: input.attachmentIds ?? null,
         toolCallsMeta: input.toolCallsMeta ?? null,
         tokenUsage: input.tokenUsage ?? null,
         createdAt: now,

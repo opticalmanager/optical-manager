@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type {
+  EvaAttachment,
   EvaMessage,
   EvaPendingAction,
   EvaStructuredBlock,
@@ -145,6 +146,7 @@ export interface RunEvaTurnInput {
   conversationId: string;
   userMessage: string;
   shopScopeId?: string | null;
+  currentAttachments?: EvaAttachment[];
   callbacks?: RunEvaTurnCallbacks;
   provider?: EvaLlmProvider;
   loadHistory?: () => Promise<EvaMessage[]>;
@@ -219,14 +221,66 @@ export async function runEvaTurn(
     .filter((m) => m.role === "user" || m.role === "assistant")
     .slice(-EVA_HISTORY_WINDOW);
 
-  const llmMessages: EvaLlmMessage[] = recentHistory.map((m) => ({
-    role: m.role === "assistant" ? "assistant" : "user",
-    content: m.content,
-  }));
+  const llmMessages: EvaLlmMessage[] = recentHistory.map((m, idx) => {
+    const isTail = idx === recentHistory.length - 1;
+    let contentText = m.content;
+    if (
+      !isTail &&
+      m.role === "user" &&
+      Array.isArray(m.attachmentIds) &&
+      m.attachmentIds.length > 0
+    ) {
+      contentText = `${contentText}\n[Attached files from earlier turn — attachmentIds: ${m.attachmentIds.join(", ")}]`;
+    }
+    return {
+      role: m.role === "assistant" ? "assistant" : "user",
+      content: contentText,
+    };
+  });
 
   const lastHist = recentHistory[recentHistory.length - 1];
   if (!lastHist || lastHist.role !== "user" || lastHist.content !== input.userMessage) {
     llmMessages.push({ role: "user", content: input.userMessage });
+  }
+
+  const currentAttachments = input.currentAttachments ?? [];
+  const hasSpreadsheetAttachments =
+    currentAttachments.some((a) => a.fileCategory === "spreadsheet") ||
+    recentHistory.some((m) => Array.isArray(m.attachmentIds) && m.attachmentIds.length > 0);
+
+  if (currentAttachments.length > 0 && llmMessages.length > 0) {
+    const tailMsg = llmMessages[llmMessages.length - 1];
+    if (tailMsg.role === "user") {
+      const inlineAtts = currentAttachments
+        .filter((a) => (a.fileCategory === "image" || a.fileCategory === "pdf") && Boolean(a.ephemeralBase64))
+        .map((a) => ({
+          mimeType: a.mimeType,
+          base64Data: a.ephemeralBase64!,
+          fileName: a.fileName,
+        }));
+      if (inlineAtts.length > 0) {
+        tailMsg.inlineAttachments = inlineAtts;
+      }
+
+      const manifestLines: string[] = [];
+      for (const att of currentAttachments) {
+        if (att.fileCategory === "spreadsheet" && att.parsedSpreadsheet) {
+          const firstSheet = att.parsedSpreadsheet.sheets[0];
+          const previewSlice = firstSheet ? firstSheet.rows.slice(0, 15) : [];
+          manifestLines.push(
+            `- Spreadsheet "${att.fileName}" (attachmentId: ${att.id}, sheets: ${att.parsedSpreadsheet.sheetNames.join(", ")}, firstSheet: "${firstSheet?.name || "Sheet1"}", totalRows: ${firstSheet?.totalRows ?? 0}, headers: ${JSON.stringify(firstSheet?.headers || [])})\n  First ${previewSlice.length} rows: ${JSON.stringify(previewSlice)}`
+          );
+        } else {
+          manifestLines.push(
+            `- ${att.fileCategory.toUpperCase()} "${att.fileName}" (attachmentId: ${att.id}, mimeType: ${att.mimeType})`
+          );
+        }
+      }
+
+      if (manifestLines.length > 0) {
+        tailMsg.content = `${tailMsg.content || ""}\n\n[Current Turn Attachments]\n${manifestLines.join("\n")}`;
+      }
+    }
   }
 
   const readRegistryMap =
@@ -243,6 +297,7 @@ export async function runEvaTurn(
   } else {
     selectedTools = routeToolsForTurn({
       userMessage: input.userMessage,
+      hasSpreadsheetAttachments,
       readTools: ALL_READ_TOOLS,
       writeTools: activeWriteRegistry.list(),
     }).tools;

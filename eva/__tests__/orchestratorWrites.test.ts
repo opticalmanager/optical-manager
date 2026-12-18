@@ -1,7 +1,7 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../../lib/drizzle";
 import { evaAuditLogs, evaPendingActions, profiles, shops } from "../../db/schema";
 import type { TrustedContext } from "../security/contextGuard";
@@ -42,6 +42,8 @@ function parseSseFrames(raw: string): Array<{ event: string; data: Record<string
     });
 }
 
+const DEMO_VISION_CARE_ORG_ID = "737709a3-6a37-48a0-84de-3dc1c043dc7a";
+
 before(async () => {
   const [ownerWithShop] = await db
     .select({
@@ -51,7 +53,12 @@ before(async () => {
     })
     .from(profiles)
     .innerJoin(shops, eq(shops.organizationId, profiles.organizationId))
-    .where(eq(profiles.role, "OWNER"))
+    .where(
+      and(
+        eq(profiles.role, "OWNER"),
+        eq(profiles.organizationId, DEMO_VISION_CARE_ORG_ID)
+      )
+    )
     .limit(1);
 
   assert.ok(ownerWithShop?.organizationId);

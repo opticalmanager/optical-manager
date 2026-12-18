@@ -19,9 +19,16 @@ export interface EvaLlmToolSchemaDef {
   inputSchema: z.ZodTypeAny;
 }
 
+export interface EvaInlineAttachment {
+  mimeType: string;
+  base64Data: string;
+  fileName: string;
+}
+
 export interface EvaLlmMessage {
   role: "user" | "assistant" | "tool";
   content?: string;
+  inlineAttachments?: EvaInlineAttachment[];
   toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
   toolResponse?: { name: string; response: unknown };
 }
@@ -150,9 +157,21 @@ function toGeminiContents(messages: EvaLlmMessage[]): Content[] {
   const contents: Content[] = [];
   for (const msg of messages) {
     if (msg.role === "user") {
+      const parts: Part[] = [];
+      if (msg.inlineAttachments && msg.inlineAttachments.length > 0) {
+        for (const att of msg.inlineAttachments) {
+          parts.push({
+            inlineData: {
+              mimeType: att.mimeType,
+              data: att.base64Data,
+            },
+          });
+        }
+      }
+      parts.push({ text: msg.content || "" });
       contents.push({
         role: "user",
-        parts: [{ text: msg.content || "" }],
+        parts,
       });
     } else if (msg.role === "assistant") {
       const parts: Part[] = [];

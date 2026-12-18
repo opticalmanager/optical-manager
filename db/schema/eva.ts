@@ -14,8 +14,24 @@ import { sql } from "drizzle-orm";
 import { organizations } from "./organizations";
 import { profiles } from "./profiles";
 import { shops } from "./shops";
+import type { ExtractedBillData } from "@/types/bill-scan";
 
 export type EvaMessageRole = "user" | "assistant" | "tool";
+export type EvaAttachmentCategory = "image" | "pdf" | "spreadsheet";
+
+export interface EvaParsedSheet {
+  name: string;
+  headers: string[];
+  totalRows: number;
+  truncated: boolean;
+  previewRows: Array<Record<string, string | number | boolean | null>>;
+  rows: Array<Record<string, string | number | boolean | null>>;
+}
+
+export interface EvaParsedSpreadsheet {
+  sheetNames: string[];
+  sheets: EvaParsedSheet[];
+}
 export type EvaAuditStatus = "success" | "error" | "denied";
 export type EvaRiskTier = "tier_1_low" | "tier_2_high";
 export type EvaPendingActionStatus =
@@ -114,6 +130,7 @@ export const evaMessages = pgTable(
     role: varchar("role", { length: 20 }).$type<EvaMessageRole>().notNull(),
     content: text("content").notNull(),
     structuredBlocks: jsonb("structured_blocks").$type<EvaStructuredBlock[] | null>(),
+    attachmentIds: jsonb("attachment_ids").$type<string[] | null>(),
     toolCallsMeta: jsonb("tool_calls_meta").$type<EvaToolCallMeta[] | null>(),
     tokenUsage: jsonb("token_usage").$type<EvaTokenUsage | null>(),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -241,10 +258,56 @@ export const evaAuditLogs = pgTable(
   })
 );
 
+export const evaAttachments = pgTable(
+  "eva_attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    ownerUserId: uuid("owner_user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").references(() => evaConversations.id, {
+      onDelete: "cascade",
+    }),
+    messageId: uuid("message_id").references(() => evaMessages.id, {
+      onDelete: "set null",
+    }),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    mimeType: varchar("mime_type", { length: 120 }).notNull(),
+    fileCategory: varchar("file_category", { length: 20 })
+      .$type<EvaAttachmentCategory>()
+      .notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    ephemeralBase64: text("ephemeral_base64"),
+    parsedSpreadsheet: jsonb("parsed_spreadsheet").$type<EvaParsedSpreadsheet | null>(),
+    extractedBillCache: jsonb("extracted_bill_cache").$type<ExtractedBillData | null>(),
+    expiresAt: timestamp("expires_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '24 hours'`),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    orgIdx: index("eva_attachments_org_idx").on(table.organizationId),
+    orgOwnerConvCreatedIdx: index("eva_attachments_org_owner_conv_created_idx").on(
+      table.organizationId,
+      table.ownerUserId,
+      table.conversationId,
+      table.createdAt.desc()
+    ),
+    expiresIdx: index("eva_attachments_expires_idx").on(table.expiresAt),
+  })
+);
+
 export type EvaConversation = typeof evaConversations.$inferSelect;
 export type NewEvaConversation = typeof evaConversations.$inferInsert;
 export type EvaMessage = typeof evaMessages.$inferSelect;
 export type NewEvaMessage = typeof evaMessages.$inferInsert;
+export type EvaAttachment = typeof evaAttachments.$inferSelect;
+export type NewEvaAttachment = typeof evaAttachments.$inferInsert;
 export type EvaPendingAction = typeof evaPendingActions.$inferSelect;
 export type NewEvaPendingAction = typeof evaPendingActions.$inferInsert;
 export type EvaAuditLog = typeof evaAuditLogs.$inferSelect;

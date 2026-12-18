@@ -2,6 +2,7 @@ import type { EvaAnyToolDefinition } from "@/eva/tools/types";
 import type { EvaAnyWriteToolDefinition, EvaWriteDomain } from "@/eva/tools/writes/types";
 import { EVA_TOOLS } from "@/eva/tools";
 import { resolveCrmEntityTool } from "@/eva/tools/resolvers/resolveTools";
+import { inspectAttachmentRowsTool } from "@/eva/tools/reads/inspectAttachmentRows";
 import { EVA_WRITE_TOOLS } from "@/eva/tools/writes";
 
 export type EvaDomainKey =
@@ -26,6 +27,7 @@ const DOMAIN_KEYWORDS: Record<EvaDomainKey, string[]> = {
 export const ALL_READ_TOOLS: EvaAnyToolDefinition[] = [
   ...EVA_TOOLS,
   resolveCrmEntityTool,
+  inspectAttachmentRowsTool,
 ];
 
 export type EvaRoutedTool = EvaAnyToolDefinition | EvaAnyWriteToolDefinition;
@@ -66,6 +68,7 @@ export function classifyDomains(userMessage: string): EvaDomainKey[] {
  */
 export function routeToolsForTurn(params: {
   userMessage: string;
+  hasSpreadsheetAttachments?: boolean;
   readTools?: EvaAnyToolDefinition[];
   writeTools?: EvaAnyWriteToolDefinition[];
 }): {
@@ -81,6 +84,9 @@ export function routeToolsForTurn(params: {
   const writeTools = params.writeTools ?? EVA_WRITE_TOOLS;
 
   const alwaysIncluded = new Set(["list_organization_shops", "resolve_crm_entity"]);
+  if (params.hasSpreadsheetAttachments) {
+    alwaysIncluded.add("inspect_attachment_rows");
+  }
 
   const selectedReads = readTools.filter(
     (t) => alwaysIncluded.has(t.name) || domainSet.has(t.domain)

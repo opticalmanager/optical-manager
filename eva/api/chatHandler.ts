@@ -12,6 +12,17 @@ import {
   getEvaConversationById,
   listEvaMessages,
 } from "@/eva/repositories/evaStorage";
+import {
+  attachToConversationMessage,
+  createAttachment,
+  purgeExpiredAttachmentBlobs,
+  type CreateAttachmentInput,
+} from "@/eva/repositories/evaAttachments";
+import {
+  AttachmentValidationError,
+  validateAttachmentBatch,
+} from "@/eva/attachments/validator";
+import { parseSpreadsheetBuffer } from "@/eva/attachments/spreadsheetParser";
 import { runEvaTurn } from "@/eva/orchestrator/runEvaTurn";
 import { checkEvaRateLimit } from "@/eva/rateLimit";
 import type { EvaLlmProvider } from "@/eva/llm/provider";
@@ -20,7 +31,12 @@ import type { EvaAnyToolDefinition } from "@/eva/tools/types";
 import type { EvaAuditWriter } from "@/eva/tools";
 import type { WriteToolRegistry } from "@/eva/tools/writes";
 import type { CommitEngineDeps } from "@/eva/executor/commitEngine";
-import type { EvaMessage, EvaPendingAction } from "@/db/schema";
+import type {
+  EvaAttachment,
+  EvaMessage,
+  EvaPendingAction,
+  EvaStructuredBlock,
+} from "@/db/schema";
 
 const chatBodySchema = z
   .object({
@@ -52,6 +68,7 @@ export interface EvaChatHandlerDeps {
   bypassPersistence?: boolean;
   loadHistory?: () => Promise<EvaMessage[]>;
   loadPendingActions?: () => Promise<EvaPendingAction[]>;
+  attachmentCreator?: (input: CreateAttachmentInput) => Promise<EvaAttachment>;
 }
 
 export async function handleEvaChatPost(
@@ -90,40 +107,205 @@ export async function handleEvaChatPost(
     );
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON request body.", code: "INVALID_JSON" },
-      { status: 400 }
-    );
+  const contentType = (request.headers.get("content-type") || "").toLowerCase();
+  let reqConversationId: string | undefined;
+  let message = "";
+  let shopScopeId: string | null | undefined;
+  let rawUploadedFiles: Array<{
+    fileName: string;
+    mimeType?: string | null;
+    buffer: Buffer;
+  }> = [];
+
+  if (contentType.includes("multipart/form-data")) {
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid multipart/form-data payload.", code: "INVALID_FORM_DATA" },
+        { status: 400 }
+      );
+    }
+
+    const rawConvId = formData.get("conversationId");
+    const rawMsg = formData.get("message");
+    const rawScope = formData.get("shopScopeId");
+
+    reqConversationId =
+      typeof rawConvId === "string" && rawConvId.trim()
+        ? rawConvId.trim()
+        : undefined;
+    shopScopeId =
+      typeof rawScope === "string" && rawScope.trim()
+        ? rawScope.trim()
+        : undefined;
+
+    const fileEntries = [
+      ...formData.getAll("files"),
+      ...formData.getAll("files[]"),
+      ...formData.getAll("file"),
+    ].filter((v): v is File => typeof File !== "undefined" && v instanceof File);
+
+    for (const file of fileEntries) {
+      const ab = await file.arrayBuffer();
+      rawUploadedFiles.push({
+        fileName: file.name || "attachment",
+        mimeType: file.type || null,
+        buffer: Buffer.from(ab),
+      });
+    }
+
+    const textMsg = typeof rawMsg === "string" ? rawMsg.trim() : "";
+    message =
+      textMsg ||
+      (rawUploadedFiles.length > 0
+        ? `Please inspect the attached file${rawUploadedFiles.length > 1 ? "s" : ""}.`
+        : "");
+
+    const parsedMeta = chatBodySchema.safeParse({
+      ...(reqConversationId ? { conversationId: reqConversationId } : {}),
+      message,
+      ...(shopScopeId !== undefined ? { shopScopeId } : {}),
+    });
+    if (!parsedMeta.success) {
+      return NextResponse.json(
+        {
+          error: parsedMeta.error.issues[0]?.message || "Invalid chat request.",
+          code: "INVALID_REQUEST",
+        },
+        { status: 400 }
+      );
+    }
+  } else {
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON request body.", code: "INVALID_JSON" },
+        { status: 400 }
+      );
+    }
+
+    const parsedBody = chatBodySchema.safeParse(rawBody);
+    if (!parsedBody.success) {
+      const issue = parsedBody.error.issues[0];
+      return NextResponse.json(
+        {
+          error: issue?.message || "Invalid chat request payload.",
+          code: "INVALID_REQUEST",
+        },
+        { status: 400 }
+      );
+    }
+
+    reqConversationId = parsedBody.data.conversationId;
+    message = parsedBody.data.message;
+    shopScopeId = parsedBody.data.shopScopeId;
   }
 
-  const parsedBody = chatBodySchema.safeParse(rawBody);
-  if (!parsedBody.success) {
-    const issue = parsedBody.error.issues[0];
-    return NextResponse.json(
-      {
-        error: issue?.message || "Invalid chat request payload.",
-        code: "INVALID_REQUEST",
-      },
-      { status: 400 }
-    );
-  }
-
-  const { conversationId: reqConversationId, message, shopScopeId } = parsedBody.data;
   const scope = {
     organizationId: trustedContext.organizationId,
     ownerUserId: trustedContext.ownerUserId,
   };
 
+  // Validate & parse uploaded attachments before starting SSE stream
+  const preparedAttachments: EvaAttachment[] = [];
+  if (rawUploadedFiles.length > 0) {
+    try {
+      const validated = validateAttachmentBatch(rawUploadedFiles);
+      for (const item of validated) {
+        const parsedSheet =
+          item.fileCategory === "spreadsheet"
+            ? parseSpreadsheetBuffer(item.buffer, item.fileName)
+            : null;
+        const base64Str =
+          item.fileCategory === "image" || item.fileCategory === "pdf"
+            ? item.buffer.toString("base64")
+            : null;
+
+        if (!deps?.bypassPersistence || deps?.attachmentCreator) {
+          const createFn = deps?.attachmentCreator ?? createAttachment;
+          const savedAtt = await createFn({
+            ...scope,
+            conversationId: reqConversationId ?? null,
+            fileName: item.fileName,
+            mimeType: item.mimeType,
+            fileCategory: item.fileCategory,
+            sizeBytes: item.sizeBytes,
+            ephemeralBase64: base64Str,
+            parsedSpreadsheet: parsedSheet,
+          });
+          preparedAttachments.push(savedAtt);
+        } else {
+          preparedAttachments.push({
+            id: crypto.randomUUID(),
+            organizationId: scope.organizationId,
+            ownerUserId: scope.ownerUserId,
+            conversationId: reqConversationId ?? null,
+            messageId: null,
+            fileName: item.fileName,
+            mimeType: item.mimeType,
+            fileCategory: item.fileCategory,
+            sizeBytes: item.sizeBytes,
+            ephemeralBase64: base64Str,
+            parsedSpreadsheet: parsedSheet,
+            extractedBillCache: null,
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            createdAt: new Date(),
+          });
+        }
+      }
+    } catch (err: unknown) {
+      if (err instanceof AttachmentValidationError) {
+        return NextResponse.json(
+          { error: err.message, code: err.code },
+          { status: err.statusCode }
+        );
+      }
+      return NextResponse.json(
+        { error: "Failed to process uploaded attachments.", code: "ATTACHMENT_ERROR" },
+        { status: 400 }
+      );
+    }
+  }
+
   let activeConversationId = reqConversationId || "";
-  let conversationTitle = deriveConversationTitle(message);
+  let conversationTitle = deriveConversationTitle(
+    rawUploadedFiles.length > 0 && message.startsWith("Please inspect the attached")
+      ? rawUploadedFiles[0].fileName
+      : message
+  );
   let activeShopScopeId: string | null = shopScopeId ?? null;
   let isNewConversation = false;
 
+  const attachmentBlocks: EvaStructuredBlock[] =
+    preparedAttachments.length > 0
+      ? [
+          {
+            type: "callout",
+            title: "Attached Files",
+            data: {
+              attachments: preparedAttachments.map((a) => ({
+                id: a.id,
+                fileName: a.fileName,
+                mimeType: a.mimeType,
+                fileCategory: a.fileCategory,
+                sizeBytes: a.sizeBytes,
+                sheetSummary: a.parsedSpreadsheet
+                  ? `${a.parsedSpreadsheet.sheets[0]?.totalRows ?? 0} rows`
+                  : undefined,
+              })),
+            },
+          },
+        ]
+      : [];
+
   if (!deps?.bypassPersistence) {
+    // Non-blocking cleanup of expired attachment blobs
+    void purgeExpiredAttachmentBlobs(scope).catch(() => {});
+
     try {
       if (reqConversationId) {
         const existing = await getEvaConversationById({
@@ -152,12 +334,26 @@ export async function handleEvaChatPost(
         isNewConversation = true;
       }
 
-      await appendEvaMessage({
+      const savedUserMsg = await appendEvaMessage({
         ...scope,
         conversationId: activeConversationId,
         role: "user",
         content: message,
+        structuredBlocks: attachmentBlocks.length > 0 ? attachmentBlocks : null,
+        attachmentIds:
+          preparedAttachments.length > 0
+            ? preparedAttachments.map((a) => a.id)
+            : null,
       });
+
+      if (preparedAttachments.length > 0) {
+        await attachToConversationMessage({
+          ...scope,
+          attachmentIds: preparedAttachments.map((a) => a.id),
+          conversationId: activeConversationId,
+          messageId: savedUserMsg.id,
+        });
+      }
     } catch (err: unknown) {
       const msg =
         err instanceof Error && err.message.includes("shopScopeId")
@@ -169,7 +365,8 @@ export async function handleEvaChatPost(
       );
     }
   } else {
-    activeConversationId = reqConversationId || "00000000-0000-4000-8000-000000000001";
+    activeConversationId =
+      reqConversationId || "00000000-0000-4000-8000-000000000001";
     isNewConversation = !reqConversationId;
   }
 
@@ -184,6 +381,12 @@ export async function handleEvaChatPost(
           conversationId: activeConversationId,
           title: conversationTitle,
           isNewConversation,
+          attachments: preparedAttachments.map((a) => ({
+            id: a.id,
+            fileName: a.fileName,
+            fileCategory: a.fileCategory,
+            sizeBytes: a.sizeBytes,
+          })),
         });
 
         const turnOutput = await runEvaTurn({
@@ -191,6 +394,7 @@ export async function handleEvaChatPost(
           conversationId: activeConversationId,
           userMessage: message,
           shopScopeId: activeShopScopeId,
+          currentAttachments: preparedAttachments,
           provider: deps?.provider,
           loadDirectory: deps?.loadDirectory,
           toolRegistryOverride: deps?.toolRegistryOverride,
