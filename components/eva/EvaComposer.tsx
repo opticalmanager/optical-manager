@@ -5,7 +5,6 @@ import {
   AlertCircle,
   ArrowUp,
   Building2,
-  Check,
   FileSpreadsheet,
   FileText,
   Mic,
@@ -162,12 +161,12 @@ export function EvaComposer({
     },
     () => {
       try {
-        return localStorage.getItem("eva:voice-autosend") === "true";
+        return localStorage.getItem("eva:voice-autosend") !== "false";
       } catch {
-        return false;
+        return true;
       }
     },
-    () => false
+    () => true
   );
 
   const toggleAutoSendVoice = () => {
@@ -191,17 +190,18 @@ export function EvaComposer({
     stopAndTranscribe,
     cancelRecording,
   } = useEvaVoiceDictation({
-    onTranscript: (transcript) => {
+    onTranscript: (transcript, forceSend) => {
       const trimmed = transcript.trim();
       if (!trimmed) return;
       const combined = inputText.trim()
         ? `${inputText.trimEnd()} ${trimmed}`
         : trimmed;
-      onInputChange(combined);
 
-      if (autoSendVoice) {
+      if (forceSend || autoSendVoice) {
+        onInputChange("");
         onSend(combined);
       } else {
+        onInputChange(combined);
         window.setTimeout(() => {
           textareaRef.current?.focus();
         }, 20);
@@ -219,11 +219,14 @@ export function EvaComposer({
       if (e.key === "Escape") {
         e.preventDefault();
         cancelRecording();
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        stopAndTranscribe(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [voiceState, cancelRecording]);
+  }, [voiceState, cancelRecording, stopAndTranscribe]);
 
   useEffect(() => {
     return () => {
@@ -401,11 +404,7 @@ export function EvaComposer({
             <div className="flex items-center gap-2.5 sm:gap-3 py-1 px-1">
               <div className="flex items-center gap-2 shrink-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-                <span
-                  className={`font-mono text-xs font-semibold tabular-nums ${
-                    elapsedSeconds >= 50 ? "text-rose-600" : "text-slate-700"
-                  }`}
-                >
+                <span className="font-mono text-xs font-semibold tabular-nums text-slate-700">
                   {formatTimer(elapsedSeconds)}
                 </span>
               </div>
@@ -443,12 +442,12 @@ export function EvaComposer({
 
                 <button
                   type="button"
-                  onClick={stopAndTranscribe}
-                  title="Finish & transcribe"
-                  aria-label="Finish and transcribe voice"
+                  onClick={() => stopAndTranscribe(true)}
+                  title="Send to Eva (Enter)"
+                  aria-label="Transcribe and send to Eva"
                   className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition-colors cursor-pointer"
                 >
-                  <Check className="w-4 h-4" />
+                  <ArrowUp className="w-4 h-4" />
                 </button>
               </div>
             </div>

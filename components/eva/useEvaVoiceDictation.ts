@@ -9,9 +9,12 @@ export type EvaVoiceState =
   | "transcribing"
   | "error";
 
-export const MAX_VOICE_SECONDS = 60;
+export const MAX_VOICE_SECONDS = 45;
 const MIN_SPEECH_DURATION_MS = 600;
 const SILENCE_PEAK_RMS_THRESHOLD = 0.012;
+const SPEECH_ACTIVE_RMS_THRESHOLD = 0.018;
+const INITIAL_SILENCE_CUTOFF_MS = 9_000;
+const TRAILING_SILENCE_CUTOFF_MS = 5_500;
 const TARGET_SAMPLE_RATE = 16_000;
 
 function writeWavString(view: DataView, offset: number, str: string) {
@@ -112,7 +115,7 @@ async function decodeAndResampleTo16kMono(blob: Blob): Promise<{
 export type EvaMicPermissionState = "unknown" | "prompt" | "granted" | "denied";
 
 export interface UseEvaVoiceDictationOptions {
-  onTranscript: (text: string) => void;
+  onTranscript: (text: string, forceSend: boolean) => void;
   languageHint?: "auto" | "en" | "hi";
 }
 
@@ -146,6 +149,9 @@ export function useEvaVoiceDictation({
   const timerRef = useRef<number | null>(null);
   const startedAtRef = useRef<number>(0);
   const livePeakRmsRef = useRef<number>(0);
+  const hasSpokenRef = useRef<boolean>(false);
+  const lastSpeechAtRef = useRef<number>(0);
+  const forceSendRef = useRef<boolean>(true);
   const lastLevelUpdateRef = useRef<number>(0);
   const cancelledRef = useRef<boolean>(false);
   const transcribeAbortRef = useRef<AbortController | null>(null);
@@ -218,9 +224,10 @@ export function useEvaVoiceDictation({
     };
   }, [cleanupHardware, isSupported]);
 
-  const stopAndTranscribe = useCallback(() => {
+  const stopAndTranscribe = useCallback((forceSend = true) => {
     if (recorderRef.current && recorderRef.current.state === "recording") {
       cancelledRef.current = false;
+      forceSendRef.current = forceSend;
       recorderRef.current.stop();
     }
   }, []);
@@ -254,6 +261,9 @@ export function useEvaVoiceDictation({
     setElapsedSeconds(0);
     cancelledRef.current = false;
     livePeakRmsRef.current = 0;
+    hasSpokenRef.current = false;
+    lastSpeechAtRef.current = 0;
+    forceSendRef.current = true;
     chunksRef.current = [];
 
     // Pre-check Permissions API when available so denied state gives clear recovery instructions
@@ -412,7 +422,7 @@ export function useEvaVoiceDictation({
           }
 
           setVoiceState("idle");
-          onTranscript(clean);
+          onTranscript(clean, forceSendRef.current);
         } catch (err: unknown) {
           if (err instanceof DOMException && err.name === "AbortError") {
             setVoiceState("idle");
@@ -430,6 +440,7 @@ export function useEvaVoiceDictation({
       };
 
       startedAtRef.current = Date.now();
+      lastSpeechAtRef.current = startedAtRef.current;
       setVoiceState("recording");
       recorder.start(250);
 
@@ -452,6 +463,10 @@ export function useEvaVoiceDictation({
         if (rms > livePeakRmsRef.current) {
           livePeakRmsRef.current = rms;
         }
+        if (rms >= SPEECH_ACTIVE_RMS_THRESHOLD) {
+          hasSpokenRef.current = true;
+          lastSpeechAtRef.current = Date.now();
+        }
 
         const now = performance.now();
         if (now - lastLevelUpdateRef.current >= 66) {
@@ -464,12 +479,29 @@ export function useEvaVoiceDictation({
       };
       rafRef.current = requestAnimationFrame(updateAnalyser);
 
-      // 1-second timer + 60s hard cap
+      // Timer + silent production token-saving auto-cutoff guards
       timerRef.current = window.setInterval(() => {
-        const secs = Math.floor((Date.now() - startedAtRef.current) / 1000);
+        const nowMs = Date.now();
+        const elapsedMs = nowMs - startedAtRef.current;
+        const secs = Math.floor(elapsedMs / 1000);
         setElapsedSeconds(Math.min(MAX_VOICE_SECONDS, secs));
+
+        if (!hasSpokenRef.current && elapsedMs >= INITIAL_SILENCE_CUTOFF_MS) {
+          cancelRecording();
+          setVoiceNotice("No speech detected");
+          return;
+        }
+
+        if (
+          hasSpokenRef.current &&
+          nowMs - lastSpeechAtRef.current >= TRAILING_SILENCE_CUTOFF_MS
+        ) {
+          stopAndTranscribe(true);
+          return;
+        }
+
         if (secs >= MAX_VOICE_SECONDS) {
-          stopAndTranscribe();
+          stopAndTranscribe(true);
         }
       }, 250);
     } catch (err: unknown) {
@@ -506,6 +538,7 @@ export function useEvaVoiceDictation({
       setVoiceState("error");
     }
   }, [
+    cancelRecording,
     cleanupHardware,
     isSupported,
     languageHint,
