@@ -14,6 +14,9 @@ import { getInventoryOverviewTool } from "@/eva/tools/getInventoryOverview";
 import { searchOrdersTool } from "@/eva/tools/searchOrders";
 import { getCustomerInsightsTool } from "@/eva/tools/getCustomerInsights";
 import { compareShopsPerformanceTool } from "@/eva/tools/compareShopsPerformance";
+import { getGstHsnReportTool } from "@/eva/tools/reads/getGstHsnReport";
+import { getProfitMarginReportTool } from "@/eva/tools/reads/getProfitMarginReport";
+import { getDeadStockAndAgingReportTool } from "@/eva/tools/reads/getDeadStockAndAgingReport";
 
 export const EVA_TOOLS: EvaAnyToolDefinition[] = [
   listOrganizationShopsTool,
@@ -22,6 +25,9 @@ export const EVA_TOOLS: EvaAnyToolDefinition[] = [
   searchOrdersTool,
   getCustomerInsightsTool,
   compareShopsPerformanceTool,
+  getGstHsnReportTool,
+  getProfitMarginReportTool,
+  getDeadStockAndAgingReportTool,
 ];
 
 const TOOL_MAP = new Map<string, EvaAnyToolDefinition>(

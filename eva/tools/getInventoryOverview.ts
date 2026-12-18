@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { db } from "@/lib/drizzle";
 import { inventory, shops } from "@/db/schema";
-import { eq, and, inArray, or, ilike, lte, asc } from "drizzle-orm";
+import { eq, and, lte, ilike, or, inArray, asc, sql } from "drizzle-orm";
 import { resolveScopedShopIds } from "@/eva/security/contextGuard";
 import {
+  EVA_MAX_DETAIL_ROWS,
   capDetailRows,
   formatInr,
   strictNoTenantFields,
@@ -12,7 +13,7 @@ import {
 
 const getInventoryOverviewInputSchema = strictNoTenantFields({
   shopIds: z.array(z.string().uuid()).max(50).optional(),
-  searchQuery: z.string().trim().max(100).optional(),
+  searchQuery: z.string().trim().max(120).optional(),
   category: z.string().trim().max(50).optional(),
   lowStockOnly: z.boolean().optional(),
 });
@@ -23,7 +24,7 @@ export const getInventoryOverviewTool: EvaToolDefinition<
   name: "get_inventory_overview",
   domain: "inventory",
   description:
-    "Summarizes stock levels, low-stock and out-of-stock alerts, stock valuation, and category breakdown across branches.",
+    "Inspects stock levels, low-stock and out-of-stock alerts, stock valuation, and category breakdowns across shops.",
   inputSchema: getInventoryOverviewInputSchema,
   async execute(input, trustedContext) {
     const scopedShopIds = await resolveScopedShopIds(trustedContext, input.shopIds);
@@ -31,7 +32,7 @@ export const getInventoryOverviewTool: EvaToolDefinition<
       return {
         summaryText: "No shops are registered in this organization.",
         metrics: [],
-        summaryTotals: { activeSkus: 0, totalUnits: 0 } as Record<string, string | number>,
+        summaryTotals: { matchingSkus: 0, totalUnits: 0 } as Record<string, string | number>,
         totalCount: 0,
         truncated: false,
       };
@@ -65,7 +66,9 @@ export const getInventoryOverviewTool: EvaToolDefinition<
       }
     }
 
-    const [shopRows, itemRows] = await Promise.all([
+    const whereClause = and(...conditions);
+
+    const [shopRows, aggRows, itemRows] = await Promise.all([
       db
         .select({ id: shops.id, name: shops.name })
         .from(shops)
@@ -77,47 +80,48 @@ export const getInventoryOverviewTool: EvaToolDefinition<
         ),
       db
         .select({
-          id: inventory.id,
+          matchingSkus: sql<number>`COUNT(*)::int`,
+          totalUnits: sql<number>`COALESCE(SUM(${inventory.quantity}), 0)::int`,
+          outOfStockCount: sql<number>`COUNT(*) FILTER (WHERE ${inventory.quantity} <= 0)::int`,
+          lowStockCount: sql<number>`COUNT(*) FILTER (WHERE ${inventory.quantity} > 0 AND ${inventory.quantity} <= ${inventory.minQuantity})::int`,
+          stockValueCost: sql<number>`COALESCE(SUM(CASE WHEN ${inventory.quantity} > 0 THEN ${inventory.quantity} * COALESCE(${inventory.costPrice}, 0) ELSE 0 END), 0)::float8`,
+          stockValueMrp: sql<number>`COALESCE(SUM(CASE WHEN ${inventory.quantity} > 0 THEN ${inventory.quantity} * COALESCE(${inventory.price}, 0) ELSE 0 END), 0)::float8`,
+        })
+        .from(inventory)
+        .where(whereClause),
+      db
+        .select({
           shopId: inventory.shopId,
           productCode: inventory.productCode,
           name: inventory.name,
           brand: inventory.brand,
-          model: inventory.model,
           category: inventory.category,
           quantity: inventory.quantity,
           minQuantity: inventory.minQuantity,
           price: inventory.price,
-          costPrice: inventory.costPrice,
         })
         .from(inventory)
-        .where(and(...conditions))
-        .orderBy(asc(inventory.quantity), asc(inventory.name)),
+        .where(whereClause)
+        .orderBy(asc(inventory.quantity), asc(inventory.name))
+        .limit(EVA_MAX_DETAIL_ROWS + 1),
     ]);
 
     const shopNameMap = new Map(shopRows.map((s) => [s.id, s.name]));
+    const agg = aggRows[0] ?? {
+      matchingSkus: 0,
+      totalUnits: 0,
+      outOfStockCount: 0,
+      lowStockCount: 0,
+      stockValueCost: 0,
+      stockValueMrp: 0,
+    };
 
-    let totalUnits = 0;
-    let lowStockCount = 0;
-    let outOfStockCount = 0;
-    let stockValueCost = 0;
-    let stockValueMrp = 0;
-    const categoryTotals: Record<string, number> = {};
-
-    for (const item of itemRows) {
-      const qty = Number(item.quantity || 0);
-      const minQty = Number(item.minQuantity || 0);
-      totalUnits += qty;
-      if (qty <= 0) {
-        outOfStockCount += 1;
-      } else if (qty <= minQty) {
-        lowStockCount += 1;
-      }
-      if (qty > 0) {
-        stockValueCost += qty * Number(item.costPrice || 0);
-        stockValueMrp += qty * Number(item.price || 0);
-      }
-      categoryTotals[item.category] = (categoryTotals[item.category] || 0) + qty;
-    }
+    const matchingSkus = Number(agg.matchingSkus || 0);
+    const totalUnits = Number(agg.totalUnits || 0);
+    const lowStockCount = Number(agg.lowStockCount || 0);
+    const outOfStockCount = Number(agg.outOfStockCount || 0);
+    const stockValueCost = Number(agg.stockValueCost || 0);
+    const stockValueMrp = Number(agg.stockValueMrp || 0);
 
     const detailRows = itemRows.map((item) => ({
       productCode: item.productCode || "-",
@@ -133,13 +137,13 @@ export const getInventoryOverviewTool: EvaToolDefinition<
     const capped = capDetailRows(detailRows);
 
     return {
-      summaryText: `Inventory overview: ${itemRows.length} matching SKU(s) (${totalUnits} total units). ${lowStockCount} low-stock and ${outOfStockCount} out-of-stock item(s).`,
+      summaryText: `Inventory overview: ${matchingSkus} matching SKU(s) (${totalUnits} total units). ${lowStockCount} low-stock and ${outOfStockCount} out-of-stock item(s).`,
       metrics: [
-        { label: "Matching SKUs", value: itemRows.length },
+        { label: "Matching SKUs", value: matchingSkus },
         { label: "Total Units", value: totalUnits },
         { label: "Low Stock", value: lowStockCount },
         { label: "Out of Stock", value: outOfStockCount },
-        { label: "Stock Value (Cost)", value: formatInr(stockValueCost) },
+        { label: "MRP Value", value: formatInr(stockValueMrp) },
       ],
       table: {
         columns: [
@@ -155,15 +159,15 @@ export const getInventoryOverviewTool: EvaToolDefinition<
         rows: capped.rows,
       },
       summaryTotals: {
-        activeSkus: itemRows.length,
+        matchingSkus,
         totalUnits,
         lowStockCount,
         outOfStockCount,
         stockValueCost: Number(stockValueCost.toFixed(2)),
         stockValueMrp: Number(stockValueMrp.toFixed(2)),
       },
-      totalCount: capped.totalCount,
-      truncated: capped.truncated,
+      totalCount: matchingSkus,
+      truncated: matchingSkus > EVA_MAX_DETAIL_ROWS || capped.truncated,
     };
   },
 };

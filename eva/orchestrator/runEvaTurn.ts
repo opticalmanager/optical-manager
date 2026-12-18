@@ -70,6 +70,9 @@ const TOOL_STATUS_LABELS: Record<string, string> = {
   compare_shops_performance: "Comparing branch performance...",
   scan_purchase_bill_attachment: "Scanning purchase bill with AI...",
   inspect_attachment_rows: "Reading spreadsheet rows...",
+  get_gst_hsn_report: "Computing GST & HSN reconciliation...",
+  get_profit_margin_report: "Calculating revenue, COGS & margins...",
+  get_dead_stock_and_aging_report: "Scanning slow-moving & dead stock...",
 };
 
 function buildStructuredBlocksFromToolResult(

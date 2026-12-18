@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { db } from "@/lib/drizzle";
 import { customers, invoices, prescriptions, shops } from "@/db/schema";
-import { eq, and, ne, isNull, inArray, or, ilike } from "drizzle-orm";
+import { eq, and, ne, isNull, ilike, or, inArray, sql, desc } from "drizzle-orm";
 import { resolveScopedShopIds } from "@/eva/security/contextGuard";
 import {
+  EVA_MAX_DETAIL_ROWS,
   capDetailRows,
   formatInr,
   maskPersonName,
@@ -14,8 +15,8 @@ import {
 
 const getCustomerInsightsInputSchema = strictNoTenantFields({
   shopIds: z.array(z.string().uuid()).max(50).optional(),
-  query: z.string().trim().max(100).optional(),
-  minOrders: z.number().int().min(1).max(100).optional(),
+  searchQuery: z.string().trim().max(120).optional(),
+  minOrders: z.number().int().min(1).max(1000).optional(),
 });
 
 export const getCustomerInsightsTool: EvaToolDefinition<
@@ -24,7 +25,7 @@ export const getCustomerInsightsTool: EvaToolDefinition<
   name: "get_customer_insights",
   domain: "customers",
   description:
-    "Provides customer counts, repeat buyer metrics, store credit totals, and PII-masked customer lookup by name or phone.",
+    "Returns customer totals, repeat buyer counts, store credit, and privacy-masked customer profiles with order/prescription counts.",
   inputSchema: getCustomerInsightsInputSchema,
   async execute(input, trustedContext) {
     const scopedShopIds = await resolveScopedShopIds(trustedContext, input.shopIds);
@@ -32,7 +33,7 @@ export const getCustomerInsightsTool: EvaToolDefinition<
       return {
         summaryText: "No shops are registered in this organization.",
         metrics: [],
-        summaryTotals: { totalCustomers: 0, repeatCustomers: 0 } as Record<string, string | number>,
+        summaryTotals: { totalCustomers: 0 } as Record<string, string | number>,
         totalCount: 0,
         truncated: false,
       };
@@ -43,8 +44,8 @@ export const getCustomerInsightsTool: EvaToolDefinition<
       inArray(customers.shopId, scopedShopIds),
     ];
 
-    if (input.query?.trim()) {
-      const q = `%${input.query.trim()}%`;
+    if (input.searchQuery?.trim()) {
+      const q = `%${input.searchQuery.trim()}%`;
       const cond = or(
         ilike(customers.fullName, q),
         ilike(customers.phone, q),
@@ -53,7 +54,42 @@ export const getCustomerInsightsTool: EvaToolDefinition<
       if (cond) customerConditions.push(cond);
     }
 
-    const [shopRows, customerRows, invoiceRows, rxRows] = await Promise.all([
+    const customerWhere = and(...customerConditions);
+
+    const invStatsSq = db
+      .select({
+        customerId: invoices.customerId,
+        orderCount: sql<number>`COUNT(*)::int`.as("order_count"),
+        totalSpend: sql<number>`COALESCE(SUM(${invoices.total}), 0)::float8`.as("total_spend"),
+      })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.organizationId, trustedContext.organizationId),
+          inArray(invoices.shopId, scopedShopIds),
+          isNull(invoices.deletedAt),
+          ne(invoices.status, "CANCELLED")
+        )
+      )
+      .groupBy(invoices.customerId)
+      .as("inv_stats");
+
+    const rxStatsSq = db
+      .select({
+        customerId: prescriptions.customerId,
+        rxCount: sql<number>`COUNT(*)::int`.as("rx_count"),
+      })
+      .from(prescriptions)
+      .where(
+        and(
+          eq(prescriptions.organizationId, trustedContext.organizationId),
+          inArray(prescriptions.shopId, scopedShopIds)
+        )
+      )
+      .groupBy(prescriptions.customerId)
+      .as("rx_stats");
+
+    const [shopRows, summaryAggRows, detailRowsRaw] = await Promise.all([
       db
         .select({ id: shops.id, name: shops.name })
         .from(shops)
@@ -65,112 +101,82 @@ export const getCustomerInsightsTool: EvaToolDefinition<
         ),
       db
         .select({
-          id: customers.id,
-          shopId: customers.shopId,
+          totalCustomers: sql<number>`COUNT(*)::int`,
+          totalStoreCredit: sql<number>`COALESCE(SUM(${customers.storeCredit}), 0)::float8`,
+          repeatCustomers: sql<number>`COUNT(*) FILTER (WHERE COALESCE(${invStatsSq.orderCount}, 0) >= 2)::int`,
+        })
+        .from(customers)
+        .leftJoin(invStatsSq, eq(customers.id, invStatsSq.customerId))
+        .where(
+          input.minOrders
+            ? and(customerWhere, sql`COALESCE(${invStatsSq.orderCount}, 0) >= ${input.minOrders}`)
+            : customerWhere
+        ),
+      db
+        .select({
           registrationId: customers.registrationId,
           fullName: customers.fullName,
           phone: customers.phone,
+          shopId: customers.shopId,
           city: customers.city,
-          storeCredit: customers.storeCredit,
+          orderCount: sql<number>`COALESCE(${invStatsSq.orderCount}, 0)::int`,
+          totalSpend: sql<number>`COALESCE(${invStatsSq.totalSpend}, 0)::float8`,
+          rxCount: sql<number>`COALESCE(${rxStatsSq.rxCount}, 0)::int`,
         })
         .from(customers)
-        .where(and(...customerConditions)),
-      db
-        .select({
-          customerId: invoices.customerId,
-          total: invoices.total,
-        })
-        .from(invoices)
+        .leftJoin(invStatsSq, eq(customers.id, invStatsSq.customerId))
+        .leftJoin(rxStatsSq, eq(customers.id, rxStatsSq.customerId))
         .where(
-          and(
-            eq(invoices.organizationId, trustedContext.organizationId),
-            inArray(invoices.shopId, scopedShopIds),
-            isNull(invoices.deletedAt),
-            ne(invoices.status, "CANCELLED")
-          )
-        ),
-      db
-        .select({
-          customerId: prescriptions.customerId,
-          prescribedAt: prescriptions.prescribedAt,
-        })
-        .from(prescriptions)
-        .where(
-          and(
-            eq(prescriptions.organizationId, trustedContext.organizationId),
-            inArray(prescriptions.shopId, scopedShopIds)
-          )
-        ),
+          input.minOrders
+            ? and(customerWhere, sql`COALESCE(${invStatsSq.orderCount}, 0) >= ${input.minOrders}`)
+            : customerWhere
+        )
+        .orderBy(desc(sql`COALESCE(${invStatsSq.totalSpend}, 0)`))
+        .limit(EVA_MAX_DETAIL_ROWS + 1),
     ]);
 
     const shopNameMap = new Map(shopRows.map((s) => [s.id, s.name]));
-    const orderStatsMap = new Map<string, { count: number; spend: number }>();
-    for (const inv of invoiceRows) {
-      const curr = orderStatsMap.get(inv.customerId) || { count: 0, spend: 0 };
-      curr.count += 1;
-      curr.spend += Number(inv.total || 0);
-      orderStatsMap.set(inv.customerId, curr);
-    }
+    const summaryAgg = summaryAggRows[0] ?? {
+      totalCustomers: 0,
+      totalStoreCredit: 0,
+      repeatCustomers: 0,
+    };
 
-    const rxCountMap = new Map<string, number>();
-    for (const rx of rxRows) {
-      rxCountMap.set(rx.customerId, (rxCountMap.get(rx.customerId) || 0) + 1);
-    }
+    const totalCustomers = Number(summaryAgg.totalCustomers || 0);
+    const repeatCustomers = Number(summaryAgg.repeatCustomers || 0);
+    const totalStoreCredit = Number(summaryAgg.totalStoreCredit || 0);
 
-    let repeatCustomers = 0;
-    let totalStoreCredit = 0;
-
-    const enriched = customerRows
-      .map((c) => {
-        const stats = orderStatsMap.get(c.id) || { count: 0, spend: 0 };
-        const credit = Number(c.storeCredit || 0);
-        if (stats.count >= 2) repeatCustomers += 1;
-        totalStoreCredit += credit;
-        return {
-          regId: c.registrationId || "-",
-          customer: maskPersonName(c.fullName),
-          phone: maskPhoneNumber(c.phone),
-          branch: shopNameMap.get(c.shopId) || c.shopId,
-          city: c.city || "-",
-          orderCount: stats.count,
-          totalSpend: Number(stats.spend.toFixed(2)),
-          rxCount: rxCountMap.get(c.id) || 0,
-        };
-      })
-      .filter((row) => (input.minOrders ? row.orderCount >= input.minOrders : true))
-      .sort((a, b) => b.totalSpend - a.totalSpend);
+    const enriched = detailRowsRaw.map((c) => ({
+      regId: c.registrationId || "-",
+      customer: maskPersonName(c.fullName),
+      phone: maskPhoneNumber(c.phone),
+      branch: shopNameMap.get(c.shopId) || c.shopId,
+      city: c.city || "-",
+      orderCount: Number(c.orderCount || 0),
+      totalSpend: Number(Number(c.totalSpend || 0).toFixed(2)),
+      rxCount: Number(c.rxCount || 0),
+    }));
 
     const capped = capDetailRows(enriched);
 
     return {
-      summaryText: `Customer insights: ${enriched.length} matching customer(s), ${repeatCustomers} repeat buyer(s) (2+ invoices), and ${formatInr(totalStoreCredit)} in store credit.`,
+      summaryText: `Found ${totalCustomers} customer(s) (${repeatCustomers} repeat buyer(s) with 2+ orders). Total store credit: ${formatInr(totalStoreCredit)}.`,
       metrics: [
-        { label: "Matching Customers", value: enriched.length },
+        { label: "Customers", value: totalCustomers },
         { label: "Repeat Buyers", value: repeatCustomers },
-        { label: "Total Prescriptions", value: rxRows.length },
-        { label: "Total Store Credit", value: formatInr(totalStoreCredit) },
+        { label: "Store Credit", value: formatInr(totalStoreCredit) },
       ],
       table: {
-        columns: [
-          "regId",
-          "customer",
-          "phone",
-          "branch",
-          "city",
-          "orderCount",
-          "totalSpend",
-          "rxCount",
-        ],
+        columns: ["regId", "customer", "phone", "branch", "city", "orderCount", "totalSpend", "rxCount"],
         rows: capped.rows,
       },
       summaryTotals: {
-        totalCustomers: enriched.length,
+        totalCustomers,
         repeatCustomers,
-        totalPrescriptions: rxRows.length,
         totalStoreCredit: Number(totalStoreCredit.toFixed(2)),
       },
-      totalCount: capped.totalCount,
-      truncated: capped.truncated,
+      totalCount: totalCustomers,
+      truncated: totalCustomers > EVA_MAX_DETAIL_ROWS || capped.truncated,
     };
   },
 };
