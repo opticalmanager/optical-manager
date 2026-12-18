@@ -125,6 +125,21 @@
   will-change: transform;
 }
 
+@keyframes eva-listen-breathe {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0) scale(1.035);
+  }
+}
+
+.eva-anim-listening {
+  animation: eva-listen-breathe 1.6s ease-in-out infinite;
+  will-change: transform;
+}
+
 .eva-anim-fade-up {
   animation: eva-fade-up 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;

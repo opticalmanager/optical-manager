@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import type { EvaPendingActionStatus } from "@/db/schema";
 import { EvaAvatar, type EvaAvatarState } from "@/components/eva/EvaAvatar";
+import type { EvaVoiceState } from "@/components/eva/useEvaVoiceDictation";
 import { EvaThreadSidebar } from "@/components/eva/EvaThreadSidebar";
 import { EvaMessageBubble } from "@/components/eva/EvaMessageBubble";
 import {
@@ -128,6 +129,10 @@ export function EvaWorkspace({
   const [actionStatusMap, setActionStatusMap] = useState<
     Record<string, EvaPendingActionStatus>
   >({});
+  const [voiceUiState, setVoiceUiState] = useState<{
+    state: EvaVoiceState;
+    audioLevel: number;
+  }>({ state: "idle", audioLevel: 0 });
 
   useEffect(() => {
     void fetch("/api/eva/insights")
@@ -186,11 +191,16 @@ export function EvaWorkspace({
   const shopScopeLabel = activeShop
     ? activeShop.nickname || activeShop.name
     : `All Shops (${shops.length})`;
-  const activeEvaState: EvaAvatarState = liveStatus
-    ? "thinking"
-    : isStreaming
-      ? "streaming"
-      : "idle";
+  const activeEvaState: EvaAvatarState =
+    voiceUiState.state === "recording"
+      ? "listening"
+      : voiceUiState.state === "transcribing"
+        ? "thinking"
+        : liveStatus
+          ? "thinking"
+          : isStreaming
+            ? "streaming"
+            : "idle";
 
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
     messagesEndRef.current?.scrollIntoView({ behavior });
@@ -795,7 +805,13 @@ export function EvaWorkspace({
                   aria-hidden="true"
                   className="absolute w-28 h-28 sm:w-32 sm:h-32 rounded-full border border-indigo-200/40"
                 />
-                <EvaAvatar size="hero" state="idle" showAura interactive />
+                <EvaAvatar
+                  size="hero"
+                  state={activeEvaState}
+                  audioLevel={voiceUiState.audioLevel}
+                  showAura
+                  interactive
+                />
               </div>
 
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-indigo-100 shadow-2xs text-[11px] font-semibold text-indigo-700 mb-2">
@@ -928,9 +944,12 @@ export function EvaWorkspace({
           fileError={fileError}
           onClearFileError={() => setFileError(null)}
           isStreaming={isStreaming}
-          onSend={() => void sendMessage(inputText)}
+          onSend={(overrideText) => void sendMessage(overrideText ?? inputText)}
           onStopGenerating={handleStopGenerating}
           shopScopeLabel={shopScopeLabel}
+          onVoiceStateChange={(state, audioLevel) =>
+            setVoiceUiState({ state, audioLevel })
+          }
         />
       </div>
 

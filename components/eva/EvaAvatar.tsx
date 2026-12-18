@@ -4,11 +4,17 @@ import React from "react";
 import "@/components/eva/eva-animations.css";
 
 export type EvaAvatarSize = "xs" | "sm" | "md" | "lg" | "hero";
-export type EvaAvatarState = "idle" | "thinking" | "streaming" | "success";
+export type EvaAvatarState =
+  | "idle"
+  | "thinking"
+  | "streaming"
+  | "success"
+  | "listening";
 
 interface EvaAvatarProps {
   size?: EvaAvatarSize;
   state?: EvaAvatarState;
+  audioLevel?: number;
   showAura?: boolean;
   interactive?: boolean;
   className?: string;
@@ -25,6 +31,7 @@ const SIZE_PX: Record<EvaAvatarSize, number> = {
 export function EvaAvatar({
   size = "sm",
   state = "idle",
+  audioLevel = 0,
   showAura = false,
   interactive = false,
   className = "",
@@ -36,14 +43,17 @@ export function EvaAvatar({
     ? "/images/eva/eva-mascot.png"
     : "/images/eva/eva-mascot-sm.png";
 
+  const clampedLevel = Math.max(0, Math.min(1, audioLevel));
   const motionClass =
     state === "thinking"
       ? "eva-anim-thinking"
       : state === "streaming"
         ? "eva-anim-streaming"
-        : state === "success"
-          ? "eva-anim-success"
-          : "eva-anim-idle";
+        : state === "listening"
+          ? "eva-anim-listening"
+          : state === "success"
+            ? "eva-anim-success"
+            : "eva-anim-idle";
 
   return (
     <div
@@ -53,13 +63,53 @@ export function EvaAvatar({
       } ${interactive ? "eva-interactive cursor-pointer" : ""} ${className}`}
     >
       {/* Ambient Pastel Cyan-to-Violet Glow */}
-      {(showAura || state === "streaming" || state === "thinking") && (
+      {(showAura ||
+        state === "streaming" ||
+        state === "thinking" ||
+        state === "listening") && (
         <span
           aria-hidden="true"
+          style={
+            state === "listening"
+              ? {
+                  transform: `scale(${1 + clampedLevel * 0.24})`,
+                  opacity: 0.6 + clampedLevel * 0.35,
+                  transition: "transform 80ms ease-out, opacity 80ms ease-out",
+                }
+              : undefined
+          }
           className={`pointer-events-none absolute -inset-2 rounded-full bg-linear-to-tr from-sky-300/45 via-indigo-300/35 to-violet-300/45 blur-md ${
-            state === "streaming" ? "eva-anim-streaming" : "eva-anim-aura"
+            state === "streaming"
+              ? "eva-anim-streaming"
+              : state === "listening"
+                ? ""
+                : "eva-anim-aura"
           }`}
         />
+      )}
+
+      {/* Concentric Sonic Ripple Rings (Listening State) */}
+      {state === "listening" && (
+        <>
+          <span
+            aria-hidden="true"
+            style={{
+              transform: `scale(${1.04 + clampedLevel * 0.28})`,
+              opacity: 0.38 + clampedLevel * 0.45,
+              transition: "transform 75ms ease-out, opacity 75ms ease-out",
+            }}
+            className="pointer-events-none absolute inset-0 rounded-full border-2 border-sky-400/70"
+          />
+          <span
+            aria-hidden="true"
+            style={{
+              transform: `scale(${1.12 + clampedLevel * 0.44})`,
+              opacity: 0.22 + clampedLevel * 0.4,
+              transition: "transform 110ms ease-out, opacity 110ms ease-out",
+            }}
+            className="pointer-events-none absolute inset-0 rounded-full border border-violet-400/60"
+          />
+        </>
       )}
 
       {/* Concentric Ripple Waves (Thinking State) */}
