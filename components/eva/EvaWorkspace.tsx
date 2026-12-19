@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   AlertCircle,
   ArrowDown,
@@ -142,6 +148,17 @@ export function EvaWorkspace({
       })
       .catch(() => {});
   }, []);
+
+  const handleVoiceStateChange = useCallback(
+    (state: EvaVoiceState, audioLevel: number) => {
+      setVoiceUiState((prev) =>
+        prev.state === state && prev.audioLevel === audioLevel
+          ? prev
+          : { state, audioLevel }
+      );
+    },
+    []
+  );
 
   const toggleDesktopSidebar = () => {
     try {
@@ -947,9 +964,7 @@ export function EvaWorkspace({
           onSend={(overrideText) => void sendMessage(overrideText ?? inputText)}
           onStopGenerating={handleStopGenerating}
           shopScopeLabel={shopScopeLabel}
-          onVoiceStateChange={(state, audioLevel) =>
-            setVoiceUiState({ state, audioLevel })
-          }
+          onVoiceStateChange={handleVoiceStateChange}
         />
       </div>
 

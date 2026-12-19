@@ -209,9 +209,14 @@ export function EvaComposer({
     },
   });
 
+  const onVoiceStateChangeRef = useRef(onVoiceStateChange);
   useEffect(() => {
-    onVoiceStateChange?.(voiceState, audioLevel);
-  }, [voiceState, audioLevel, onVoiceStateChange]);
+    onVoiceStateChangeRef.current = onVoiceStateChange;
+  });
+
+  useEffect(() => {
+    onVoiceStateChangeRef.current?.(voiceState, audioLevel);
+  }, [voiceState, audioLevel]);
 
   useEffect(() => {
     if (voiceState !== "recording") return;
