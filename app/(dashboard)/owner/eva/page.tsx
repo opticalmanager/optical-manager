@@ -78,7 +78,7 @@ export default async function OwnerEvaPage() {
   );
 
   return (
-    <div className="-m-6 sm:-m-8 h-[calc(100dvh-4rem)] w-[calc(100%+3rem)] sm:w-[calc(100%+4rem)] overflow-hidden bg-white">
+    <div className="relative z-0 -m-6 sm:-m-8 h-[calc(100dvh-4rem)] overflow-hidden bg-white">
       <EvaWorkspace
         ownerName={user.fullName || "Owner"}
         organizationName={orgRows[0]?.name || "Optical Organization"}

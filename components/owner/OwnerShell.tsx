@@ -38,7 +38,7 @@ export function OwnerShell({
       <div className="min-h-screen flex bg-[#F7F8FA] text-slate-800 font-sans">
       
       {/* 1. Desktop Sidebar (Left Panel) - Hidden on Mobile */}
-      <div className="hidden lg:block h-screen sticky top-0 shrink-0">
+      <div className="hidden lg:block h-screen sticky top-0 shrink-0 z-30">
         <OwnerSidebar user={user} />
       </div>
 
@@ -81,7 +81,7 @@ export function OwnerShell({
         />
 
         {/* Dynamic Main Workspace Panel */}
-        <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto overflow-y-auto bg-[#F7F8FA]">
+        <main className="relative z-0 flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto overflow-y-auto bg-[#F7F8FA]">
           {children}
         </main>
       </div>
