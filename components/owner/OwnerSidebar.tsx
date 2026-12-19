@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { 
   LayoutDashboard, 
@@ -13,7 +14,6 @@ import {
   Settings, 
   HelpCircle,
   LogOut, 
-  Glasses,
   ChevronDown,
   Sparkles,
   ShieldCheck
@@ -82,14 +82,30 @@ export function OwnerSidebar({ user, onCloseMobile }: OwnerSidebarProps) {
     <aside className="w-[240px] bg-white border-r border-[#E4E9F0] text-slate-500 flex flex-col justify-between h-full select-none shadow-sm">
       {/* Top Brand Logo Area & Primary Navigation */}
       <div className="flex flex-col flex-1 min-h-0">
-        <div className="h-16 px-6 border-b border-[#E4E9F0] flex items-center gap-3 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-600/10 border border-indigo-500/10">
-            <Glasses className="w-5 h-5 text-white" />
+        <Link
+          href="/owner"
+          onClick={onCloseMobile}
+          className="h-16 px-5 border-b border-[#E4E9F0] flex items-center gap-2.5 shrink-0 group hover:bg-slate-50/60 transition-colors"
+        >
+          <div className="w-9 h-9 rounded-xl bg-linear-to-br from-blue-50 to-indigo-50/80 border border-blue-100/90 shadow-2xs p-1 flex items-center justify-center shrink-0 group-hover:scale-[1.03] transition-transform">
+            <Image
+              src="/logo.svg"
+              alt="Optical Manager Logo"
+              width={32}
+              height={32}
+              priority
+              className="w-full h-full object-contain"
+            />
           </div>
-          <span className="text-lg font-bold tracking-tight text-slate-950">
-            Optical Manager
-          </span>
-        </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[15px] font-extrabold tracking-tight text-slate-950 leading-tight truncate group-hover:text-indigo-700 transition-colors">
+              Optical Manager
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-tight">
+              Owner Portal
+            </span>
+          </div>
+        </Link>
 
         {/* Navigation Items */}
         <nav className="p-4 space-y-1 flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
