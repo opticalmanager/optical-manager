@@ -40,6 +40,10 @@ import {
   EvaPriorityAlertsStrip,
   type EvaInsightItem,
 } from "@/components/eva/EvaInsightsPanel";
+import {
+  EvaAuditDrawer,
+  EvaAuditHeaderButton,
+} from "@/components/eva/EvaAuditDrawer";
 import type {
   EvaConversationItem,
   EvaMessageItem,
@@ -130,6 +134,7 @@ export function EvaWorkspace({
   );
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [insightsDrawerOpen, setInsightsDrawerOpen] = useState(false);
+  const [auditDrawerOpen, setAuditDrawerOpen] = useState(false);
   const [insights, setInsights] = useState<EvaInsightItem[]>([]);
   const [isRefreshingInsights, setIsRefreshingInsights] = useState(false);
   const [actionStatusMap, setActionStatusMap] = useState<
@@ -776,6 +781,9 @@ export function EvaWorkspace({
               </select>
             </div>
 
+            {/* Activity & Audit Drawer Button */}
+            <EvaAuditHeaderButton onClick={() => setAuditDrawerOpen(true)} />
+
             {/* Daily Brief & Alerts Button */}
             <EvaInsightsHeaderButton
               alertCount={
@@ -979,6 +987,11 @@ export function EvaWorkspace({
           setInsightsDrawerOpen(false);
           void sendMessage(prompt);
         }}
+      />
+
+      <EvaAuditDrawer
+        open={auditDrawerOpen}
+        onClose={() => setAuditDrawerOpen(false)}
       />
     </div>
   );
