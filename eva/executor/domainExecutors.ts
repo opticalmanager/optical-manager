@@ -8,8 +8,10 @@ import {
   orders,
   prescriptions,
   profiles,
+  purchaseOrders,
   receipts,
   shops,
+  vendorPayments,
   vendors,
   type EvaConcurrencySnapshot,
 } from "@/db/schema";
@@ -46,6 +48,45 @@ export interface DomainExecutionOutput {
   beforeSnapshot: Record<string, unknown> | null;
   afterSnapshot: Record<string, unknown>;
   summaryMessage: string;
+}
+
+export interface InitialPurchasePaymentLedger {
+  appliedPayment: number;
+  balanceDue: number;
+  paymentStatus: "UNPAID" | "PARTIAL" | "PAID";
+  openingBalance: number;
+  closingBalance: number;
+}
+
+/**
+ * Computes the exact purchase order balance, payment status, and vendor ledger deltas
+ * for an initial payment applied alongside `createPurchaseOrder()` (which leaves
+ * `balanceDue = totalNetPurchase` and never mutates `vendors.currentBalance`).
+ */
+export function computeInitialPurchasePaymentLedger(params: {
+  totalNetPurchase: number;
+  paidAmount: number;
+  vendorOpeningBalance: number;
+}): InitialPurchasePaymentLedger {
+  const total = Math.max(0, Number(params.totalNetPurchase || 0));
+  const paid = Math.min(total, Math.max(0, Number(params.paidAmount || 0)));
+  const balanceDue = Math.max(0, Number((total - paid).toFixed(2)));
+  const paymentStatus: "UNPAID" | "PARTIAL" | "PAID" =
+    total <= 0 || balanceDue <= 0.01
+      ? "PAID"
+      : paid > 0
+        ? "PARTIAL"
+        : "UNPAID";
+  const openingBalance = Number((params.vendorOpeningBalance || 0).toFixed(2));
+  const closingBalance = Number((openingBalance - paid).toFixed(2));
+
+  return {
+    appliedPayment: Number(paid.toFixed(2)),
+    balanceDue,
+    paymentStatus,
+    openingBalance,
+    closingBalance,
+  };
 }
 
 export class OptimisticConflictError extends Error {
@@ -1124,6 +1165,87 @@ export async function executeDomainMutation(params: {
         items: prepared.items,
       });
 
+      // Verified against services/purchase.service.ts:
+      // createPurchaseOrder() sets balanceDue = totalNetPurchase and paymentStatus = UNPAID/PAID,
+      // and does NOT insert a vendor_payments row or mutate vendors.currentBalance.
+      // When paidAmount > 0, record the matching payment ledger entry and update balanceDue/paymentStatus
+      // without double-counting vendors.currentBalance.
+      const totalNetPurchase = Number(
+        poResult.order.totalNetPurchase ?? prepared.totalAmount
+      );
+      const paymentLedger = computeInitialPurchasePaymentLedger({
+        totalNetPurchase,
+        paidAmount: draftInput.paidAmount ?? 0,
+        vendorOpeningBalance: 0,
+      });
+
+      if (paymentLedger.appliedPayment > 0) {
+        await tx
+          .update(purchaseOrders)
+          .set({
+            balanceDue: paymentLedger.balanceDue.toFixed(2),
+            paymentStatus: paymentLedger.paymentStatus,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(purchaseOrders.id, poResult.order.id),
+              eq(purchaseOrders.organizationId, ctx.organizationId)
+            )
+          );
+
+        if (prepared.vendorId) {
+          const [vendorRow] = await tx
+            .select({ id: vendors.id, currentBalance: vendors.currentBalance })
+            .from(vendors)
+            .where(
+              and(
+                eq(vendors.id, prepared.vendorId),
+                eq(vendors.organizationId, ctx.organizationId)
+              )
+            )
+            .limit(1);
+
+          if (vendorRow) {
+            const vendorLedger = computeInitialPurchasePaymentLedger({
+              totalNetPurchase,
+              paidAmount: paymentLedger.appliedPayment,
+              vendorOpeningBalance: Number(vendorRow.currentBalance ?? 0),
+            });
+
+            await tx.insert(vendorPayments).values({
+              shopId: prepared.shopId,
+              organizationId: ctx.organizationId,
+              vendorId: vendorRow.id,
+              purchaseOrderId: poResult.order.id,
+              voucherNumber: `PAY-${poResult.order.purchaseNumber}`.slice(0, 100),
+              paymentDate: prepared.invoiceDate,
+              paymentMode: draftInput.paymentMode || "CASH",
+              transactionType: "PAYMENT",
+              openingBalance: vendorLedger.openingBalance.toFixed(2),
+              debitAmount: vendorLedger.appliedPayment.toFixed(2),
+              creditAmount: "0.00",
+              closingBalance: vendorLedger.closingBalance.toFixed(2),
+              remarks: "Initial payment recorded via Eva AI Copilot",
+              createdBy: ctx.ownerUserId,
+            });
+
+            await tx
+              .update(vendors)
+              .set({
+                currentBalance: vendorLedger.closingBalance.toFixed(2),
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(vendors.id, vendorRow.id),
+                  eq(vendors.organizationId, ctx.organizationId)
+                )
+              );
+          }
+        }
+      }
+
       const assignedBarcodes = prepared.items.flatMap(
         (it) => it.barcodeRangeCodes
       );
@@ -1138,9 +1260,15 @@ export async function executeDomainMutation(params: {
           vendorName: prepared.vendorName,
           itemCount: poResult.items.length,
           totalAmount: prepared.totalAmount,
+          paidAmount: paymentLedger.appliedPayment,
+          balanceDue: paymentLedger.balanceDue,
+          paymentStatus: paymentLedger.paymentStatus,
           assignedBarcodes,
         },
-        summaryMessage: `Created Purchase Order #${poResult.order.purchaseNumber} for ${prepared.vendorName} (${poResult.items.length} line item(s), Grand Total ₹${prepared.totalAmount.toFixed(2)}).`,
+        summaryMessage:
+          paymentLedger.appliedPayment > 0
+            ? `Created Purchase Order #${poResult.order.purchaseNumber} for ${prepared.vendorName} (${poResult.items.length} line item(s), Grand Total ₹${prepared.totalAmount.toFixed(2)}, Paid ₹${paymentLedger.appliedPayment.toFixed(2)}, Balance Due ₹${paymentLedger.balanceDue.toFixed(2)}).`
+            : `Created Purchase Order #${poResult.order.purchaseNumber} for ${prepared.vendorName} (${poResult.items.length} line item(s), Grand Total ₹${prepared.totalAmount.toFixed(2)}).`,
       };
     }
 

@@ -10,6 +10,7 @@ import {
   expireStaleActions,
   listPendingActionsForConversation,
 } from "@/eva/repositories/evaStorage";
+import { checkEvaRateLimitPersistent } from "@/eva/rateLimit";
 import {
   executeApprovedAction,
   rejectPendingAction,
@@ -97,6 +98,21 @@ export async function handleEvaActionConfirmPost(
     return authErrorResponse(err);
   }
 
+  const rate = await checkEvaRateLimitPersistent({
+    scope: "actions_mutate",
+    ownerUserId: ctx.ownerUserId,
+    organizationId: ctx.organizationId,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many action requests. Please wait ${rate.retryAfterSeconds}s.`,
+        code: "RATE_LIMITED",
+      },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+    );
+  }
+
   if (!uuidSchema.safeParse(actionId).success) {
     return NextResponse.json({ error: "Invalid action ID." }, { status: 400 });
   }
@@ -132,6 +148,21 @@ export async function handleEvaActionRejectPost(
     return authErrorResponse(err);
   }
 
+  const rate = await checkEvaRateLimitPersistent({
+    scope: "actions_mutate",
+    ownerUserId: ctx.ownerUserId,
+    organizationId: ctx.organizationId,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many action requests. Please wait ${rate.retryAfterSeconds}s.`,
+        code: "RATE_LIMITED",
+      },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+    );
+  }
+
   if (!uuidSchema.safeParse(actionId).success) {
     return NextResponse.json({ error: "Invalid action ID." }, { status: 400 });
   }
@@ -159,6 +190,21 @@ export async function handleEvaActionRevertPost(
     ctx = await (deps?.resolveContext ?? resolveOwnerEvaContext)(request);
   } catch (err) {
     return authErrorResponse(err);
+  }
+
+  const rate = await checkEvaRateLimitPersistent({
+    scope: "actions_mutate",
+    ownerUserId: ctx.ownerUserId,
+    organizationId: ctx.organizationId,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many action requests. Please wait ${rate.retryAfterSeconds}s.`,
+        code: "RATE_LIMITED",
+      },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+    );
   }
 
   if (!uuidSchema.safeParse(actionId).success) {

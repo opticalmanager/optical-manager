@@ -14,6 +14,7 @@ import {
   resolveOwnerEvaContext,
   type TrustedContext,
 } from "@/eva/security/contextGuard";
+import { checkEvaRateLimitPersistent } from "@/eva/rateLimit";
 import { runOrganizationAnomalyScan } from "@/eva/insights/anomalyEngine";
 import {
   dispatchDailyBriefingForOrg,
@@ -22,8 +23,6 @@ import {
 } from "@/eva/insights/briefingDispatcher";
 
 const uuidSchema = z.string().uuid();
-const REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
-const refreshTimestamps = new Map<string, number>();
 
 export interface EvaInsightsHandlerDeps {
   resolveContext?: (request: Request) => Promise<TrustedContext>;
@@ -96,23 +95,25 @@ export async function handleEvaInsightsRefreshPost(
     return authErrorResponse(err);
   }
 
-  const nowMs = Date.now();
-  const lastRun = refreshTimestamps.get(ctx.organizationId) ?? 0;
-  if (nowMs - lastRun < REFRESH_COOLDOWN_MS) {
-    const retryAfterSeconds = Math.ceil(
-      (REFRESH_COOLDOWN_MS - (nowMs - lastRun)) / 1000
-    );
+  const rate = await checkEvaRateLimitPersistent({
+    scope: "insights_refresh",
+    ownerUserId: ctx.ownerUserId,
+    organizationId: ctx.organizationId,
+  });
+  if (!rate.allowed) {
     return NextResponse.json(
       {
-        error: `Insights refresh is rate-limited. Please wait ${retryAfterSeconds}s.`,
+        error: `Insights refresh is rate-limited. Please wait ${rate.retryAfterSeconds}s.`,
         code: "REFRESH_RATE_LIMITED",
-        retryAfterSeconds,
+        retryAfterSeconds: rate.retryAfterSeconds,
       },
-      { status: 429 }
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSeconds) },
+      }
     );
   }
 
-  refreshTimestamps.set(ctx.organizationId, nowMs);
   const scanRes = await runOrganizationAnomalyScan({
     organizationId: ctx.organizationId,
   });

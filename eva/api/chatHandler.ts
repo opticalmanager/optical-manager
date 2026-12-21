@@ -24,7 +24,7 @@ import {
 } from "@/eva/attachments/validator";
 import { parseSpreadsheetBuffer } from "@/eva/attachments/spreadsheetParser";
 import { runEvaTurn } from "@/eva/orchestrator/runEvaTurn";
-import { checkEvaRateLimit } from "@/eva/rateLimit";
+import { checkEvaRateLimitPersistent } from "@/eva/rateLimit";
 import type { EvaLlmProvider } from "@/eva/llm/provider";
 import type { OrgDirectoryLoader } from "@/eva/orchestrator/systemPrompt";
 import type { EvaAnyToolDefinition } from "@/eva/tools/types";
@@ -93,7 +93,11 @@ export async function handleEvaChatPost(
     );
   }
 
-  const rate = checkEvaRateLimit(trustedContext.ownerUserId);
+  const rate = await checkEvaRateLimitPersistent({
+    scope: "chat",
+    ownerUserId: trustedContext.ownerUserId,
+    organizationId: trustedContext.organizationId,
+  });
   if (!rate.allowed) {
     return NextResponse.json(
       {

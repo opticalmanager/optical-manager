@@ -489,6 +489,17 @@ export const evaBriefingPreferences = pgTable(
   })
 );
 
+export const evaRateLimits = pgTable("eva_rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  requestCount: integer("request_count").notNull().default(1),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export type EvaConversation = typeof evaConversations.$inferSelect;
 export type NewEvaConversation = typeof evaConversations.$inferInsert;
 export type EvaMessage = typeof evaMessages.$inferSelect;
@@ -507,3 +518,5 @@ export type EvaInsight = typeof evaInsights.$inferSelect;
 export type NewEvaInsight = typeof evaInsights.$inferInsert;
 export type EvaBriefingPreference = typeof evaBriefingPreferences.$inferSelect;
 export type NewEvaBriefingPreference = typeof evaBriefingPreferences.$inferInsert;
+export type EvaRateLimit = typeof evaRateLimits.$inferSelect;
+export type NewEvaRateLimit = typeof evaRateLimits.$inferInsert;

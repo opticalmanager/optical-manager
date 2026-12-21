@@ -37,6 +37,7 @@ import {
   type EvaRoutedTool,
 } from "@/eva/orchestrator/domainRouter";
 import { compactConversationIfNeeded } from "@/eva/orchestrator/contextCompactor";
+import { wrapUntrustedData } from "@/eva/security/promptSanitizer";
 import { estimateTurnCostUsd } from "@/eva/llm/pricing";
 import {
   createDefaultEvaLlmProvider,
@@ -307,11 +308,11 @@ export async function runEvaTurn(
           const firstSheet = att.parsedSpreadsheet.sheets[0];
           const previewSlice = firstSheet ? firstSheet.rows.slice(0, 15) : [];
           manifestLines.push(
-            `- Spreadsheet "${att.fileName}" (attachmentId: ${att.id}, sheets: ${att.parsedSpreadsheet.sheetNames.join(", ")}, firstSheet: "${firstSheet?.name || "Sheet1"}", totalRows: ${firstSheet?.totalRows ?? 0}, headers: ${JSON.stringify(firstSheet?.headers || [])})\n  First ${previewSlice.length} rows: ${JSON.stringify(previewSlice)}`
+            `- Spreadsheet ${wrapUntrustedData(att.fileName, "spreadsheet_name")} (attachmentId: ${att.id}, sheets: ${att.parsedSpreadsheet.sheetNames.join(", ")}, firstSheet: "${firstSheet?.name || "Sheet1"}", totalRows: ${firstSheet?.totalRows ?? 0})\n  Preview: ${wrapUntrustedData({ headers: firstSheet?.headers || [], rows: previewSlice }, "spreadsheet_rows")}`
           );
         } else {
           manifestLines.push(
-            `- ${att.fileCategory.toUpperCase()} "${att.fileName}" (attachmentId: ${att.id}, mimeType: ${att.mimeType})`
+            `- ${att.fileCategory.toUpperCase()} ${wrapUntrustedData(att.fileName, "attachment_name")} (attachmentId: ${att.id}, mimeType: ${att.mimeType})`
           );
         }
       }

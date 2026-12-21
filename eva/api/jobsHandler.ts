@@ -6,6 +6,7 @@ import {
   resolveOwnerEvaContext,
   type TrustedContext,
 } from "@/eva/security/contextGuard";
+import { checkEvaRateLimitPersistent } from "@/eva/rateLimit";
 import {
   cancelBulkJob,
   getBulkJobProgress,
@@ -64,6 +65,21 @@ export async function handleEvaJobTickPost(
     ctx = await (deps?.resolveContext ?? resolveOwnerEvaContext)(request);
   } catch (err) {
     return authErrorResponse(err);
+  }
+
+  const rate = await checkEvaRateLimitPersistent({
+    scope: "bulk_tick",
+    ownerUserId: ctx.ownerUserId,
+    organizationId: ctx.organizationId,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many bulk job ticks. Please wait ${rate.retryAfterSeconds}s.`,
+        code: "RATE_LIMITED",
+      },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+    );
   }
 
   if (!uuidSchema.safeParse(jobId).success) {
