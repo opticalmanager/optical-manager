@@ -7,7 +7,8 @@ export interface BlockedDeletionResponse {
   manualCrmLabel: string;
 }
 
-const DELETION_VERBS = /\b(delete|remove|purge|destroy|drop|wipe|erase|truncate)\b/i;
+const DELETION_VERBS =
+  /\b(delete|remove|purge|destroy|drop|wipe|erase|truncate|clear\s+out|empty\s+out|nuke)\b/i;
 
 const ENTITY_ROUTE_MAP: Array<{
   pattern: RegExp;

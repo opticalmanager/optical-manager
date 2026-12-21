@@ -1,0 +1,39 @@
+name: Eva AI Copilot CI
+
+on:
+  pull_request:
+    paths:
+      - "eva/**"
+      - "app/api/eva/**"
+      - "components/eva/**"
+      - "db/schema/eva.ts"
+      - "db/migrations/*eva*.sql"
+      - ".github/workflows/eva-ci.yml"
+
+jobs:
+  eva-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: ESLint on Eva files
+        run: npx eslint eva/ components/eva/ app/api/eva/ db/schema/eva.ts
+
+      - name: Run Eva unit & integration tests
+        run: npx tsx --test eva/__tests__/*.test.ts
+
+      - name: Run Eva deterministic golden eval suite
+        run: npx tsx --test eva/evals/golden.test.ts

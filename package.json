@@ -12,7 +12,10 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:migrate": "drizzle-kit migrate",
-    "audit:selectors": "node scripts/lint-fragile-selectors.js"
+    "audit:selectors": "node scripts/lint-fragile-selectors.js",
+    "test:eva": "tsx --env-file=.env --test eva/__tests__/*.test.ts",
+    "test:eva:evals": "tsx --env-file=.env --test eva/evals/golden.test.ts",
+    "test:eva:evals:live": "tsx --env-file=.env eva/evals/runEvals.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
