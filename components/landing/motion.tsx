@@ -1,7 +1,14 @@
 "use client";
 
-import { motion, useScroll, useSpring, useTransform, useInView, type Variants } from "framer-motion";
-import React, { useRef, useEffect, useState, ReactNode } from "react";
+import {
+  motion,
+  useScroll,
+  useSpring,
+  useInView,
+  useReducedMotion,
+  type Variants,
+} from "framer-motion";
+import React, { useRef, useEffect, ReactNode } from "react";
 
 /**
  * Top Scroll Progress Bar (Vercel/Linear style)
@@ -44,6 +51,7 @@ export function FadeIn({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const isInView = useInView(ref, { once, margin: "-60px" });
+  const prefersReduced = useReducedMotion();
 
   const getOffset = () => {
     switch (direction) {
@@ -61,6 +69,11 @@ export function FadeIn({
   };
 
   const offset = getOffset();
+
+  // Reduced motion: render the final state immediately, no transform, no opacity gate.
+  if (prefersReduced) {
+    return <div className={className}>{children}</div>;
+  }
 
   return (
     <motion.div
@@ -127,6 +140,33 @@ export const staggerItem: Variants = {
 };
 
 /**
+ * Client wrapper for a single staggered child.
+ *
+ * Extracted so `FeaturesShowcase`, `StatsSection` and `TrustSection`
+ * can stay server components — they no longer need `"use client"` or a direct
+ * `framer-motion` import.
+ */
+export function StaggerItem({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const prefersReduced = useReducedMotion();
+
+  if (prefersReduced) {
+    return <div className={className}>{children}</div>;
+  }
+
+  return (
+    <motion.div variants={staggerItem} className={className}>
+      {children}
+    </motion.div>
+  );
+}
+
+/**
  * Interactive 3D Card Hover Effect (subtle perspective tilt & lighting glow)
  */
 export function TiltCard({
@@ -137,59 +177,60 @@ export function TiltCard({
   className?: string;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const [rotateX, setRotateX] = useState(0);
-  const [rotateY, setRotateY] = useState(0);
-  const [glowPos, setGlowPos] = useState({ x: 50, y: 50, opacity: 0 });
+  const prefersReduced = useReducedMotion();
 
+  /**
+   * Writes CSS custom properties straight to the DOM node — **zero React
+   * renders per mousemove** (the previous implementation called three
+   * `useState` setters on every pointer event).
+   */
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
+    const el = cardRef.current;
+    if (!el || prefersReduced) return;
+    const rect = el.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
 
-    const rX = ((y - centerY) / centerY) * -5; // max 5 deg tilt
-    const rY = ((x - centerX) / centerX) * 5;
-
-    setRotateX(rX);
-    setRotateY(rY);
-    setGlowPos({
-      x: (x / rect.width) * 100,
-      y: (y / rect.height) * 100,
-      opacity: 1,
-    });
+    el.style.setProperty(
+      "--tilt-x",
+      `${((y - rect.height / 2) / (rect.height / 2)) * -5}deg`
+    );
+    el.style.setProperty(
+      "--tilt-y",
+      `${((x - rect.width / 2) / (rect.width / 2)) * 5}deg`
+    );
+    el.style.setProperty("--glow-x", `${(x / rect.width) * 100}%`);
+    el.style.setProperty("--glow-y", `${(y / rect.height) * 100}%`);
+    el.style.setProperty("--glow-o", "1");
   };
 
   const handleMouseLeave = () => {
-    setRotateX(0);
-    setRotateY(0);
-    setGlowPos((prev) => ({ ...prev, opacity: 0 }));
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.setProperty("--tilt-x", "0deg");
+    el.style.setProperty("--tilt-y", "0deg");
+    el.style.setProperty("--glow-o", "0");
   };
 
   return (
-    <motion.div
+    <div
       ref={cardRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      animate={{
-        rotateX,
-        rotateY,
-      }}
-      transition={{ type: "spring", stiffness: 350, damping: 25 }}
       style={{ transformStyle: "preserve-3d" }}
-      className={`relative group ${className}`}
+      className={`relative group [transform:perspective(1000px)_rotateX(var(--tilt-x,0deg))_rotateY(var(--tilt-y,0deg))] transition-transform duration-200 ease-out ${className}`}
     >
       {/* Dynamic Cursor Spotlight Overlay */}
       <div
         className="pointer-events-none absolute -inset-px rounded-[inherit] transition-opacity duration-300 z-10"
         style={{
-          opacity: glowPos.opacity,
-          background: `radial-gradient(400px circle at ${glowPos.x}% ${glowPos.y}%, rgba(37,99,235,0.08), transparent 70%)`,
+          opacity: "var(--glow-o, 0)",
+          background:
+            "radial-gradient(400px circle at var(--glow-x,50%) var(--glow-y,50%), rgba(37,99,235,0.08), transparent 70%)",
         }}
       />
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -211,39 +252,41 @@ export function AnimatedCounter({
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const isInView = useInView(ref, { once: true, margin: "-40px" });
-  const [displayValue, setDisplayValue] = useState(0);
+  const prefersReduced = useReducedMotion();
 
+  /**
+   * Drives the DOM node directly instead of React state.
+   *
+   * The SSR HTML therefore contains the **real** figure (previously it read
+   * "0+"), and the count-up costs zero React renders instead of ~96.
+   */
   useEffect(() => {
-    if (!isInView) return;
+    const el = ref.current;
+    if (!el || !isInView || prefersReduced) return;
 
-    let startTime: number | null = null;
-    let animationFrame: number;
+    let raf = 0;
+    let start: number | null = null;
 
     const step = (timestamp: number) => {
-      if (!startTime) startTime = timestamp;
-      const progress = Math.min((timestamp - startTime) / (duration * 1000), 1);
-      
-      // Easing out cubic
-      const easedProgress = 1 - Math.pow(1 - progress, 3);
-      const current = easedProgress * value;
-
-      setDisplayValue(current);
-
+      if (start === null) start = timestamp;
+      const progress = Math.min((timestamp - start) / (duration * 1000), 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      el.textContent = `${prefix}${(eased * value).toFixed(decimals)}${suffix}`;
       if (progress < 1) {
-        animationFrame = requestAnimationFrame(step);
+        raf = requestAnimationFrame(step);
       } else {
-        setDisplayValue(value);
+        el.textContent = `${prefix}${value.toFixed(decimals)}${suffix}`;
       }
     };
 
-    animationFrame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(animationFrame);
-  }, [isInView, value, duration]);
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [isInView, value, duration, prefix, suffix, decimals, prefersReduced]);
 
   return (
     <span ref={ref} className="tabular-nums">
       {prefix}
-      {displayValue.toFixed(decimals)}
+      {value.toFixed(decimals)}
       {suffix}
     </span>
   );

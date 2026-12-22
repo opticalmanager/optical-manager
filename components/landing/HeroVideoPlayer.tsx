@@ -9,7 +9,7 @@ export default function HeroVideoPlayer() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [volume, setVolume] = useState(1);
   const [progress, setProgress] = useState(0);
@@ -17,22 +17,33 @@ export default function HeroVideoPlayer() {
   const [currentTime, setCurrentTime] = useState(0);
   const [showControls, setShowControls] = useState(false);
 
-  // Auto-play on mount with browser compliance
+  /**
+   * Gated autoplay.
+   *
+   * Mobile, data-saver and reduced-motion visitors get the poster plus the
+   * existing centre play overlay instead of a multi-megabyte download that
+   * competes with the LCP text.
+   */
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
-    video.muted = true;
-    const playPromise = video.play();
-    if (playPromise !== undefined) {
-      playPromise
-        .then(() => {
-          setIsPlaying(true);
-        })
-        .catch(() => {
-          setIsPlaying(false);
-        });
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const saveData =
+      (navigator as Navigator & { connection?: { saveData?: boolean } })
+        .connection?.saveData === true;
+    const desktop = window.matchMedia("(min-width: 1024px)").matches;
+
+    if (reduced || saveData || !desktop) {
+      setIsPlaying(false);
+      return;
     }
+
+    video.muted = true;
+    video
+      .play()
+      .then(() => setIsPlaying(true))
+      .catch(() => setIsPlaying(false));
   }, []);
 
   const handleTimeUpdate = useCallback(() => {
@@ -150,7 +161,7 @@ export default function HeroVideoPlayer() {
             autoPlay
             loop
             muted
-            preload="auto"
+            preload="metadata"
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
             onPlaying={() => setIsPlaying(true)}
@@ -159,8 +170,13 @@ export default function HeroVideoPlayer() {
             onClick={handleVideoClick}
             className="w-full h-full object-cover cursor-pointer block"
           >
+            {/*
+              Single source. The previous second <source src="/api/video">
+              streamed the exact same file through a Node route handler, so it
+              could only ever fire as a redundant fallback while costing a
+              server invocation.
+            */}
             <source src="/videos/hero-intro.mp4" type="video/mp4" />
-            <source src="/api/video" type="video/mp4" />
           </video>
 
           {/* Simple Professional Audio Toggle Pill */}

@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Mail, MapPin, Phone, Twitter, Facebook, Instagram, Linkedin, ArrowUp, ShieldCheck, Zap, Sparkles } from "lucide-react";
+import { Mail, MapPin, Phone, Linkedin, ArrowUp, ShieldCheck, Zap, Sparkles, type LucideIcon } from "lucide-react";
 import { motion } from "framer-motion";
+import { SOCIAL_PROFILES } from "@/lib/seo/site";
 
 const productLinks = [
   { label: "Overview", href: "/#about" },
@@ -11,15 +12,16 @@ const productLinks = [
   { label: "Thermal Barcode Engine", href: "/#features" },
   { label: "Rx Diopter Tracking", href: "/#about" },
   { label: "Inventory Ledger", href: "/#features" },
-  { label: "Pricing Plans", href: "/#pricing" },
+  { label: "Pricing Plans", href: "/pricing" },
 ];
 
 const companyLinks = [
-  { label: "About Optical Manager", href: "/#about" },
-  { label: "Customer Reviews", href: "/#stats" },
+  { label: "About Optical Manager", href: "/about" },
+  { label: "FAQ", href: "/faq" },
+  { label: "By the Numbers", href: "/#stats" },
+  { label: "Compliance & Support", href: "/#trust" },
   { label: "Privacy Policy", href: "/privacy-policy" },
   { label: "Terms of Service", href: "/terms-of-service" },
-  { label: "Security Architecture", href: "/#about" },
 ];
 
 const portalLinks = [
@@ -30,12 +32,22 @@ const portalLinks = [
   { label: "Support Desk", href: "/#contact" },
 ];
 
-const socialLinks = [
-  { label: "Twitter / X", icon: Twitter, href: "https://twitter.com" },
-  { label: "Facebook", icon: Facebook, href: "https://facebook.com" },
-  { label: "Instagram", icon: Instagram, href: "https://instagram.com" },
-  { label: "LinkedIn", icon: Linkedin, href: "https://www.linkedin.com/company/optical-manager/about/" },
-];
+/**
+ * Derived from `SOCIAL_PROFILES` so the footer and `Organization.sameAs` can
+ * never disagree. Only real, verified profiles belong here — the previous
+ * Twitter / Facebook / Instagram entries pointed at bare domains, which is a
+ * trust negative for both users and crawlers.
+ */
+const SOCIAL_META: Record<string, { label: string; icon: LucideIcon }> = {
+  "linkedin.com": { label: "LinkedIn", icon: Linkedin },
+};
+
+const socialLinks = SOCIAL_PROFILES.flatMap((href) => {
+  const match = Object.entries(SOCIAL_META).find(([domain]) =>
+    href.includes(domain)
+  );
+  return match ? [{ href, label: match[1].label, icon: match[1].icon }] : [];
+});
 
 const trustBadges = [
   { label: "Indian GST Multi-Rate Compliant", icon: ShieldCheck },
@@ -126,7 +138,7 @@ export default function Footer() {
               </span>
               <span className="text-[11px] font-mono tracking-tight text-emerald-400">Cloud Sync Active</span>
               <span className="text-slate-600">•</span>
-              <span className="text-[11px] text-slate-400 font-mono">99.9% Uptime</span>
+              <span className="text-[11px] text-slate-400 font-mono">Offline-Ready PWA</span>
             </div>
 
             {/* Social Icons with Spring Physics */}

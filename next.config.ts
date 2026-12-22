@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  compress: true,
   allowedDevOrigins: [
     "admin.lvh.me",
     "admin.lvh.me:3000",

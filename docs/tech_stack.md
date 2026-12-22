@@ -76,6 +76,18 @@ Optical Manager adheres to a unified enterprise color scheme and design rules ac
 | **Service Worker** | Native Browser API | Client-side asset precaching, offline navigation fallback, and background sync. |
 | **Web App Manifest** | Next.js 16 Native | Standalone desktop/mobile installation support across Windows, macOS, Android, and iOS. |
 
+## SEO / GEO / AEO Surface
+
+| Technology | Version | Purpose |
+| :--- | :--- | :--- |
+| **Next.js Metadata API** | `16.2.4` | `metadataBase`, per-route `metadata`, `alternates.canonical`, `openGraph` / `twitter` cards. |
+| **Metadata Route Conventions** | `16.2.4` | `app/sitemap.ts`, `app/robots.ts`, `app/manifest.ts`, `app/llms.txt/route.ts`. |
+| **File-Based OG Images** | `next/og` `ImageResponse` | `app/opengraph-image.tsx` and `app/twitter-image.tsx` — 1200×630 PNG generated at build time. |
+| **JSON-LD (hand-rolled)** | Native `<script type="application/ld+json">` | `Organization`, `WebSite`, `SoftwareApplication`, `Offer`, `FAQPage`, `BreadcrumbList`, `Product`, `AboutPage`. No third-party schema library — the payloads are small and fully typed in `lib/seo/schema.ts`. |
+| **llms.txt** | llmstxt.org convention | Plain-text GEO/AEO index at `/llms.txt` for answer-engine citation. |
+
+---
+
 ## Document Generation & Spreadsheet Export
 
 | Technology | Version | Purpose |

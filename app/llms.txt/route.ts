@@ -1,0 +1,55 @@
+import {
+  SITE_NAME,
+  SITE_DESCRIPTION,
+  CONTACT,
+  PUBLIC_ROUTES,
+  absoluteUrl,
+} from "@/lib/seo/site";
+import { ALL_FAQ } from "@/lib/seo/faq";
+
+export const revalidate = 86400;
+
+/**
+ * `/llms.txt` — the GEO/AEO index file (https://llmstxt.org).
+ *
+ * A single plain-text surface that answer engines can cite without parsing
+ * the whole landing page. Every fact here is also stated on the site.
+ */
+export function GET() {
+  const pages = PUBLIC_ROUTES.map(
+    (route) => `- [${route.label}](${absoluteUrl(route.path)})`
+  ).join("\n");
+
+  const faq = ALL_FAQ.map(
+    (item) => `### ${item.question}\n\n${item.answer}`
+  ).join("\n\n");
+
+  const body = `# ${SITE_NAME}
+
+> ${SITE_DESCRIPTION}
+
+## Key facts
+
+- Product: ${SITE_NAME} — cloud software for optical stores, eye clinics and opticians.
+- Market: India (GST billing, INR pricing).
+- Pricing: ₹499 per store per month, or ₹4,999 per store per year.
+- Platform: installable progressive web app, works offline.
+- Hardware: native thermal barcode printing for TSC and Zebra printers (81 × 12 mm labels).
+- Contact: ${CONTACT.email} · ${CONTACT.phonePrimary} · ${CONTACT.addressLocality}, India.
+
+## Pages
+
+${pages}
+
+## Frequently asked questions
+
+${faq}
+`;
+
+  return new Response(body, {
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "public, max-age=0, s-maxage=86400",
+    },
+  });
+}

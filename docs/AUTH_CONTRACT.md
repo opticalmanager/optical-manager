@@ -125,9 +125,13 @@ Authentication and routing enforcement is handled by `proxy.ts` (Next.js 16 prox
 ### Public Routes
 Accessible without authentication:
 - `/`, `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/privacy-policy`, `/terms-of-service`
+- `/pricing`, `/faq`, `/about` (indexable marketing pages — `app/(marketing)/*`)
+- `/llms.txt` (GEO/AEO plain-text index — **not** excluded by the proxy matcher, so it needs an explicit `publicRoutes` entry)
 - `/api/auth/callback`, `/api/auth/*`
 - `/book/*` (Public appointment booking)
 - `/share/*` (Public invoice sharing)
+
+> `sitemap.xml`, `robots.txt`, `manifest.*`, `sw.js` and static file extensions are excluded by the `proxy.ts` `matcher` and therefore need no `publicRoutes` entry.
 
 ### Admin Subdomain Enforcement (`admin.opticalmanager.in`)
 - `/` → Rewritten to `/admin` (if `SUPER_ADMIN`) or `/admin/login` (if unauthenticated).

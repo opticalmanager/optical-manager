@@ -1,9 +1,21 @@
 import type { Metadata } from "next";
+import { SITE_NAME, SITE_LOCALE } from "@/lib/seo/site";
+
+const TERMS_DESCRIPTION =
+  "Terms of Service for Optical Manager SaaS platform. Understand the terms, acceptable use, billing policies, and legal agreements governing the platform.";
 
 export const metadata: Metadata = {
   title: "Terms of Service — Optical Manager",
-  description:
-    "Terms of Service for Optical Manager SaaS platform. Understand the terms, acceptable use, billing policies, and legal agreements governing the platform.",
+  description: TERMS_DESCRIPTION,
+  alternates: { canonical: "/terms-of-service" },
+  openGraph: {
+    type: "article",
+    url: "/terms-of-service",
+    siteName: SITE_NAME,
+    locale: SITE_LOCALE,
+    title: "Terms of Service — Optical Manager",
+    description: TERMS_DESCRIPTION,
+  },
 };
 
 export default function TermsOfServicePage() {

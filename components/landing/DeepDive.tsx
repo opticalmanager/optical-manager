@@ -1,15 +1,17 @@
-"use client";
-
 import Image from "next/image";
 import { FadeIn, TiltCard } from "./motion";
 import { ClipboardList, Calculator, CheckCircle, ShieldCheck, Sparkles } from "lucide-react";
-import { motion } from "framer-motion";
 
+/**
+ * Server component. `FadeIn` and `TiltCard` are client components and remain
+ * valid children of a server component — the section tree itself renders on
+ * the server, so no section data is serialised into the client bundle.
+ */
 export default function DeepDive() {
   return (
     <section
       id="about"
-      className="relative py-20 lg:py-28 bg-transparent border-b border-slate-200/50 overflow-hidden"
+      className="relative scroll-mt-24 py-20 lg:py-28 bg-transparent border-b border-slate-200/50 overflow-hidden"
     >
       {/* Decorative ambient blurred spots */}
       <div className="absolute top-1/2 left-0 w-80 h-80 bg-blue-100/40 rounded-full blur-3xl -translate-y-1/2 -translate-x-1/2 pointer-events-none" />

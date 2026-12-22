@@ -1,8 +1,5 @@
-"use client";
-
 import Image from "next/image";
-import { FadeIn, StaggerContainer, staggerItem, TiltCard } from "./motion";
-import { motion } from "framer-motion";
+import { FadeIn, StaggerContainer, StaggerItem, TiltCard } from "./motion";
 import { CheckCircle2, ChevronRight, Zap } from "lucide-react";
 
 const FEATURES = [
@@ -36,7 +33,7 @@ export default function FeaturesShowcase() {
   return (
     <section
       id="features"
-      className="relative py-20 lg:py-28 bg-transparent border-b border-slate-200/50 overflow-hidden"
+      className="relative scroll-mt-24 py-20 lg:py-28 bg-transparent border-b border-slate-200/50 overflow-hidden"
     >
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section header */}
@@ -61,7 +58,7 @@ export default function FeaturesShowcase() {
           className="grid sm:grid-cols-2 lg:grid-cols-3 gap-7"
         >
           {FEATURES.map((feature) => (
-            <motion.div key={feature.title} variants={staggerItem}>
+            <StaggerItem key={feature.title}>
               <TiltCard className="h-full bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs hover:shadow-xl hover:border-blue-300 transition-all duration-300 flex flex-col justify-between">
                 <div>
                   {/* Image container with subtle inner zoom on hover */}
@@ -108,7 +105,7 @@ export default function FeaturesShowcase() {
                   <ChevronRight className="w-4 h-4 transform group-hover:translate-x-1 transition-transform" />
                 </div>
               </TiltCard>
-            </motion.div>
+            </StaggerItem>
           ))}
         </StaggerContainer>
       </div>

@@ -39,10 +39,13 @@
 Routing and authentication handshakes are managed by Next.js 16 middleware (`proxy.ts`) using `@supabase/ssr`:
 
 ```ts
-// Public routes bypassing session authentication:
-const PUBLIC_ROUTES = [
-  "/login", "/signup", "/forgot-password", "/reset-password",
-  "/privacy-policy", "/terms-of-service"
+// Public routes bypassing session authentication (proxy.ts `publicRoutes`):
+const publicRoutes = [
+  "/", "/login", "/signup", "/offline", "/api/auth/callback",
+  "/forgot-password", "/reset-password",
+  "/privacy-policy", "/terms-of-service",
+  "/pricing", "/faq", "/about", "/llms.txt",
+  "/sw.js", "/manifest.webmanifest", "/manifest.json",
 ];
 
 // Dynamic public pattern routes:
@@ -53,10 +56,51 @@ const PUBLIC_ROUTES = [
 // - /book/[slug]
 ```
 
+> **Hardcoded allowlist:** `publicRoutes` is a literal array, not a pattern match. Any new public route returns a 307 to `/login` unless it is added to this array in the same commit. The proxy `matcher` already excludes `sitemap.xml`, `robots.txt`, `manifest.*`, `sw.js` and static file extensions, so `app/sitemap.ts` and `app/robots.ts` need no allowlist entry. `/llms.txt` is **not** excluded by the matcher and therefore does require one. See [`docs/landing-seo-uiux-plan.md`](./landing-seo-uiux-plan.md) for the full SEO/GEO/AEO roadmap.
+
 When a request arrives:
 1. `proxy.ts` inspects the request cookies using `@supabase/ssr`.
 2. If the user accesses protected dashboard routes (`/shop/*`, `/owner/*`) without a valid session cookie, they are redirected to `/login`.
 3. If an authenticated user visits `/login` or `/signup`, they are redirected to their active workspace dashboard.
+
+### 1.1 Public Marketing & SEO Layer (`lib/seo/`, `app/(marketing)/`)
+
+The public marketing surface is a self-contained, server-rendered layer with no dependency on the authenticated app.
+
+```
+lib/seo/
+  site.ts        SITE_URL, SITE_NAME, SITE_TITLE, SITE_DESCRIPTION, CONTACT,
+                 SOCIAL_PROFILES, PUBLIC_ROUTES, CONTENT_LAST_MODIFIED, absoluteUrl()
+  faq.ts         ALL_FAQ (12 categorised entries) → LANDING_FAQ (6) + FAQ_PAGE_ONLY (6)
+  pricing.ts     PRICING (monthly/annual) + PRICING_MATRIX
+  schema.ts      Organization / WebSite / SoftwareApplication / Offer / FAQPage /
+                 BreadcrumbList / Product / AboutPage graph builders
+  og-image.tsx   Shared 1200×630 ImageResponse renderer
+
+components/seo/JsonLd.tsx        Native <script type="application/ld+json"> (escapes `<` → \u003c)
+components/landing/FaqSection.tsx  Visible accordion, server component, zero JS
+components/landing/TrustSection.tsx  GST / data-isolation / support pillars
+
+app/sitemap.ts                   Derived from PUBLIC_ROUTES, fixed lastmod
+app/robots.ts                    Allows AI answer-engine agents, disallows private paths
+app/opengraph-image.tsx          File-convention 1200×630 card (build-time static)
+app/twitter-image.tsx            File-convention 1200×630 card (build-time static)
+app/llms.txt/route.ts            GEO/AEO plain-text index (revalidate 86400)
+
+app/(marketing)/layout.tsx       Server-rendered chrome for /pricing, /faq, /about
+app/(marketing)/pricing/page.tsx Product + Offer + BreadcrumbList
+app/(marketing)/faq/page.tsx     All 12 questions by category; FAQPage for FAQ_PAGE_ONLY only
+app/(marketing)/about/page.tsx   AboutPage + BreadcrumbList, factual only
+```
+
+**Invariants:**
+
+- `lib/seo/site.ts` is the only place a URL is hardcoded. Every metadata block, sitemap entry, JSON-LD node and `llms.txt` line derives from it.
+- `PUBLIC_ROUTES` drives both `app/sitemap.ts` and the `/llms.txt` page list, so a new marketing page is registered in exactly one place (plus the `proxy.ts` allowlist).
+- No `Review`, `AggregateRating` or `LocalBusiness` markup is emitted — the previous testimonials were not verifiable third-party reviews (AGENTS.md rule 14).
+- The same `FAQPage` payload is never emitted on two URLs: `/` marks up `LANDING_FAQ`, `/faq` marks up `FAQ_PAGE_ONLY`.
+- `openGraph.images` / `twitter.images` are never declared in metadata — the file-based `opengraph-image.tsx` / `twitter-image.tsx` conventions outrank the metadata object in Next.js 16.
+- `app/(marketing)/*` and `app/(legal)/*` are server components with zero `framer-motion`; the landing page's motion is confined to leaf client components in `components/landing/`.
 
 ### 2. Service & Action Layer Architecture
 

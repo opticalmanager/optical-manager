@@ -16,6 +16,7 @@ This document provides a comprehensive inventory of all external SaaS APIs, clou
 | **Web Analytics**   | **Google Analytics 4 (GA4)** | Client-side traffic, visitor telemetry, and conversion analytics (`G-8C5QB8TZ1E`). | Standard Free Tier | **$0.00 / mo** |
 | **Offline Databank**| **Dexie.js / IndexedDB** | Local in-browser client database for offline POS checkout & cache. | Browser API (MIT) | **$0.00 / mo** |
 | **Typography & Icons** | **Google Fonts / Lucide**| Custom fonts (Inter, Outfit) and UI vector iconography. | Open Source (MIT) | **$0.00** |
+| **Search & Answer-Engine Visibility** | **Google Search Console / Bing Webmaster Tools** | Indexing, sitemap submission (`/sitemap.xml`), Core Web Vitals field data, and structured-data error monitoring for the public marketing surface. Bing also feeds ChatGPT search, so it is the GEO measurement channel. | Free (property verification pending — see `docs/landing-seo-uiux-plan.md` §11.6) | **$0.00 / mo** |
 
 ---
 

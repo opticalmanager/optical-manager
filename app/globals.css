@@ -394,6 +394,23 @@
     width: 0 !important;
     pointer-events: none !important;
   }
+
+/* ---------------------------------------------------------------------------
+   Global reduced-motion guard
+   The only other reduced-motion rule lives in components/eva/eva-animations.css
+   and does not cover the landing page. This one is global and final.
+   --------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 }
 
 /* Industrial Tech Subtle Floating Keyframes */

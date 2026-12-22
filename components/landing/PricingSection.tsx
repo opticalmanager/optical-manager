@@ -23,7 +23,7 @@ const yearlyFeatures = [
   "Automated low-stock alerts & smart reordering",
   "Patient WhatsApp appointment & reminder triggers",
   "Multi-staff role permissions & access control",
-  "Priority 24/7 dedicated phone & WhatsApp support",
+  "Priority phone & WhatsApp support (Mon–Sat, 9 AM – 7 PM IST)",
   "Free automated daily cloud backups & data exports",
 ];
 
@@ -32,7 +32,7 @@ export default function PricingSection() {
   const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
 
   return (
-    <section id="pricing" className="relative bg-transparent py-20 px-4 border-b border-slate-200/50 select-none overflow-hidden">
+    <section id="pricing" className="relative scroll-mt-24 bg-transparent py-20 px-4 border-b border-slate-200/50 select-none overflow-hidden">
       {/* Decorative subtle ambient circle */}
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[34rem] h-[34rem] bg-blue-100/30 rounded-full blur-3xl pointer-events-none" />
 

@@ -132,7 +132,14 @@ This document details the functional, non-functional, and compliance requirement
 - Production builds must pass with **0 TypeScript errors** and **0 compilation errors**.
 - Type-safe database queries managed via Drizzle ORM.
 
-### NFR-4: High-Volume Multi-Branch Scalability & Cross-Store Read-Only Boundaries
+### NFR-4: Public Marketing Surface — SEO / GEO / AEO
+- The public marketing surface (`/`, `/pricing`, `/faq`, `/about`, `/privacy-policy`, `/terms-of-service`) must be statically prerendered and canonically addressed, with a valid `sitemap.xml`, `robots.txt`, `llms.txt`, and 1200×630 Open Graph / Twitter cards generated at build time.
+- Structured data must be truthful: `Organization`, `WebSite`, `SoftwareApplication`, `Offer`, `FAQPage`, `BreadcrumbList`, `Product`, `AboutPage` only. **No** `Review`, `AggregateRating` or `LocalBusiness` markup (AGENTS.md rule 14).
+- The same `FAQPage` payload must never be emitted on two URLs — `/` marks up the 6-question `LANDING_FAQ` subset, `/faq` marks up the remaining `FAQ_PAGE_ONLY` set.
+- Every new public route or public text file must be added to the `proxy.ts` `publicRoutes` allowlist in the same commit that creates it, otherwise it 307-redirects to `/login`.
+- Core Web Vitals budget for `/` (mobile, throttled): LCP < 2.5 s, CLS < 0.1, INP < 200 ms, TBT < 200 ms, First Load JS ≤ 180 kB gzipped.
+
+### NFR-5: High-Volume Multi-Branch Scalability & Cross-Store Read-Only Boundaries
 - Customer, Inventory, and Prescription ledgers must support tens of thousands of historical records via indexed SQL pagination without full-table timeouts or offline sync truncation caps.
 - Cross-branch `SHOP_MANAGER` access allows read-only clinical Rx and order viewing on `/shop/customers/[id]` while blocking sister-store mutations across UI, page routes, and server actions.
 - Inactive/sold unique inventory tags (`isActive = false`) must be excluded from active stock alerts, POS searches, and low-stock KPIs while preserved for historical analytics.

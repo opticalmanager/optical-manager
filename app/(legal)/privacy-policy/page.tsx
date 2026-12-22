@@ -1,9 +1,21 @@
 import type { Metadata } from "next";
+import { SITE_NAME, SITE_LOCALE } from "@/lib/seo/site";
+
+const PRIVACY_DESCRIPTION =
+  "Privacy Policy for Optical Manager SaaS platform. Learn how we collect, protect, process, and respect personal and optical shop data under Indian and international regulations.";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Optical Manager",
-  description:
-    "Privacy Policy for Optical Manager SaaS platform. Learn how we collect, protect, process, and respect personal and optical shop data under Indian and international regulations.",
+  description: PRIVACY_DESCRIPTION,
+  alternates: { canonical: "/privacy-policy" },
+  openGraph: {
+    type: "article",
+    url: "/privacy-policy",
+    siteName: SITE_NAME,
+    locale: SITE_LOCALE,
+    title: "Privacy Policy — Optical Manager",
+    description: PRIVACY_DESCRIPTION,
+  },
 };
 
 export default function PrivacyPolicyPage() {

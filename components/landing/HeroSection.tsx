@@ -2,11 +2,26 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Play, ArrowRight, ShieldCheck } from "lucide-react";
+import { Play, ArrowRight, ShieldCheck, Check } from "lucide-react";
 import DemoRequestModal from "./DemoRequestModal";
 import { InstallAppButton } from "./InstallAppButton";
 import HeroVideoPlayer from "./HeroVideoPlayer";
 import { motion } from "framer-motion";
+
+/**
+ * Citable fact strip (GEO/AEO).
+ *
+ * Each entry is a real DOM text node — not an image, not a pseudo-element —
+ * so answer engines can extract it from the raw HTML. Every statement is
+ * verifiable against shipped behaviour or published pricing.
+ */
+const HERO_FACTS = [
+  "Cloud software for optical stores in India",
+  "₹499 per store per month · ₹4,999 per store per year",
+  "GST-compliant billing with multi-rate invoices",
+  "Works offline as an installable app",
+  "Built in New Delhi, India",
+];
 
 export default function HeroSection() {
   const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
@@ -34,10 +49,14 @@ export default function HeroSection() {
               </span>
             </motion.div>
 
-            {/* Main Headline with Word Blur-In Polish */}
+            {/*
+              LCP element. Entrance animation animates `y` ONLY — never
+              `opacity` — so the headline is painted at full opacity on the
+              first frame instead of waiting for the framer-motion bundle.
+            */}
             <motion.h1
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 16 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.55, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
               className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold leading-[1.12] tracking-tight text-slate-900"
             >
@@ -50,18 +69,20 @@ export default function HeroSection() {
 
             {/* Subtitle */}
             <motion.p
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 16 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.55, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
               className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl font-medium"
             >
-              The ultimate all-in-one operating system for modern opticians. Streamline billing, manage inventory with precision, and strengthen patient relationships.
+              The ultimate all-in-one operating system for modern opticians.
+              Streamline billing, manage inventory with precision, and
+              strengthen patient relationships.
             </motion.p>
 
             {/* CTA Buttons Row */}
             <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 16 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.55, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
               className="pt-1 flex flex-wrap items-center gap-3"
             >
@@ -91,38 +112,41 @@ export default function HeroSection() {
               <InstallAppButton variant="hero" />
             </motion.div>
 
-            {/* Trusted by / Social Proof */}
+            {/* Citable fact strip — replaces the previous invented brand marquee */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.6, delay: 0.32 }}
               className="pt-6 border-t border-slate-200/70"
             >
-              <div className="flex items-center gap-2 mb-2.5">
+              <div className="flex items-center gap-2 mb-3">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  Trusted by leading optical retailers across India
+                  Built for Indian optical retail
                 </p>
               </div>
 
-              {/* High-Tech Marquee Brand Strip */}
-              <div className="flex flex-wrap gap-2 sm:gap-2.5 items-center">
-                {["VISION CARE", "OPTI-STYLE", "SPECTRA", "CLEAR VIEW", "APEX OPTICS"].map((brand, i) => (
-                  <div
-                    key={i}
-                    className="px-3 py-1 rounded-lg bg-slate-100/80 border border-slate-200/60 text-slate-650 hover:text-slate-900 text-[11px] font-black tracking-wider transition-colors shadow-2xs cursor-default"
+              <ul className="grid gap-x-5 gap-y-1.5 sm:grid-cols-2">
+                {HERO_FACTS.map((fact) => (
+                  <li
+                    key={fact}
+                    className="flex items-start gap-1.5 text-[12px] font-semibold leading-snug text-slate-600"
                   >
-                    {brand}
-                  </div>
+                    <Check
+                      aria-hidden="true"
+                      className="mt-0.5 size-3.5 shrink-0 text-emerald-600"
+                    />
+                    <span>{fact}</span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </motion.div>
           </div>
 
           {/* Right: Interactive Product Video Preview */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 16 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
+            initial={{ y: 16 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.65, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="relative pt-3 pb-2 sm:pt-5 sm:pb-3"
           >
