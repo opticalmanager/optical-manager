@@ -171,13 +171,13 @@ export async function getInventoryPaginated(
     db
       .select({
         ...getTableColumns(inventory),
-        colorCode: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.colorCode}), ''), NULLIF(TRIM(${sunglassDetails.frameColor}), ''))`,
-        size: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.size}), ''), NULLIF(TRIM(${sunglassDetails.size}), ''))`,
-        modelNumber: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.modelNumber}), ''), NULLIF(TRIM(${sunglassDetails.modelNumber}), ''), NULLIF(TRIM(${inventory.model}), ''))`,
-        frameShape: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.frameShape}), ''), NULLIF(TRIM(${sunglassDetails.frameShape}), ''))`,
-        material: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.material}), ''), NULLIF(TRIM(${lensDetails.material}), ''))`,
+        colorCode: sql<string | null>`CASE WHEN UPPER(${inventory.category}) = 'SUNGLASSES' THEN COALESCE(NULLIF(TRIM(${sunglassDetails.frameColor}), ''), NULLIF(TRIM(${frameDetails.colorCode}), '')) ELSE COALESCE(NULLIF(TRIM(${frameDetails.colorCode}), ''), NULLIF(TRIM(${sunglassDetails.frameColor}), '')) END`,
+        size: sql<string | null>`CASE WHEN UPPER(${inventory.category}) = 'SUNGLASSES' THEN COALESCE(NULLIF(TRIM(${sunglassDetails.size}), ''), NULLIF(TRIM(${frameDetails.size}), '')) ELSE COALESCE(NULLIF(TRIM(${frameDetails.size}), ''), NULLIF(TRIM(${sunglassDetails.size}), '')) END`,
+        modelNumber: sql<string | null>`CASE WHEN UPPER(${inventory.category}) = 'SUNGLASSES' THEN COALESCE(NULLIF(TRIM(${sunglassDetails.modelNumber}), ''), NULLIF(TRIM(${inventory.model}), ''), NULLIF(TRIM(${frameDetails.modelNumber}), '')) ELSE COALESCE(NULLIF(TRIM(${frameDetails.modelNumber}), ''), NULLIF(TRIM(${inventory.model}), ''), NULLIF(TRIM(${sunglassDetails.modelNumber}), '')) END`,
+        frameShape: sql<string | null>`CASE WHEN UPPER(${inventory.category}) = 'SUNGLASSES' THEN COALESCE(NULLIF(TRIM(${sunglassDetails.frameShape}), ''), NULLIF(TRIM(${frameDetails.frameShape}), '')) ELSE COALESCE(NULLIF(TRIM(${frameDetails.frameShape}), ''), NULLIF(TRIM(${sunglassDetails.frameShape}), '')) END`,
+        material: sql<string | null>`CASE WHEN UPPER(${inventory.category}) = 'LENS' THEN COALESCE(NULLIF(TRIM(${lensDetails.material}), ''), NULLIF(TRIM(${frameDetails.material}), '')) ELSE COALESCE(NULLIF(TRIM(${frameDetails.material}), ''), NULLIF(TRIM(${lensDetails.material}), '')) END`,
         lensColor: sunglassDetails.lensColor,
-        isPolarized: sql<boolean | null>`COALESCE(${sunglassDetails.isPolarized}, ${lensDetails.isPolarized})`,
+        isPolarized: sql<boolean | null>`CASE WHEN UPPER(${inventory.category}) = 'LENS' THEN COALESCE(${lensDetails.isPolarized}, ${sunglassDetails.isPolarized}) ELSE COALESCE(${sunglassDetails.isPolarized}, ${lensDetails.isPolarized}) END`,
         lensDesign: lensDetails.design,
         refractiveIndex: lensDetails.refractiveIndex,
         stockPower: lensDetails.stockPower,
@@ -251,7 +251,7 @@ export async function exportInventoryCSVData(
   const items = await db
     .select({
       ...getTableColumns(inventory),
-      modelNumber: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.modelNumber}), ''), NULLIF(TRIM(${sunglassDetails.modelNumber}), ''), NULLIF(TRIM(${inventory.model}), ''))`,
+      modelNumber: sql<string | null>`CASE WHEN UPPER(${inventory.category}) = 'SUNGLASSES' THEN COALESCE(NULLIF(TRIM(${sunglassDetails.modelNumber}), ''), NULLIF(TRIM(${inventory.model}), ''), NULLIF(TRIM(${frameDetails.modelNumber}), '')) ELSE COALESCE(NULLIF(TRIM(${frameDetails.modelNumber}), ''), NULLIF(TRIM(${inventory.model}), ''), NULLIF(TRIM(${sunglassDetails.modelNumber}), '')) END`,
     })
     .from(inventory)
     .leftJoin(frameDetails, eq(frameDetails.inventoryId, inventory.id))

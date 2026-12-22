@@ -528,6 +528,8 @@ export function InventoryDashboardClient({
           (item.name || "").toLowerCase().includes(q) ||
           (item.brand || "").toLowerCase().includes(q) ||
           (item.model || "").toLowerCase().includes(q) ||
+          (item.modelNumber || "").toLowerCase().includes(q) ||
+          (item.colorCode || "").toLowerCase().includes(q) ||
           (item.sku || "").toLowerCase().includes(q)
       );
     }
@@ -643,7 +645,7 @@ export function InventoryDashboardClient({
         item.sku || "",
         item.name || "",
         item.brand || "",
-        item.model || "",
+        item.modelNumber || item.model || "",
         categoryText,
         item.quantity,
         item.minQuantity,

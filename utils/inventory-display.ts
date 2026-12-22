@@ -53,12 +53,17 @@ function formatPowerValue(val?: string | null): string | null {
   return cleaned;
 }
 
+const EMPTY_BRAND_PLACEHOLDERS = new Set(["n/a", "na", "-", "--", "none", "null", "undefined"]);
+
 /**
- * Returns the trimmed brand name when available, or null when missing/empty.
- * Avoids displaying misleading placeholders like "GENERIC".
+ * Returns the trimmed brand name when available, or null when missing/empty/placeholder.
+ * Avoids displaying misleading placeholders like "GENERIC" or "N/A".
  */
 export function resolveInventoryBrand(brand?: string | null): string | null {
-  return cleanText(brand);
+  const cleaned = cleanText(brand);
+  if (!cleaned) return null;
+  if (EMPTY_BRAND_PLACEHOLDERS.has(cleaned.toLowerCase())) return null;
+  return cleaned;
 }
 
 /**
