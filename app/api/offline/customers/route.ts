@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/services/auth.service";
 import { db } from "@/lib/drizzle";
 import { customers, shops } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,8 @@ export async function GET() {
     }
 
     const isOwner = user.role === "OWNER";
-    let activeShopId = user.shopId;
+    // SHOP_MANAGER offline sync is strictly locked to their permanently assigned homeShopId
+    let activeShopId = isOwner ? user.shopId : user.homeShopId || user.shopId;
 
     if (isOwner) {
       const cookieStore = await cookies();
@@ -39,8 +40,20 @@ export async function GET() {
       }
     }
 
-    // Org-wide customer directory so POS & offline search never creates cross-branch duplicates
-    const whereConditions = [eq(customers.organizationId, user.organizationId)];
+    // OWNER caches org-wide customer directory; SHOP_MANAGER caches ONLY their assigned home branch
+    const whereConditions = isOwner
+      ? [eq(customers.organizationId, user.organizationId)]
+      : [
+          eq(customers.organizationId, user.organizationId),
+          ...(activeShopId
+            ? [
+                or(
+                  eq(customers.shopId, activeShopId),
+                  sql`EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ${customers.id} AND i.shop_id = ${activeShopId} AND i.deleted_at IS NULL)`
+                )!,
+              ]
+            : []),
+        ];
 
     // Fetch customers
     const customerList = await db

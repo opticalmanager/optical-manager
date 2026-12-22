@@ -8,12 +8,20 @@ import { OfflineProvider } from "@/components/providers/OfflineProvider";
 import { offlineDB } from "@/lib/offline/db";
 import { getInternalShopDisplayName } from "@/utils/shop-settings";
 
+interface BranchOption {
+  id: string;
+  name: string;
+  displayName: string;
+}
+
 interface ShopLayoutClientProps {
   children: React.ReactNode;
   user: any;
   shop: any;
   organizationName?: string;
   pendingTransferCount?: number;
+  availableShops?: BranchOption[];
+  canSwitchBranches?: boolean;
 }
 
 export function ShopLayoutClient({
@@ -22,10 +30,24 @@ export function ShopLayoutClient({
   shop,
   organizationName,
   pendingTransferCount = 0,
+  availableShops = [],
+  canSwitchBranches = false,
 }: ShopLayoutClientProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const pathname = usePathname();
+
+  const activeShopId = shop?.id || user?.shopId || null;
+  const homeShopId = user?.homeShopId || (user?.role === "SHOP_MANAGER" ? user?.shopId : null) || null;
+  const isViewingOtherBranch = Boolean(
+    user?.role === "SHOP_MANAGER" &&
+      (user?.isViewingOtherBranch || (homeShopId && activeShopId && activeShopId !== homeShopId))
+  );
+  // Strict home-branch isolation: SHOP_MANAGER offline storage & sync ONLY ever bind to homeShopId
+  const offlineShopId =
+    user?.role === "SHOP_MANAGER" ? homeShopId || activeShopId : activeShopId;
+  const homeBranchName =
+    availableShops.find((s) => s.id === homeShopId)?.displayName || undefined;
 
   // Load sidebar collapse preference from localStorage on mount
   useEffect(() => {
@@ -40,10 +62,10 @@ export function ShopLayoutClient({
     offlineResolvedShopName || getInternalShopDisplayName(shop, "Corporate Outlet");
 
   // If SSR timed out and passed fallback shop, hydrate nickname/name from local IndexedDB
+  // Only when viewing the offline-cached home branch so another branch never displays home store's name
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const activeShopId = shop?.id || user?.shopId;
-    if (!activeShopId) return;
+    if (!activeShopId || isViewingOtherBranch) return;
     if (shop && shop.name !== "Corporate Outlet") {
       setOfflineResolvedShopName(null);
       return;
@@ -56,29 +78,31 @@ export function ShopLayoutClient({
         }
       })
       .catch(() => {});
-  }, [shop, user?.shopId]);
+  }, [shop, activeShopId, isViewingOtherBranch]);
 
-  // Persist user and active shop context into local offline databanks
+  // Persist user and offline home shop context into local offline databanks
   useEffect(() => {
     if (user) {
-      const activeShopId = shop?.id || user?.shopId || null;
       const effectiveOrgName = organizationName || internalShopName || "Optical Store";
+      const persistedOfflineShopName = isViewingOtherBranch
+        ? homeBranchName || effectiveOrgName
+        : internalShopName;
 
       offlineDB.saveUserSession({
         id: user.id,
         email: user.email,
         fullName: user.fullName,
         role: user.role,
-        shopId: activeShopId,
+        shopId: offlineShopId,
         organizationId: user.organizationId,
-        shopName: internalShopName,
+        shopName: persistedOfflineShopName,
       });
       if (typeof window !== "undefined") {
         if (effectiveOrgName) {
           localStorage.setItem("om_organization_name", effectiveOrgName);
         }
-        if (activeShopId) {
-          localStorage.setItem("om_active_shop_id", activeShopId);
+        if (offlineShopId) {
+          localStorage.setItem("om_active_shop_id", offlineShopId);
         }
         localStorage.setItem(
           "om_cached_user",
@@ -87,14 +111,14 @@ export function ShopLayoutClient({
             fullName: user.fullName,
             email: user.email,
             role: user.role,
-            shopId: activeShopId,
-            shopName: internalShopName,
+            shopId: offlineShopId,
+            shopName: persistedOfflineShopName,
             organizationName: effectiveOrgName,
           })
         );
       }
     }
-  }, [user, shop, organizationName, internalShopName]);
+  }, [user, offlineShopId, organizationName, internalShopName, isViewingOtherBranch, homeBranchName]);
 
   const handleToggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -110,7 +134,13 @@ export function ShopLayoutClient({
   }, [pathname]);
 
   return (
-    <OfflineProvider shopId={shop?.id || user?.shopId}>
+    <OfflineProvider
+      shopId={offlineShopId}
+      activeShopId={activeShopId}
+      homeShopId={homeShopId}
+      homeBranchName={homeBranchName}
+      isViewingOtherBranch={isViewingOtherBranch}
+    >
       <div className="flex flex-1 overflow-hidden relative print:block print:overflow-visible print:h-auto print:static">
         {/* Desktop Sidebar (visible on desktop monitors) */}
         <div className="hidden lg:flex shrink-0 transition-all duration-300 h-full print:hidden" data-sidebar="true">
@@ -155,6 +185,11 @@ export function ShopLayoutClient({
             user={user}
             shopName={internalShopName}
             onMenuClick={() => setIsSidebarOpen(true)}
+            availableShops={availableShops}
+            activeShopId={activeShopId || undefined}
+            homeShopId={homeShopId}
+            canSwitchBranches={canSwitchBranches}
+            isViewingOtherBranch={isViewingOtherBranch}
           />
           <main className="flex-1 overflow-y-auto bg-[#F6F7F9] p-4 md:p-8 print:p-0 print:m-0 print:overflow-visible print:h-auto print:bg-white print:block">
             {children}

@@ -52,7 +52,8 @@ export function hasModulePermission(
   if (
     moduleKey === "settings" ||
     moduleKey === "edit_orders" ||
-    moduleKey === "delete_orders"
+    moduleKey === "delete_orders" ||
+    moduleKey === "switch_branches"
   ) {
     return false;
   }
@@ -73,6 +74,13 @@ export function canUserEditOrders(user?: UserWithPermissions | null): boolean {
  */
 export function canUserDeleteOrders(user?: UserWithPermissions | null): boolean {
   return hasModulePermission(user, "delete_orders");
+}
+
+/**
+ * Check if the user is authorized to switch between branches in a multi-store organization.
+ */
+export function canUserSwitchBranches(user?: UserWithPermissions | null): boolean {
+  return hasModulePermission(user, "switch_branches");
 }
 
 /**

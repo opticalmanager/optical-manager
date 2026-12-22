@@ -172,17 +172,20 @@ export async function login(
     };
   }
 
-  // Store session profile cookie for instantaneous offline auth
+  // Store session profile cookie for instantaneous offline auth and clear any stale switched branch context
   try {
     const { cookies } = await import("next/headers");
     const cookieStore = await cookies();
+    cookieStore.delete("active_shop_context_id");
+    const homeShopId = user.homeShopId || user.shopId || null;
     const profileData = {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
       role: user.role,
       organizationId: user.organizationId,
-      shopId: user.shopId,
+      shopId: homeShopId,
+      homeShopId,
       isActive: user.isActive,
       exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
     };
@@ -280,6 +283,88 @@ export async function signInWithGoogle() {
 
   if (data.url) {
     redirect(data.url);
+  }
+}
+
+/**
+ * Server Action: Switch active working branch for Owners and permission-granted Staff.
+ * Strictly validates organization ownership and `switch_branches` permission,
+ * and NEVER overwrites `homeShopId` in `opt_session_profile` so offline sync stays locked
+ * to the staff member's assigned home store.
+ */
+export async function switchActiveBranchAction(targetShopId: string): Promise<{
+  success: boolean;
+  message?: string;
+  shopId?: string;
+  shopName?: string;
+}> {
+  try {
+    const cleanTargetId = (targetShopId || "").trim();
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(cleanTargetId)) {
+      return { success: false, message: "Invalid branch identifier." };
+    }
+
+    const user = await getCurrentUser();
+    if (!user || !user.organizationId || !user.isActive) {
+      return { success: false, message: "Unauthorized session." };
+    }
+
+    const { canUserSwitchBranches } = await import("@/utils/permissions");
+    if (!canUserSwitchBranches(user)) {
+      return { success: false, message: "You do not have permission to switch branches." };
+    }
+
+    const { db } = await import("@/lib/drizzle");
+    const { shops } = await import("@/db/schema");
+    const { and, eq } = await import("drizzle-orm");
+    const { getInternalShopDisplayName } = await import("@/utils/shop-settings");
+
+    const whereCond =
+      user.role === "SUPER_ADMIN"
+        ? eq(shops.id, cleanTargetId)
+        : and(eq(shops.id, cleanTargetId), eq(shops.organizationId, user.organizationId));
+
+    const [targetShop] = await db
+      .select()
+      .from(shops)
+      .where(whereCond)
+      .limit(1);
+
+    if (!targetShop) {
+      return { success: false, message: "Selected branch was not found in your organization." };
+    }
+
+    const { cookies } = await import("next/headers");
+    const cookieStore = await cookies();
+    const isReturningHome =
+      user.role === "SHOP_MANAGER" &&
+      Boolean(user.homeShopId) &&
+      targetShop.id === user.homeShopId;
+
+    if (isReturningHome) {
+      cookieStore.delete("active_shop_context_id");
+    } else {
+      cookieStore.set("active_shop_context_id", targetShop.id, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+        sameSite: "lax",
+      });
+    }
+
+    const { revalidatePath } = await import("next/cache");
+    revalidatePath("/shop", "layout");
+
+    return {
+      success: true,
+      shopId: targetShop.id,
+      shopName: getInternalShopDisplayName(targetShop, targetShop.name),
+    };
+  } catch (err: any) {
+    console.error("[switchActiveBranchAction] Error:", err);
+    return { success: false, message: err?.message || "Failed to switch branch." };
   }
 }
 

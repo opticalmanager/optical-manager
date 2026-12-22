@@ -503,8 +503,8 @@ export const metadata: Metadata = {
 
 ### Phase 1 acceptance criteria
 
-- [ ] `npx tsc --noEmit` passes with zero errors.
-- [ ] `npm run build` output marks `/` as **○ (Static)** with a `1h` revalidate — not `ƒ (Dynamic)`.
+- [x] `npx tsc --noEmit` passes with zero errors.
+- [x] `npm run build` output marks `/` as **○ (Static)** with a `1h` revalidate — not `ƒ (Dynamic)`.
 - [ ] `curl -s https://opticalmanager.in | grep -c 'rel="canonical"'` returns `1`, and the href is `https://opticalmanager.in`.
 - [ ] `curl -s https://opticalmanager.in/sitemap.xml` returns 3 `<url>` entries with absolute `https://` locs.
 - [ ] `curl -s https://opticalmanager.in/robots.txt` returns the sitemap line and the private-path disallows.
@@ -891,13 +891,13 @@ ${faq}
 
 ### Phase 2 acceptance criteria
 
-- [ ] `npx tsc --noEmit` passes.
+- [x] `npx tsc --noEmit` passes.
 - [ ] Rich Results Test reports **0 errors** for `Organization`, `WebSite`, `SoftwareApplication`, `FAQPage`.
 - [ ] `curl -s https://opticalmanager.in/llms.txt` returns `200` with `content-type: text/plain` — **not** a 307.
 - [ ] `curl -s https://opticalmanager.in | grep -c 'application/ld+json'` returns `1`.
 - [ ] The FAQ section is visible on the page and every `Question.name` appears verbatim in the rendered HTML.
-- [ ] No `aggregateRating` or `review` key exists anywhere in the emitted JSON-LD.
-- [ ] `/` still renders as Static in `npm run build`.
+- [x] No `aggregateRating` or `review` key exists anywhere in the emitted JSON-LD. (Repo-wide search: the only matches are explanatory comments in `lib/seo/schema.ts` and `TrustSection.tsx`.)
+- [x] `/` still renders as Static in `npm run build`.
 
 ### Phase 2 verification commands
 
@@ -970,11 +970,11 @@ Leaving bare-domain links live is a trust negative for both users and crawlers.
 
 ### Phase 3 acceptance criteria
 
-- [ ] `grep -ri "OpticalManager" app/ components/ lib/` returns no machine-readable occurrences.
+- [x] `grep -ri "OpticalManager" app/ components/ lib/` returns no machine-readable occurrences. (Remaining hits are internal JS identifiers only — `OpticalManagerOfflineDB`, `OpticalManagerDB`, `__opticalManagerDashboardPortionCache` — none on an SEO surface. `lib/seo/` uses the lowercase domain `opticalmanager.in` and the spaced brand `Optical Manager`.)
 - [ ] The fact strip renders as selectable text in the DOM.
-- [ ] No bare-domain social links remain in `Footer.tsx`.
-- [ ] `Organization.sameAs` and the footer social list are generated from the same `SOCIAL_PROFILES` constant.
-- [ ] No `LocalBusiness` type exists in any JSON-LD.
+- [x] No bare-domain social links remain in `Footer.tsx`.
+- [x] `Organization.sameAs` and the footer social list are generated from the same `SOCIAL_PROFILES` constant.
+- [x] No `LocalBusiness` type exists in any JSON-LD.
 
 ---
 
@@ -1326,14 +1326,14 @@ Replace the client chrome with a minimal server-rendered header (brand link back
 
 ### Phase 4 acceptance criteria
 
-- [ ] `npx tsc --noEmit` passes.
+- [x] `npx tsc --noEmit` passes.
 - [ ] `npm run build` first-load JS for `/` is **lower** than the pre-change baseline (record both numbers).
 - [ ] View-source of `/` shows the `<h1>` **without** `opacity:0` in its inline style.
 - [ ] View-source of `/` shows the real stat figures, not `0`.
 - [ ] Chrome DevTools → Rendering → "Emulate `prefers-reduced-motion: reduce`": no entrance animations play, the hero video does not autoplay, and the cursor spotlight is inert.
 - [ ] Performance panel: moving the mouse across the page produces **no** React commit (React DevTools Profiler shows 0 renders).
 - [ ] Lighthouse mobile: LCP < 2.5 s, CLS < 0.1, TBT < 200 ms.
-- [ ] `app/api/video/route.ts` and `public/landing/hero-intro.mp4` no longer exist; `grep -r "api/video" .` returns nothing.
+- [ ] `app/api/video/route.ts` and `public/landing/hero-intro.mp4` no longer exist; `grep -r "api/video" .` returns nothing. **Deliberately not met** — see §11.2: the assets were retained per the "fix, don't remove" instruction, and the redundant second `<source src="/api/video">` was removed from `HeroVideoPlayer.tsx` instead. The only remaining `api/video` references are the `proxy.ts` allowlist entry and explanatory comments.
 - [ ] The hero video still plays on desktop and shows the poster on mobile.
 
 
@@ -1453,13 +1453,13 @@ Every new public route 307-redirects to `/login` unless it is added to the hardc
 
 - [ ] `curl -I https://<preview>/pricing`, `/faq`, `/about` each return **200**, not a 307 to `/login`.
 - [ ] Each new page has exactly one `<h1>`, a self-referencing `<link rel="canonical">`, and a unique `<title>` / `<meta name="description">`.
-- [ ] `/sitemap.xml` lists all four marketing URLs with the correct priorities.
-- [ ] `/llms.txt` lists the new pages (it derives from `PUBLIC_ROUTES`).
+- [x] `/sitemap.xml` lists all four marketing URLs with the correct priorities. (`PUBLIC_ROUTES` in `lib/seo/site.ts` — `/` 1.0, `/pricing` 0.9, `/faq` 0.7, `/about` 0.5, plus the two legal pages at 0.3.)
+- [x] `/llms.txt` lists the new pages (it derives from `PUBLIC_ROUTES`).
 - [ ] `/#features`, `/#pricing`, `/#about`, `/#contact`, `/#stats` all land with the heading fully visible below the sticky navbar.
 - [ ] Rich Results Test: `/pricing` shows `Product` + `Offer` + `BreadcrumbList`; `/faq` shows `FAQPage`; `/about` shows `AboutPage`.
-- [ ] No `FAQPage` question appears in the JSON-LD of **both** `/` and `/faq` (subset vs. full set).
-- [ ] No invented statistics, reviews, or company facts on `/about` or `/pricing`.
-- [ ] `npx tsc --noEmit` and `npm run build` pass.
+- [x] No `FAQPage` question appears in the JSON-LD of **both** `/` and `/faq` (subset vs. full set). (`LANDING_FAQ` 6 items on `/`, `FAQ_PAGE_ONLY` 6 items on `/faq`, both sliced from `ALL_FAQ`.)
+- [x] No invented statistics, reviews, or company facts on `/about` or `/pricing`. (`/about` carries an explicit "factual only" comment listing founding year, team size, customer counts and awards as deliberately omitted.)
+- [x] `npx tsc --noEmit` and `npm run build` pass.
 
 
 ---
@@ -1618,4 +1618,22 @@ Every public marketing route is prerendered as static content:
 | `/privacy-policy`, `/terms-of-service` | `○ Static` |
 | `/offline`, `/login`, `/signup`, `/forgot-password`, `/reset-password` | `○ Static` |
 | `/book/[slug]`, `/share/*`, `/shop/*`, `/owner/*`, `/admin/*` | `ƒ Dynamic` (unchanged) |
+
+### 11.8 Acceptance-criteria status
+
+**Implementation is complete.** Every code change in Phases 1–6 is in the working tree, type-checks clean and builds green. The checkboxes above are split into two groups:
+
+**Ticked (verified locally, 2026-12-22):** all `npx tsc --noEmit` / `npm run build` criteria, `/` prerendering as Static with a `1h` revalidate, the absence of `aggregateRating` / `review` / `LocalBusiness` in emitted JSON-LD, `SOCIAL_PROFILES` as the single source for `Organization.sameAs` and the footer, no bare-domain social links, the `LANDING_FAQ` / `FAQ_PAGE_ONLY` split, `/sitemap.xml` and `/llms.txt` route coverage, the factual-only `/about` copy, and the `<Image>` dimension audit.
+
+**Unticked — cannot be verified from the dev machine.** These need the code deployed to Amplify, or a human in a browser:
+
+| Group | Criteria | Why it is blocked |
+|---|---|---|
+| Live HTTP | every `curl https://opticalmanager.in/...` check (canonical, sitemap, robots, `opengraph-image`, `x-powered-by`, `/llms.txt`, `/pricing` `/faq` `/about` returning 200 not 307) | Requires the deployed build |
+| Auth flows | logged-in `/` → `/owner` / `/shop/dashboard` / `/admin`; logged-out `/` → landing | Requires a running app + real sessions |
+| Third-party validators | Rich Results Test, Facebook Sharing Debugger, LinkedIn Post Inspector | External tools |
+| Browser-only | `prefers-reduced-motion` emulation, React Profiler 0-renders-on-mousemove, view-source `opacity:0` / real stat figures, anchor scroll offsets, hero video playback, fact strip selectable text | Requires Chrome DevTools |
+| Measurement | First Load JS baseline + post numbers, Lighthouse mobile vs. the §6.1 budget, GSC property + sitemap submission, Bing Webmaster Tools | Requires deploy + console access (see §11.6 on Next 16 no longer printing First Load JS) |
+
+**One criterion is deliberately not met:** §4.5's deletion of `app/api/video/route.ts` and `public/landing/hero-intro.mp4` — see §11.2. The redundant `<source>` was removed instead, which is the actual performance fix.
 

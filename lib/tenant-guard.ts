@@ -2,12 +2,16 @@ import { db } from "@/lib/drizzle";
 import { shops, invoices } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getAllowCrossStoreInventoryView } from "@/services/customization.service";
+import type { ModulePermissions } from "@/db/schema/profiles";
+import { canUserSwitchBranches } from "@/utils/permissions";
 
 export interface TenantUser {
   id?: string;
   role: string;
   organizationId?: string | null;
   shopId?: string | null;
+  homeShopId?: string | null;
+  permissions?: ModulePermissions | Record<string, any> | null;
   isActive?: boolean;
 }
 
@@ -45,10 +49,28 @@ export async function resolveAuthorizedShop(
     if (!user.shopId) {
       throw new Error("Forbidden: No assigned branch outlet found for your account.");
     }
-    if (cleanRequestedShopId && cleanRequestedShopId !== user.shopId) {
-      throw new Error("Forbidden: You cannot access or modify records of another shop outlet.");
+    if (!cleanRequestedShopId || cleanRequestedShopId === user.shopId) {
+      return user.shopId;
     }
-    return user.shopId;
+    // Allow explicit same-org branch switching when `switch_branches` permission is granted
+    if (canUserSwitchBranches(user) && user.organizationId) {
+      const [targetShop] = await db
+        .select({ id: shops.id })
+        .from(shops)
+        .where(
+          and(
+            eq(shops.id, cleanRequestedShopId),
+            eq(shops.organizationId, user.organizationId)
+          )
+        )
+        .limit(1);
+
+      if (targetShop) {
+        return targetShop.id;
+      }
+      throw new Error("Forbidden: The requested shop outlet does not belong to your organization.");
+    }
+    throw new Error("Forbidden: You cannot access or modify records of another shop outlet.");
   }
 
   if (user.role === "OWNER") {

@@ -16,7 +16,8 @@ export async function GET() {
     }
 
     const isOwner = user.role === "OWNER";
-    let activeShopId = user.shopId;
+    // SHOP_MANAGER offline inventory sync is strictly locked to their permanently assigned homeShopId
+    let activeShopId = isOwner ? user.shopId : user.homeShopId || user.shopId;
 
     if (isOwner) {
       const cookieStore = await cookies();

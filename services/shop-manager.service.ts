@@ -504,6 +504,9 @@ export async function updateStaffPermissions(payload: {
     .where(eq(profiles.id, profileId))
     .returning();
 
+  revalidatePath("/shop", "layout");
+  revalidatePath("/owner/shops");
+
   return {
     success: true,
     staff: {

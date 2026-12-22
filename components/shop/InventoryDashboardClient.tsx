@@ -115,6 +115,15 @@ export function InventoryDashboardClient({
   const hasServerPagination = initialTotalCount !== undefined;
   const effectiveInitialShopId = initialSelectedShopId || ownShopId || "";
   const [selectedShopId, setSelectedShopId] = useState<string>(effectiveInitialShopId);
+
+  // Sync local store selector when parent SSR switches active branch via the upper navbar
+  useEffect(() => {
+    if (effectiveInitialShopId && effectiveInitialShopId !== selectedShopId) {
+      setSelectedShopId(effectiveInitialShopId);
+      setCurrentPage(1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveInitialShopId]);
   const [items, setItems] = useState<InventoryItem[]>(initialItems);
   const [totalCount, setTotalCount] = useState<number>(initialTotalCount ?? initialItems.length);
   const [serverKpis, setServerKpis] = useState<InventoryDashboardKPIs | undefined>(initialKpis);

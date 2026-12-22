@@ -18,10 +18,12 @@ export interface SessionUser {
   customRoleName?: string | null;
   permissions?: ModulePermissions | null;
   organizationId: string | null; // null for SUPER_ADMIN or unassigned
-  shopId: string | null; // null for OWNER / SUPER_ADMIN
+  shopId: string | null; // active branch context (switched branch if permitted, otherwise homeShopId)
+  homeShopId?: string | null; // permanently assigned profiles.shopId (used for strict offline isolation)
   avatarUrl: string | null;
   isActive: boolean;
   isImpersonating?: boolean;
+  isViewingOtherBranch?: boolean; // true when SHOP_MANAGER is actively viewing a branch other than homeShopId
 }
 
 

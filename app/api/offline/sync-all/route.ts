@@ -13,7 +13,7 @@ import {
   appointmentConfigs,
   subscriptions,
 } from "@/db/schema";
-import { eq, and, desc, gt, asc } from "drizzle-orm";
+import { eq, and, desc, gt, asc, or, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
@@ -72,8 +72,10 @@ export async function GET(request: Request) {
     const organizationId = user.organizationId;
     const isOwner = user.role === "OWNER";
 
-    // Check active shop context (for owner or shop manager)
-    let activeShopId = user.shopId;
+    // Strict home-branch isolation for offline sync:
+    // - OWNER uses active_shop_context_id (or first shop)
+    // - SHOP_MANAGER ALWAYS syncs ONLY their assigned homeShopId (never a switched branch)
+    let activeShopId = isOwner ? user.shopId : user.homeShopId || user.shopId;
     if (isOwner) {
       const cookieStore = await cookies();
       const contextShopId = cookieStore.get("active_shop_context_id")?.value;
@@ -105,8 +107,17 @@ export async function GET(request: Request) {
       activeShopId = "owner-all-shops";
     }
 
-    // Customer directory is cached org-wide so offline search prevents cross-branch duplicates
-    const customerWhere = [eq(customers.organizationId, organizationId)];
+    // OWNER caches org-wide directory; SHOP_MANAGER caches ONLY their assigned home branch
+    // so switching branches in the navbar never pulls another branch's records into offline storage.
+    const customerWhere = isOwner
+      ? [eq(customers.organizationId, organizationId)]
+      : [
+          eq(customers.organizationId, organizationId),
+          or(
+            eq(customers.shopId, activeShopId!),
+            sql`EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = ${customers.id} AND i.shop_id = ${activeShopId!} AND i.deleted_at IS NULL)`
+          )!,
+        ];
     if (sinceDate) {
       customerWhere.push(gt(customers.updatedAt, sinceDate));
     }

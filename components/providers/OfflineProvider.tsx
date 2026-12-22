@@ -10,7 +10,11 @@ import {
 import { offlineDB } from "@/lib/offline/db";
 
 interface OfflineContextType {
-  shopId: string | null;
+  shopId: string | null; // Home/offline-scoped shopId (never switches for SHOP_MANAGER)
+  activeShopId: string | null; // Currently active UI branch shopId
+  homeShopId: string | null;
+  homeBranchName: string | null;
+  isViewingOtherBranch: boolean;
   isOnline: boolean;
   isSyncing: boolean;
   pendingCount: number;
@@ -23,6 +27,10 @@ interface OfflineContextType {
 
 const OfflineContext = createContext<OfflineContextType>({
   shopId: null,
+  activeShopId: null,
+  homeShopId: null,
+  homeBranchName: null,
+  isViewingOtherBranch: false,
   isOnline: true,
   isSyncing: false,
   pendingCount: 0,
@@ -40,9 +48,20 @@ export function useOffline() {
 interface OfflineProviderProps {
   children: React.ReactNode;
   shopId?: string | null;
+  activeShopId?: string | null;
+  homeShopId?: string | null;
+  homeBranchName?: string | null;
+  isViewingOtherBranch?: boolean;
 }
 
-export function OfflineProvider({ children, shopId: initialShopId }: OfflineProviderProps) {
+export function OfflineProvider({
+  children,
+  shopId: initialShopId,
+  activeShopId: initialActiveShopId,
+  homeShopId: initialHomeShopId = null,
+  homeBranchName = null,
+  isViewingOtherBranch = false,
+}: OfflineProviderProps) {
   const [shopId, setShopId] = useState<string | null>(initialShopId || null);
   // Default to true on initial render and SSR to guarantee 100% hydration match
   const [isOnline, setIsOnline] = useState(true);
@@ -302,9 +321,12 @@ export function OfflineProvider({ children, shopId: initialShopId }: OfflineProv
     const handleOfflineEvent = () => {
       setIsOnline(false);
       isOnlineRef.current = false;
-      toast.info("Offline mode active. You can continue creating bills using cached data.", {
-        duration: 5000,
-      });
+      toast.info(
+        isViewingOtherBranch
+          ? `Offline mode active. Offline storage is locked to your home branch${homeBranchName ? ` (${homeBranchName})` : ""}. Switch back to your home branch to bill offline.`
+          : "Offline mode active. You can continue creating bills using cached data.",
+        { duration: 5000 }
+      );
       refreshPendingCountRef.current();
     };
 
@@ -362,7 +384,7 @@ export function OfflineProvider({ children, shopId: initialShopId }: OfflineProv
       navigator.serviceWorker?.removeEventListener("message", handleServiceWorkerMessage);
       clearInterval(intervalId);
     };
-  }, [shopId, verifyOnlineStatus]);
+  }, [shopId, verifyOnlineStatus, isViewingOtherBranch, homeBranchName]);
 
   // 5. Install Desktop PWA trigger
   const installPwa = async () => {
@@ -391,6 +413,10 @@ export function OfflineProvider({ children, shopId: initialShopId }: OfflineProv
     <OfflineContext.Provider
       value={{
         shopId: shopId || null,
+        activeShopId: initialActiveShopId || shopId || null,
+        homeShopId: initialHomeShopId || null,
+        homeBranchName: homeBranchName || null,
+        isViewingOtherBranch: Boolean(isViewingOtherBranch),
         isOnline,
         isSyncing,
         pendingCount,

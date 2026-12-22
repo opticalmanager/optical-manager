@@ -627,7 +627,8 @@ export function NewInvoiceForm({
 } = {}) {
 
   const router = useRouter();
-  const { isOnline, shopId } = useOffline();
+  const { isOnline, shopId, activeShopId, isViewingOtherBranch, homeBranchName } = useOffline();
+  const effectiveOnlineShopId = initialShopId || activeShopId || shopId || "";
   const [isPending, setIsPending] = useState(false);
   const [regId, setRegId] = useState("OP-2026-XXXX");
 
@@ -1577,24 +1578,36 @@ export function NewInvoiceForm({
     suggestDebounceRef.current = setTimeout(async () => {
       try {
         if (!navigator.onLine || !isOnline) {
-          const offlineMatches = await searchCustomersOffline(shopId || "", trimmed);
-          setPatientSuggestions(offlineMatches || []);
-        } else {
-          const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`);
-          if (res.ok) {
-            const data = await res.json();
-            setPatientSuggestions(data.customers || []);
+          if (isViewingOtherBranch) {
+            setPatientSuggestions([]);
           } else {
             const offlineMatches = await searchCustomersOffline(shopId || "", trimmed);
             setPatientSuggestions(offlineMatches || []);
           }
+        } else {
+          const res = await fetch(
+            `/api/search?q=${encodeURIComponent(trimmed)}&shopId=${encodeURIComponent(effectiveOnlineShopId)}`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            setPatientSuggestions(data.customers || []);
+          } else if (!isViewingOtherBranch) {
+            const offlineMatches = await searchCustomersOffline(shopId || "", trimmed);
+            setPatientSuggestions(offlineMatches || []);
+          } else {
+            setPatientSuggestions([]);
+          }
         }
       } catch (err) {
         console.warn("Patient suggestion lookup error, falling back to offline:", err);
-        try {
-          const offlineMatches = await searchCustomersOffline(shopId || "", trimmed);
-          setPatientSuggestions(offlineMatches || []);
-        } catch {
+        if (!isViewingOtherBranch) {
+          try {
+            const offlineMatches = await searchCustomersOffline(shopId || "", trimmed);
+            setPatientSuggestions(offlineMatches || []);
+          } catch {
+            setPatientSuggestions([]);
+          }
+        } else {
           setPatientSuggestions([]);
         }
       } finally {
@@ -1787,28 +1800,30 @@ export function NewInvoiceForm({
       return;
     }
 
-    // 2. Instant 0ms Local IndexedDB Lookup (ranked cleanly by exact code/name match)
-    searchInventoryOffline(shopId || "", query)
-      .then((offlineProducts) => {
-        if (rowSearchSeqRef.current[index] !== reqSeq) return;
-        const rankedOffline = rankProductSuggestions(offlineProducts || [], query);
-        if (rankedOffline.length > 0) {
-          updateDropdownCoords(index);
-          setHighlightedProductIndex(0);
-          setLineItems((prev) =>
-            prev.map((item, idx) =>
-              idx === index
-                ? {
-                    ...item,
-                    suggestions: rankedOffline,
-                    showDropdown: true,
-                  }
-                : item
-            )
-          );
-        }
-      })
-      .catch(() => {});
+    // 2. Instant 0ms Local IndexedDB Lookup (only for assigned home branch so foreign branch stock is never shown)
+    if (!isViewingOtherBranch) {
+      searchInventoryOffline(shopId || "", query)
+        .then((offlineProducts) => {
+          if (rowSearchSeqRef.current[index] !== reqSeq) return;
+          const rankedOffline = rankProductSuggestions(offlineProducts || [], query);
+          if (rankedOffline.length > 0) {
+            updateDropdownCoords(index);
+            setHighlightedProductIndex(0);
+            setLineItems((prev) =>
+              prev.map((item, idx) =>
+                idx === index
+                  ? {
+                      ...item,
+                      suggestions: rankedOffline,
+                      showDropdown: true,
+                    }
+                  : item
+              )
+            );
+          }
+        })
+        .catch(() => {});
+    }
 
     // 3. Debounced Cloud API Enrichment (if online, enrich & rank with fresh server stock)
     searchTimeouts.current[index] = setTimeout(async () => {
@@ -1821,7 +1836,7 @@ export function NewInvoiceForm({
 
         try {
           const res = await fetch(
-            `/api/search?q=${encodeURIComponent(query)}&shopId=${encodeURIComponent(shopId || "")}`
+            `/api/search?q=${encodeURIComponent(query)}&shopId=${encodeURIComponent(effectiveOnlineShopId)}`
           );
           if (res.ok && rowSearchSeqRef.current[index] === reqSeq) {
             const data = await res.json();
@@ -2289,7 +2304,9 @@ export function NewInvoiceForm({
         );
 
         try {
-          const offlineRaw = await searchInventoryOffline(shopId || "", q);
+          const offlineRaw = isViewingOtherBranch
+            ? []
+            : await searchInventoryOffline(shopId || "", q);
           let candidates = rankProductSuggestions(offlineRaw || [], q);
           const qUpper = q.toUpperCase();
           const hasExactOfflineMatch = candidates.some(
@@ -2300,7 +2317,7 @@ export function NewInvoiceForm({
 
           if (navigator.onLine && isOnline && (!hasExactOfflineMatch || candidates.length === 0)) {
             const res = await fetch(
-              `/api/search?q=${encodeURIComponent(q)}&shopId=${encodeURIComponent(shopId || "")}`
+              `/api/search?q=${encodeURIComponent(q)}&shopId=${encodeURIComponent(effectiveOnlineShopId)}`
             );
             if (res.ok) {
               const data = await res.json();
@@ -2690,6 +2707,14 @@ export function NewInvoiceForm({
 
       // Offline mode submission: if device is offline, write directly to offline queue
       if (!isOnline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        if (isViewingOtherBranch) {
+          toast.error(
+            `Offline billing is locked to your home branch${homeBranchName ? ` (${homeBranchName})` : ""}. Please reconnect or switch back to your home branch.`,
+            { id: savingToast }
+          );
+          setIsPending(false);
+          return;
+        }
         try {
           const targetShop = shopId || (await offlineDB.getCurrentShopId()) || "";
           const targetOrg = (await offlineDB.getCurrentOrgId()) || "";
@@ -2738,6 +2763,14 @@ export function NewInvoiceForm({
         }
       } catch (actionOrNetworkErr: any) {
         console.warn("[NewInvoiceForm] Cloud invoice transaction failed, attempting offline queue fallback:", actionOrNetworkErr);
+        if (isViewingOtherBranch) {
+          toast.error(
+            `Network unreachable. Offline billing is locked to your home branch${homeBranchName ? ` (${homeBranchName})` : ""}. Please retry when connected.`,
+            { id: savingToast }
+          );
+          setIsPending(false);
+          return;
+        }
         try {
           const targetShop = shopId || (await offlineDB.getCurrentShopId()) || "";
           const targetOrg = (await offlineDB.getCurrentOrgId()) || "";

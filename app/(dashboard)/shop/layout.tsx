@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/services/auth.service";
-import { getShopById } from "@/services/shop.service";
+import { getShopById, getShopsByOrganization } from "@/services/shop.service";
 import { getOrganizationById } from "@/services/organization.service";
 import { getPendingIncomingTransferCount } from "@/services/stock-transfer.service";
 import { ShopLayoutClient } from "@/components/layout/ShopLayoutClient";
 import { exitShopConsoleAction } from "@/actions/auth.actions";
 import { getInternalShopDisplayName } from "@/utils/shop-settings";
+import { canUserSwitchBranches } from "@/utils/permissions";
 import { Sparkles, ArrowLeft } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -76,6 +77,25 @@ export default async function ShopDashboardLayout({
     organization?.name || shop?.name || "OPTICAL STORE";
   const internalShopName = getInternalShopDisplayName(shop, "Corporate Outlet");
 
+  let availableShops: Array<{ id: string; name: string; displayName: string }> = [];
+  const allowBranchSwitch = canUserSwitchBranches(user);
+  if (allowBranchSwitch && user.organizationId) {
+    try {
+      const orgShops = await Promise.race([
+        getShopsByOrganization(user.organizationId),
+        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2500)),
+      ]);
+      availableShops = orgShops.map((s) => ({
+        id: s.id,
+        name: s.name,
+        displayName: getInternalShopDisplayName(s, s.name),
+      }));
+    } catch {
+      availableShops = [];
+    }
+  }
+  const canSwitchBranches = allowBranchSwitch && availableShops.length > 1;
+
   let pendingTransferCount = 0;
   if (user.shopId && user.organizationId) {
     try {
@@ -115,6 +135,8 @@ export default async function ShopDashboardLayout({
         shop={shop}
         organizationName={effectiveOrganizationName}
         pendingTransferCount={pendingTransferCount}
+        availableShops={availableShops}
+        canSwitchBranches={canSwitchBranches}
       >
         {children}
       </ShopLayoutClient>

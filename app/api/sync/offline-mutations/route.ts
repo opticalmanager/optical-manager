@@ -44,7 +44,15 @@ export async function POST(request: Request) {
 
     let effectiveShopId: string;
     try {
-      effectiveShopId = await resolveAuthorizedShop(user, shopId);
+      // Offline mutations queued by SHOP_MANAGER must always reconcile to their assigned homeShopId,
+      // even if they temporarily switched branches in the navbar.
+      const syncAuthUser =
+        user.role === "SHOP_MANAGER" && user.homeShopId
+          ? { ...user, shopId: user.homeShopId, permissions: null }
+          : user;
+      const requestedSyncShop =
+        user.role === "SHOP_MANAGER" && user.homeShopId ? user.homeShopId : shopId;
+      effectiveShopId = await resolveAuthorizedShop(syncAuthUser, requestedSyncShop);
     } catch (authErr: any) {
       return NextResponse.json({ error: authErr.message || "Forbidden" }, { status: 403 });
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { 
   Search, 
@@ -17,7 +17,8 @@ import {
   Download,
   Monitor,
   RefreshCw,
-  WifiOff
+  WifiOff,
+  Store
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
@@ -26,6 +27,13 @@ import { cn } from "@/lib/utils";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { SyncStatusControls } from "@/components/layout/SyncStatusControls";
 import { searchOfflineUnified } from "@/lib/offline/search";
+import { switchActiveBranchAction } from "@/actions/auth.actions";
+
+interface BranchOption {
+  id: string;
+  name: string;
+  displayName: string;
+}
 
 interface TopbarProps {
   user?: {
@@ -36,14 +44,46 @@ interface TopbarProps {
   } | null;
   shopName: string;
   onMenuClick?: () => void;
+  availableShops?: BranchOption[];
+  activeShopId?: string;
+  homeShopId?: string | null;
+  canSwitchBranches?: boolean;
+  isViewingOtherBranch?: boolean;
 }
 
-export function Topbar({ user, shopName, onMenuClick }: TopbarProps) {
+function getBranchSwitchRedirectPath(pathname: string): string | null {
+  if (/^\/shop\/orders\/[^/]+/.test(pathname)) return "/shop/orders";
+  if (/^\/shop\/invoices\/offline\/[^/]+/.test(pathname)) return "/shop/orders";
+  if (/^\/shop\/invoices\/(?!new(?:\/|$)|import(?:\/|$))[^/]+/.test(pathname)) return "/shop/orders";
+  if (/^\/shop\/customers\/[^/]+/.test(pathname)) return "/shop/customers";
+  if (/^\/shop\/purchases\/(?!new(?:\/|$)|vendors(?:\/|$))[^/]+/.test(pathname)) return "/shop/purchases";
+  if (/^\/shop\/receipts\/[^/]+/.test(pathname)) return "/shop/orders";
+  if (/^\/shop\/prescriptions\/[^/]+/.test(pathname)) return "/shop/customers";
+  if (/^\/shop\/inventory\/edit\/[^/]+/.test(pathname)) return "/shop/inventory";
+  return null;
+}
+
+export function Topbar({
+  user,
+  shopName,
+  onMenuClick,
+  availableShops = [],
+  activeShopId,
+  homeShopId = null,
+  canSwitchBranches = false,
+  isViewingOtherBranch = false,
+}: TopbarProps) {
   const router = useRouter();
   const supabase = createClient();
   const { isOnline, isSyncing, pendingCount, isInstallable, installPwa, syncNow } = useOffline();
+  const [isSwitchingBranch, startBranchTransition] = useTransition();
   
   const pathname = usePathname();
+  const showBranchSwitcher = Boolean(canSwitchBranches && availableShops.length > 1);
+  const currentBranchId = activeShopId || (user as any)?.shopId || "";
+  const isNonHomeBranchSelected = Boolean(
+    isViewingOtherBranch || (homeShopId && currentBranchId && currentBranchId !== homeShopId)
+  );
   
   // Dropdown states
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -86,9 +126,14 @@ export function Topbar({ user, shopName, onMenuClick }: TopbarProps) {
 
       // Offline mode check
       if (!navigator.onLine || !isOnline) {
+        if (isNonHomeBranchSelected) {
+          setSearchResults({ customers: [], inventory: [], invoices: [] });
+          setIsSearching(false);
+          return;
+        }
         try {
-          const shopId = (user as any)?.shopId || "";
-          const offlineData = await searchOfflineUnified(shopId, searchQuery);
+          const offlineTargetShopId = homeShopId || (user as any)?.shopId || "";
+          const offlineData = await searchOfflineUnified(offlineTargetShopId, searchQuery);
           setSearchResults(offlineData);
         } catch (offlineErr) {
           console.error("Offline autocomplete search failed:", offlineErr);
@@ -99,7 +144,9 @@ export function Topbar({ user, shopName, onMenuClick }: TopbarProps) {
       }
 
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}&includeSoldOut=1`);
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(searchQuery)}&includeSoldOut=1&shopId=${encodeURIComponent(currentBranchId)}`
+        );
         if (res.ok) {
           const data = await res.json();
           setSearchResults(data);
@@ -112,7 +159,43 @@ export function Topbar({ user, shopName, onMenuClick }: TopbarProps) {
     }, 300);
 
     return () => clearTimeout(delayDebounce);
-  }, [searchQuery, isOnline, user]);
+  }, [searchQuery, isOnline, user, currentBranchId, homeShopId, isNonHomeBranchSelected]);
+
+  const handleBranchSwitch = (nextShopId: string) => {
+    if (!nextShopId || nextShopId === currentBranchId || isSwitchingBranch) return;
+    if ((!navigator.onLine || !isOnline) && (!homeShopId || nextShopId !== homeShopId)) {
+      toast.error(
+        "You are offline. Branch switching requires an internet connection. Offline data is locked to your home branch."
+      );
+      return;
+    }
+
+    startBranchTransition(async () => {
+      const res = await switchActiveBranchAction(nextShopId);
+      if (!res.success) {
+        toast.error(res.message || "Failed to switch branch.");
+        return;
+      }
+      setSearchQuery("");
+      setSearchResults({ customers: [], inventory: [], invoices: [] });
+      setSearchFocused(false);
+      toast.success(`Switched to ${res.shopName || "selected branch"}`);
+
+      const redirectPath = getBranchSwitchRedirectPath(pathname);
+      if (redirectPath) {
+        router.push(redirectPath);
+        router.refresh();
+      } else if (typeof window !== "undefined" && window.location.search.includes("shopId=")) {
+        const params = new URLSearchParams(window.location.search);
+        params.delete("shopId");
+        const cleanQs = params.toString();
+        router.replace(cleanQs ? `${pathname}?${cleanQs}` : pathname);
+        router.refresh();
+      } else {
+        router.refresh();
+      }
+    });
+  };
 
   const handleLogout = async () => {
     try {
@@ -283,7 +366,48 @@ export function Topbar({ user, shopName, onMenuClick }: TopbarProps) {
       </div>
 
       {/* Header Buttons & Avatar Dropdown */}
-      <div className="flex items-center gap-2.5 sm:gap-3.5 ml-auto">
+      <div className="flex items-center gap-2 sm:gap-3 ml-auto">
+        {/* Global Multi-Branch Switcher (visible only for multi-store orgs & permitted users) */}
+        {showBranchSwitcher && (
+          <div className="relative shrink-0" title={isNonHomeBranchSelected ? "Viewing switched branch (offline cache remains locked to home branch)" : "Switch active branch"}>
+            {isSwitchingBranch ? (
+              <Loader2 className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#2563eb] animate-spin" />
+            ) : (
+              <Store
+                className={cn(
+                  "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5",
+                  isNonHomeBranchSelected ? "text-[#2563eb]" : "text-slate-400"
+                )}
+              />
+            )}
+            <select
+              aria-label="Switch active branch"
+              value={currentBranchId}
+              disabled={isSwitchingBranch}
+              onChange={(e) => handleBranchSwitch(e.target.value)}
+              className={cn(
+                "h-9 max-w-[140px] sm:max-w-[190px] md:max-w-[220px] pl-8 pr-7 rounded-xl border text-xs font-bold shadow-xs appearance-none cursor-pointer transition-all focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 truncate disabled:opacity-60",
+                isNonHomeBranchSelected
+                  ? "border-[#2563eb] bg-blue-50/70 text-[#2563eb]"
+                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+              )}
+            >
+              {availableShops.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.displayName}
+                  {homeShopId && branch.id === homeShopId ? " (Home)" : ""}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className={cn(
+                "pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5",
+                isNonHomeBranchSelected ? "text-[#2563eb]" : "text-slate-400"
+              )}
+            />
+          </div>
+        )}
+
         {/* Unified Online/Offline & Syncing/Synced Indicator Controls */}
         <SyncStatusControls />
 

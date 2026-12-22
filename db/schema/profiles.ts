@@ -28,6 +28,7 @@ export interface ModulePermissions {
   support: boolean;
   edit_orders: boolean;
   delete_orders: boolean;
+  switch_branches?: boolean;
 }
 
 export const defaultFullPermissions: ModulePermissions = {
@@ -44,6 +45,7 @@ export const defaultFullPermissions: ModulePermissions = {
   support: true,
   edit_orders: false,
   delete_orders: false,
+  switch_branches: false,
 };
 
 export const profiles = pgTable("profiles", {

@@ -76,6 +76,7 @@ const ROLE_PRESETS = [
       support: true,
       edit_orders: true,
       delete_orders: true,
+      switch_branches: false,
     },
   },
   {
@@ -96,6 +97,7 @@ const ROLE_PRESETS = [
       support: true,
       edit_orders: false,
       delete_orders: false,
+      switch_branches: false,
     },
   },
   {
@@ -116,6 +118,7 @@ const ROLE_PRESETS = [
       support: true,
       edit_orders: false,
       delete_orders: false,
+      switch_branches: false,
     },
   },
   {
@@ -136,6 +139,7 @@ const ROLE_PRESETS = [
       support: true,
       edit_orders: false,
       delete_orders: false,
+      switch_branches: false,
     },
   },
   {
@@ -156,6 +160,7 @@ const ROLE_PRESETS = [
       support: false,
       edit_orders: false,
       delete_orders: false,
+      switch_branches: false,
     },
   },
   {
@@ -176,6 +181,7 @@ const ROLE_PRESETS = [
       support: true,
       edit_orders: false,
       delete_orders: false,
+      switch_branches: false,
     },
   },
 ];
@@ -200,6 +206,7 @@ const STORE_MODULES: {
   { key: "reports", label: "Reports & GST Exports", desc: "Export sales reports, inventory audits, and tax filings", icon: TrendingUp, color: "text-cyan-600" },
   { key: "settings", label: "Shop Settings", desc: "Store profile details, print templates, and branch rules", icon: Settings, color: "text-slate-600" },
   { key: "support", label: "Support & Help", desc: "Access technical assistance, guides, and ticket center", icon: HelpCircle, color: "text-amber-500" },
+  { key: "switch_branches", label: "Switch Branches (Multi-Store)", desc: "Show top-navbar branch switcher to access and manage other organization stores (offline data stays locked to home branch)", icon: Building2, color: "text-[#2563eb]" },
 ];
 
 export function OutletConfigurePanel({

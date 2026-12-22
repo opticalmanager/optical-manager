@@ -11,6 +11,7 @@ import { TRIAL_DURATION_DAYS } from "@/utils/constants";
 import { slugify } from "@/lib/utils";
 
 import { cache } from "react";
+import { hasModulePermission } from "@/utils/permissions";
 
 /**
  * Fetches the current user's profile from the database.
@@ -34,16 +35,32 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
     } catch {}
 
     let authUser: any = null;
-    try {
-      const supabase = await createClient();
-      const authPromise = supabase.auth.getUser();
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Supabase auth timeout")), 8000)
-      );
-      const { data: { user } } = (await Promise.race([authPromise, timeoutPromise])) as any;
-      authUser = user;
-    } catch (authErr) {
-      // Offline mode or network timeout
+    // Fast-path: when a valid HMAC-signed, unexpired session cookie is present,
+    // skip the ~240ms remote Supabase Auth HTTPS round-trip (live DB profile is
+    // still queried & verified below).
+    if (cachedSessionProfile?.id) {
+      authUser = {
+        id: cachedSessionProfile.id,
+        email: cachedSessionProfile.email || "",
+        user_metadata: {
+          full_name: cachedSessionProfile.fullName,
+          role: cachedSessionProfile.role,
+          organization_id: cachedSessionProfile.organizationId,
+          shop_id: cachedSessionProfile.shopId,
+        },
+      };
+    } else {
+      try {
+        const supabase = await createClient();
+        const authPromise = supabase.auth.getUser();
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("Supabase auth timeout")), 8000)
+        );
+        const { data: { user } } = (await Promise.race([authPromise, timeoutPromise])) as any;
+        authUser = user;
+      } catch {
+        // Offline mode or network timeout
+      }
     }
 
     // Fallback: extract user from session cookie if Supabase API was unreachable
@@ -129,20 +146,30 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
     }
 
     if (!profile) {
-      // If offline or profile lookup failed, use high-fidelity cached session profile
+      // If offline or profile lookup failed, use high-fidelity cached session profile.
+      // Security: Never apply `active_shop_context_id` in offline fallback for SHOP_MANAGER
+      // so offline mode always remains locked to their permanently assigned homeShopId.
       if (cachedSessionProfile?.id) {
+        const cachedRole = cachedSessionProfile.role || "SHOP_MANAGER";
+        const cachedHomeShopId = cachedSessionProfile.homeShopId || cachedSessionProfile.shopId || null;
+        const allowOfflineContextOverride =
+          cachedRole === "OWNER" || cachedRole === "SUPER_ADMIN";
         return {
           id: cachedSessionProfile.id,
           email: cachedSessionProfile.email || authUser?.email || "",
           fullName: cachedSessionProfile.fullName || "User",
-          role: cachedSessionProfile.role || "SHOP_MANAGER",
+          role: cachedRole,
           customRoleName: null,
           permissions: null,
           organizationId: cachedSessionProfile.organizationId || "offline-org",
-          shopId: activeShopContextId || cachedSessionProfile.shopId || null,
+          shopId: allowOfflineContextOverride
+            ? activeShopContextId || cachedHomeShopId
+            : cachedHomeShopId,
+          homeShopId: cachedHomeShopId,
           avatarUrl: null,
           isActive: true,
-          isImpersonating: Boolean(activeShopContextId),
+          isImpersonating: allowOfflineContextOverride && Boolean(activeShopContextId),
+          isViewingOtherBranch: false,
         };
       }
 
@@ -152,6 +179,8 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
       const metaRole = authUser?.user_metadata?.role || "SHOP_MANAGER";
       const metaOrgId = authUser?.user_metadata?.organization_id || "offline-org";
       const metaShopId = authUser?.user_metadata?.shop_id || null;
+      const allowMetaContextOverride =
+        metaRole === "OWNER" || metaRole === "SUPER_ADMIN";
 
       return {
         id: authUser?.id,
@@ -161,55 +190,65 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
         customRoleName: null,
         permissions: null,
         organizationId: metaOrgId,
-        shopId: activeShopContextId || metaShopId,
+        shopId: allowMetaContextOverride ? activeShopContextId || metaShopId : metaShopId,
+        homeShopId: metaShopId,
         avatarUrl: authUser?.user_metadata?.avatar_url || null,
         isActive: true,
-        isImpersonating: Boolean(activeShopContextId),
+        isImpersonating: allowMetaContextOverride && Boolean(activeShopContextId),
+        isViewingOtherBranch: false,
       };
     }
 
-    // Check if owner is active inside a shop branch context
-    let roleOverride = profile.role;
+    // Check if owner/admin or permission-granted staff is active inside another shop branch context
+    const homeShopId: string | null = profile.shopId || null;
+    const roleOverride = profile.role;
     let shopIdOverride = profile.shopId;
     let isImpersonating = false;
+    let isViewingOtherBranch = false;
 
-    if (profile.role === "OWNER" || profile.role === "SUPER_ADMIN") {
+    const canApplyBranchCookie =
+      profile.role === "OWNER" ||
+      profile.role === "SUPER_ADMIN" ||
+      (profile.role === "SHOP_MANAGER" &&
+        profile.isActive !== false &&
+        Boolean(profile.organizationId) &&
+        hasModulePermission(profile, "switch_branches"));
+
+    if (canApplyBranchCookie && activeShopContextId) {
       try {
-        const { cookies } = await import("next/headers");
-        const cookieStore = await cookies();
-        const activeShopContextId = cookieStore.get("active_shop_context_id")?.value;
+        // Validate UUID format to prevent Drizzle/Postgres syntax errors on mock IDs
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (uuidRegex.test(activeShopContextId)) {
+          const { shops } = await import("@/db/schema");
+          const { and, eq } = await import("drizzle-orm");
 
-        if (activeShopContextId) {
-          // Validate UUID format to prevent Drizzle/Postgres syntax errors on mock IDs
-          const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-          if (uuidRegex.test(activeShopContextId)) {
-            const { shops } = await import("@/db/schema");
-            const { and, eq } = await import("drizzle-orm");
-            
-            const whereCondition = profile.role === "SUPER_ADMIN"
+          const whereCondition =
+            profile.role === "SUPER_ADMIN"
               ? eq(shops.id, activeShopContextId)
               : and(
                   eq(shops.id, activeShopContextId),
                   eq(shops.organizationId, profile.organizationId!)
                 );
 
-            const dbShopPromise = db
-              .select()
-              .from(shops)
-              .where(whereCondition)
-              .limit(1);
-            const timeoutPromise = new Promise<any[]>((_, reject) =>
-              setTimeout(() => reject(new Error("Shop DB timeout")), 1500)
-            );
-            const [shop] = await Promise.race([dbShopPromise, timeoutPromise]);
+          const dbShopPromise = db
+            .select({ id: shops.id, organizationId: shops.organizationId })
+            .from(shops)
+            .where(whereCondition)
+            .limit(1);
+          const timeoutPromise = new Promise<any[]>((_, reject) =>
+            setTimeout(() => reject(new Error("Shop DB timeout")), 1500)
+          );
+          const [shop] = await Promise.race([dbShopPromise, timeoutPromise]);
 
-            if (shop) {
-              // Retain native role, but set active shop context ID
-              shopIdOverride = shop.id;
-              if (profile.role === "SUPER_ADMIN") {
-                profile.organizationId = shop.organizationId;
-              }
+          if (shop) {
+            shopIdOverride = shop.id;
+            if (profile.role === "SUPER_ADMIN") {
+              profile.organizationId = shop.organizationId;
               isImpersonating = true;
+            } else if (profile.role === "OWNER") {
+              isImpersonating = true;
+            } else if (profile.role === "SHOP_MANAGER") {
+              isViewingOtherBranch = Boolean(homeShopId && shop.id !== homeShopId);
             }
           }
         }
@@ -227,9 +266,11 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
       permissions: profile.permissions || null,
       organizationId: profile.organizationId,
       shopId: shopIdOverride,
+      homeShopId,
       avatarUrl: profile.avatarUrl,
       isActive: profile.isActive,
       isImpersonating,
+      isViewingOtherBranch,
     };
 
   } catch (error) {

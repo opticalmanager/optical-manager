@@ -26,7 +26,7 @@ const defaultPurposes = [
 
 export function NewAppointmentModal({ isOpen, initialDate, onClose, onSuccess }: NewAppointmentModalProps) {
   const [isPending, startTransition] = useTransition();
-  const { isOnline, shopId: contextShopId } = useOffline();
+  const { isOnline, shopId: contextShopId, isViewingOtherBranch, homeBranchName } = useOffline();
 
   const todayStr = new Date().toISOString().split("T")[0];
 
@@ -92,6 +92,12 @@ export function NewAppointmentModal({ isOpen, initialDate, onClose, onSuccess }:
       const isOffline = !isOnline || (typeof navigator !== "undefined" && !navigator.onLine);
 
       if (isOffline) {
+        if (isViewingOtherBranch) {
+          setErrorMsg(
+            `Offline appointment booking is locked to your home branch${homeBranchName ? ` (${homeBranchName})` : ""}. Reconnect or switch back to your home branch.`
+          );
+          return;
+        }
         const offlineAppId = `off-app-${Date.now()}`;
 
         const offlineApp = {

@@ -193,7 +193,7 @@ export function NewReturnForm() {
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   // Return Flow States
-  const { isOnline } = useOffline();
+  const { isOnline, isViewingOtherBranch, homeBranchName } = useOffline();
   const [returnType, setReturnType] = useState<"SELECTED_PRODUCTS" | "ENTIRE_INVOICE">("SELECTED_PRODUCTS");
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
@@ -603,6 +603,12 @@ export function NewReturnForm() {
     };
 
     const processOfflineReturn = async () => {
+      if (isViewingOtherBranch) {
+        toast.error(
+          `Offline returns are locked to your home branch${homeBranchName ? ` (${homeBranchName})` : ""}. Reconnect or switch back to your home branch.`
+        );
+        return;
+      }
       try {
         const shopId = invoice.shopId || (await offlineDB.getCurrentShopId()) || "";
         const orgId = (await offlineDB.getCurrentOrgId()) || "";
