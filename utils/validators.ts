@@ -158,6 +158,22 @@ export const customerSchema = z.object({
   notes: z.string().optional().nullable().or(z.literal("")),
 });
 
+export const optionalPhoneCustomerSchema = customerSchema.extend({
+  phone: z
+    .string()
+    .trim()
+    .transform((val) => val.replace(/[\s-]/g, ""))
+    .pipe(
+      z
+        .string()
+        .regex(/^(\+91)?0?[6-9]\d{9}$|^[0-9]{10}$/, "Please enter a valid 10-digit mobile number.")
+        .or(z.literal(""))
+    )
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+});
+
 // --- Prescription Schemas ---
 
 export const prescriptionSchema = z.object({
@@ -721,6 +737,14 @@ export const patientVisitSchema = z.object({
   notes: z.string().optional().nullable().or(z.literal("")),
   deliveryDays: z.coerce.number().min(0).default(0),
 });
+
+export const patientVisitOptionalPhoneSchema = patientVisitSchema.extend({
+  customer: optionalPhoneCustomerSchema,
+});
+
+export function buildPatientVisitSchema(requireCustomerPhone: boolean) {
+  return requireCustomerPhone ? patientVisitSchema : patientVisitOptionalPhoneSchema;
+}
 
 export type PatientVisitFormValues = z.infer<typeof patientVisitSchema>;
 

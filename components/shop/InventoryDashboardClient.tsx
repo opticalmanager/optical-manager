@@ -35,6 +35,10 @@ import { BarcodeDesignerModal } from "@/components/shop/BarcodeDesignerModal";
 import { offlineDB } from "@/lib/offline/db";
 import { CategoryItem } from "@/services/category.service";
 import type { InventoryStoreOption } from "@/lib/inventory-store-scope";
+import {
+  buildInventoryItemDescription,
+  resolveInventoryBrand,
+} from "@/utils/inventory-display";
 
 interface InventoryItem {
   id: string;
@@ -46,9 +50,30 @@ interface InventoryItem {
   category: "FRAME" | "LENS" | "CONTACT_LENS" | "ACCESSORY" | "SOLUTION" | "SUNGLASSES" | string;
   brand: string | null;
   model: string | null;
+  modelNumber?: string | null;
   sku: string | null;
   colorCode?: string | null;
   size?: string | null;
+  frameShape?: string | null;
+  material?: string | null;
+  lensColor?: string | null;
+  isPolarized?: boolean | null;
+  lensDesign?: string | null;
+  refractiveIndex?: string | null;
+  stockPower?: string | null;
+  isBlueControl?: boolean | null;
+  isAntiReflective?: boolean | null;
+  isPhotochromic?: boolean | null;
+  clModality?: string | null;
+  clColor?: string | null;
+  clSphere?: string | null;
+  clCylinder?: string | null;
+  clAxis?: string | null;
+  clAddPower?: string | null;
+  clBoxQuantity?: number | null;
+  accessoryType?: string | null;
+  sizeVolume?: string | null;
+  colorPattern?: string | null;
   price: string | null; // decimal is returned as string from drizzle, null if unpriced
   costPrice?: string | null;
   quantity: number;
@@ -1136,6 +1161,7 @@ export function InventoryDashboardClient({
               <tr>
                 <th className="px-4 py-2.5">Product Code</th>
                 <th className="px-4 py-2.5">Product Name</th>
+                <th className="px-4 py-2.5">Item Description</th>
                 <th className="px-4 py-2.5">Category</th>
                 <th className="px-4 py-2.5 text-center">Stock Level</th>
                 <th className="px-4 py-2.5 text-right">Unit Price</th>
@@ -1144,7 +1170,10 @@ export function InventoryDashboardClient({
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {paginatedItems.length > 0 ? (
-                paginatedItems.map((item) => (
+                paginatedItems.map((item) => {
+                  const brandLabel = resolveInventoryBrand(item.brand);
+                  const description = buildInventoryItemDescription(item);
+                  return (
                   <tr
                     key={item.id}
                     onClick={() => router.push(`/shop/inventory/edit/${item.id}`)}
@@ -1152,13 +1181,13 @@ export function InventoryDashboardClient({
                       item.isActive === false || item.quantity === 0 ? "opacity-80 bg-slate-50/40" : ""
                     }`}
                   >
-                    <td className="px-4 py-2.5 font-mono font-bold text-[#2563eb] text-xs">
+                    <td className="px-4 py-2.5 font-mono font-bold text-[#2563eb] text-xs whitespace-nowrap">
                       <div>{item.productCode || item.sku}</div>
                       {item.productCode && item.sku && item.productCode !== item.sku && (
                         <div className="text-[10px] text-slate-400 font-normal">{item.sku}</div>
                       )}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 min-w-[180px]">
                       <div className="flex items-center gap-2.5">
                         <div className="h-8 w-8 flex-shrink-0 bg-white border border-slate-200/80 rounded-lg flex items-center justify-center text-slate-400 overflow-hidden shadow-xs">
                           {item.imageUrl ? (
@@ -1172,17 +1201,42 @@ export function InventoryDashboardClient({
                             <ImageIcon className="h-4 w-4 text-slate-350" />
                           )}
                         </div>
-                        <div>
-                          <p className="font-bold text-slate-900 text-xs leading-snug">
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 text-xs leading-snug truncate max-w-[220px]" title={item.productName || item.name}>
                             {item.productName || item.name}
                           </p>
-                          <p className="text-[10px] text-slate-400 uppercase font-semibold">
-                            {item.brand || "GENERIC"}
-                          </p>
+                          {brandLabel && (
+                            <p className="text-[10px] text-slate-500 uppercase font-semibold tracking-wide truncate max-w-[220px]" title={brandLabel}>
+                              {brandLabel}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 min-w-[160px] max-w-[240px]" title={description.fullText || undefined}>
+                      {description.modelNumber || description.specs.length > 0 ? (
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                          {description.modelNumber && (
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
+                                Model
+                              </span>
+                              <span className="font-mono font-semibold text-slate-700 text-[11px] truncate">
+                                {description.modelNumber}
+                              </span>
+                            </div>
+                          )}
+                          {description.specs.length > 0 && (
+                            <p className="text-[10px] text-slate-500 font-medium leading-tight truncate">
+                              {description.specs.join(" • ")}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-300 text-xs font-medium">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
                       <Badge
                         variant="secondary"
                         className="font-bold uppercase tracking-wider text-[10px] bg-slate-100 text-slate-600 border border-slate-200/60"
@@ -1250,10 +1304,11 @@ export function InventoryDashboardClient({
                       </Link>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-16 text-center">
+                  <td colSpan={7} className="py-16 text-center">
                     <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-3">
                       <div className="p-4 bg-slate-50 text-indigo-500 rounded-full border border-slate-100 shadow-inner">
                         <Box className="h-8 w-8" />

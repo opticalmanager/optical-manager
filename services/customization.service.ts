@@ -374,6 +374,16 @@ export const DEFAULT_CUSTOMIZATION_CONFIG: CustomizationConfig = {
         type: "toggle",
         scope: "all",
       },
+      {
+        id: "invoice_require_customer_phone",
+        name: "Require Customer Mobile Number on Invoices",
+        description:
+          "Always require a valid 10-digit customer mobile number when creating bills or invoices. Turn OFF to permit quick counter billing without a phone number.",
+        category: "workflow",
+        enabled: true,
+        type: "toggle",
+        scope: "all",
+      },
     ],
   },
   vendors: {
@@ -722,6 +732,25 @@ export async function getAllowCrossStoreInventoryView(
     const config = await getCustomizationSettings(organizationId, null);
     const toggle = config.inventory.items.find(
       (item) => item.id === "allow_cross_store_inventory_view"
+    );
+    return toggle ? Boolean(toggle.enabled) : true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Checks whether creating a bill/invoice requires a customer mobile number.
+ * Defaults to true for all existing and newly created organizations.
+ */
+export async function getRequireCustomerPhoneOnInvoice(
+  organizationId: string,
+  shopId?: string | null
+): Promise<boolean> {
+  try {
+    const config = await getCustomizationSettings(organizationId, shopId);
+    const toggle = config.invoices.items.find(
+      (item) => item.id === "invoice_require_customer_phone"
     );
     return toggle ? Boolean(toggle.enabled) : true;
   } catch {

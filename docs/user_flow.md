@@ -1229,3 +1229,17 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Selecting another branch loads that branch's KPIs, paginated inventory table, filters, search, and CSV export directly from the server (`/api/inventory/list?shopId=...`, `/api/inventory/export?shopId=...`) and shows a live cloud banner with a one-click **Back to My Store** action.
    - Staff can edit or quick-update items belonging to the selected branch directly against that branch's inventory and stock movement ledger.
    - Cross-store inventory is never synced to the user's local device IndexedDB cache; local offline sync remains strictly limited to the user's own store for fast, hang-free UX at scale.
+3. **Inventory Table Columns & Item Description**:
+   - The **Product Name** column displays the product name with the **Brand** directly beneath it *only when real brand data exists* (no fake `"GENERIC"` fallback).
+   - The **Item Description** column (next to Product Name) renders the canonical **Model** number (resolved from category detail tables with fallback to `inventory.model`) alongside concise, deduplicated category-aware specs (color, size, shape, material, lens index/coatings, contact lens modality/power, or accessory type/size) via `utils/inventory-display.ts`, with hover tooltip support and `—` when no metadata is recorded.
+
+
+---
+
+## Invoice Customer Phone Requirement Workflow (`/owner/settings/customization` -> `/shop/invoices/new`)
+
+1. **Owner Configuration**:
+   - Under **Owner Settings → Customization → Invoices & Billing Customization**, owners can toggle **Require Customer Mobile Number on Invoices** (`enabled: true` by default for all existing and newly created organizations, with optional per-shop overrides).
+2. **Billing Behavior**:
+   - **When ON (Default)**: Mobile Number on `/shop/invoices/new` is marked required (`*`) and both client and server block invoice creation unless a valid 10-digit mobile number is provided.
+   - **When OFF**: Mobile Number shows `(Optional)` and counter invoices can be created without entering a phone number (stored as `NULL` in `customers.phone` without merging unrelated walk-in records). If a number is entered, 10-digit format validation still applies.

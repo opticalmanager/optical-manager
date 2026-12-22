@@ -42,6 +42,7 @@ import {
 } from "@/lib/prescription-helpers";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { handleEnterKeyNavigation } from "@/utils/form-navigation";
+import { validateInvoiceCustomerPhone } from "@/lib/invoice-customer-policy";
 import {
   searchCustomersOffline,
   searchInventoryOffline,
@@ -618,11 +619,13 @@ export function NewInvoiceForm({
   isGstAutofetchEnabled: initialGstAutofetchEnabled,
   initialTaxRule,
   allowCustomProductOrder = true,
+  requireCustomerPhone = true,
   initialShopId,
 }: {
   isGstAutofetchEnabled?: boolean;
   initialTaxRule?: "EXCLUDE" | "INCLUDE";
   allowCustomProductOrder?: boolean;
+  requireCustomerPhone?: boolean;
   initialShopId?: string;
 } = {}) {
 
@@ -2535,8 +2538,14 @@ export function NewInvoiceForm({
 
     if (isPending) return;
 
-    if (!fullName.trim() || !phone.trim()) {
-      toast.error("Please enter patient Full Name and Mobile Number.");
+    if (!fullName.trim()) {
+      toast.error("Please enter patient Full Name.");
+      return;
+    }
+
+    const phoneCheck = validateInvoiceCustomerPhone(phone, requireCustomerPhone);
+    if (!phoneCheck.allowed) {
+      toast.error(phoneCheck.reason || "Please enter a valid 10-digit mobile number.");
       return;
     }
 
@@ -2628,7 +2637,7 @@ export function NewInvoiceForm({
           id: selectedCustomerId || undefined,
           fullName,
           email: email || undefined,
-          phone,
+          phone: phoneCheck.normalizedPhone || "",
           dateOfBirth: dob || undefined,
           address: address || undefined,
           city: city || undefined,
@@ -3005,15 +3014,22 @@ export function NewInvoiceForm({
             {/* MOBILE NUMBER */}
             <div className="patient-autocomplete-wrapper relative sm:col-span-2">
               <label className="block text-[9.5px] font-extrabold uppercase text-slate-500 tracking-wider mb-0.5">
-                MOBILE NUMBER <span className="text-rose-500">*</span>
+                MOBILE NUMBER{" "}
+                {requireCustomerPhone ? (
+                  <span className="text-rose-500">*</span>
+                ) : (
+                  <span className="text-[8.5px] font-bold text-slate-400 normal-case">
+                    (Optional)
+                  </span>
+                )}
               </label>
               <div className="relative">
                 <input
                   type="tel"
                   inputMode="numeric"
                   maxLength={10}
-                  required
-                  placeholder="9876543210"
+                  required={requireCustomerPhone}
+                  placeholder={requireCustomerPhone ? "9876543210" : "Optional 10-digit mobile"}
                   value={phone}
                   onChange={(e) => handlePhoneChange(e.target.value)}
                   onFocus={() => {

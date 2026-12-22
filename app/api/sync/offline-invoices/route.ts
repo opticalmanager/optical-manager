@@ -12,7 +12,8 @@ import {
   profiles,
 } from "@/db/schema";
 import { eq, and, ilike } from "drizzle-orm";
-import { patientVisitSchema } from "@/utils/validators";
+import { buildPatientVisitSchema } from "@/utils/validators";
+import { getRequireCustomerPhoneOnInvoice } from "@/services/customization.service";
 import { generateRegistrationId } from "@/services/customer.service";
 import { generateInvoiceNumber } from "@/services/invoice.service";
 import { generateReceiptNumber, generateOrderNumber } from "@/services/receipt.service";
@@ -63,6 +64,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ results: [] });
     }
 
+    const requireCustomerPhone = await getRequireCustomerPhoneOnInvoice(
+      organizationId,
+      effectiveShopId
+    );
+    const offlineVisitSchema = buildPatientVisitSchema(requireCustomerPhone);
+
     const results = [];
 
     for (const item of rawInvoices) {
@@ -106,7 +113,7 @@ export async function POST(request: Request) {
 
         // 2. Sanitize legacy/dirty numeric fields before Zod validation & DB insertion
         const sanitizedPayload = sanitizeOfflinePayloadForSync(payload);
-        const validation = patientVisitSchema.safeParse(sanitizedPayload);
+        const validation = offlineVisitSchema.safeParse(sanitizedPayload);
         if (!validation.success) {
           const errList = validation.error.errors
             .map((e) => `${e.path.join(".")}: ${e.message}`)
@@ -144,14 +151,18 @@ export async function POST(request: Request) {
             }
           }
 
+          const cleanOfflinePhone = data.customer.phone?.trim() || null;
+
           if (!customerId) {
             // Check org-wide by normalized (phone + fullName) while keeping family members separate
-            const matchedCust = await findOrgCustomerByPhoneAndName(
-              tx,
-              organizationId,
-              data.customer.phone,
-              data.customer.fullName
-            );
+            const matchedCust = cleanOfflinePhone
+              ? await findOrgCustomerByPhoneAndName(
+                  tx,
+                  organizationId,
+                  cleanOfflinePhone,
+                  data.customer.fullName
+                )
+              : null;
 
             if (matchedCust) {
               customerId = matchedCust.id;
@@ -166,7 +177,7 @@ export async function POST(request: Request) {
                   registrationId,
                   fullName: data.customer.fullName,
                   email: data.customer.email || null,
-                  phone: data.customer.phone,
+                  phone: cleanOfflinePhone,
                   dateOfBirth: safeToISODate(data.customer.dateOfBirth),
                   address: data.customer.address || null,
                   city: data.customer.city || null,

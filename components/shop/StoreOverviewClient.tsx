@@ -39,6 +39,8 @@ import {
 import { AppointmentDetailsModal } from "./AppointmentDetailsModal";
 import { offlineDB } from "@/lib/offline/db";
 import { openWhatsAppChat } from "@/utils/whatsapp-parser";
+import { isPlaceholderPhoneNumber } from "@/lib/invoice-customer-policy";
+import { WhatsAppPhonePromptModal } from "@/components/shop/WhatsAppPhonePromptModal";
 import { usePortionedDashboard } from "@/hooks/usePortionedDashboard";
 import { PortionedTimeframeBar } from "@/components/dashboard/PortionedTimeframeBar";
 import { shopScopeKey, sanitizeTimeframe, saveClientUiPreference } from "@/lib/ui-preferences";
@@ -331,11 +333,20 @@ export default function StoreOverviewClient({
     router.push(`/shop/dashboard?timeframe=${newTf}`);
   };
 
+  const [waPromptTarget, setWaPromptTarget] = useState<{
+    name?: string;
+    orderNum?: string;
+  } | null>(null);
+
   const handleWhatsAppContact = (e: React.MouseEvent, phone?: string, name?: string, orderNum?: string) => {
     e.stopPropagation();
-    if (!phone) return;
+    const digits = (phone || "").replace(/\D/g, "");
+    if (!digits || digits.length < 10 || isPlaceholderPhoneNumber(digits)) {
+      setWaPromptTarget({ name, orderNum });
+      return;
+    }
     const greeting = `Hello ${name || "Customer"}, this is ${shopName} regarding your order ${orderNum || ""}.`;
-    openWhatsAppChat(phone, greeting);
+    openWhatsAppChat(digits, greeting);
   };
 
   // Filtered Activities
@@ -1351,6 +1362,18 @@ export default function StoreOverviewClient({
         shopName={shopName}
         onClose={() => setSelectedAppointment(null)}
         onStatusUpdated={handleStatusUpdated}
+      />
+      {/* WhatsApp Missing Phone Prompt */}
+      <WhatsAppPhonePromptModal
+        isOpen={Boolean(waPromptTarget)}
+        customerName={waPromptTarget?.name}
+        canSaveToProfile={false}
+        onClose={() => setWaPromptTarget(null)}
+        onConfirm={(phone10) => {
+          const greeting = `Hello ${waPromptTarget?.name || "Customer"}, this is ${shopName} regarding your order ${waPromptTarget?.orderNum || ""}.`;
+          setWaPromptTarget(null);
+          openWhatsAppChat(phone10, greeting);
+        }}
       />
     </div>
   );

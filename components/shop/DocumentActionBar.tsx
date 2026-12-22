@@ -14,6 +14,7 @@ import { dispatchWhatsAppMessageAction } from "@/actions/desktop-wa.actions";
 import { getLivePublicInvoiceUrl, getLivePublicReceiptUrl, getLivePublicPrescriptionUrl } from "@/lib/gst-utils";
 import { resolveOrderPrescriptionPair } from "@/lib/prescription-helpers";
 import { buildDocumentPdfFileName, exportElementToA4Pdf, sanitizeDocumentFileSegment } from "@/lib/pdf-export";
+import { isPlaceholderPhoneNumber } from "@/lib/invoice-customer-policy";
 
 interface DocumentActionBarProps {
   documentType: "Invoice" | "Receipt" | "Prescription";
@@ -173,7 +174,7 @@ export function DocumentActionBar({ documentType, data }: DocumentActionBarProps
     if (!data) return;
 
     const customerPhone = data.customer?.phone;
-    if (customerPhone && customerPhone.trim().length >= 10) {
+    if (customerPhone && customerPhone.trim().length >= 10 && !isPlaceholderPhoneNumber(customerPhone)) {
       triggerWhatsAppRedirect(customerPhone);
     } else {
       // Phone is missing or invalid: show input prompt

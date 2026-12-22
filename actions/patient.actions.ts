@@ -9,12 +9,15 @@ import { generateRegistrationId } from "@/services/customer.service";
 import { decrementInventoryStock, resolveNegativeStockPermission, ingestCustomProductToInventory } from "@/services/inventory.service";
 import { generateInvoiceNumber } from "@/services/invoice.service";
 import { generateOrderNumber, generateReceiptNumber } from "@/services/receipt.service";
-import { patientVisitSchema } from "@/utils/validators";
+import { buildPatientVisitSchema, patientVisitSchema } from "@/utils/validators";
 import { safeParseDate, safeToISODate } from "@/lib/invoice-helpers";
 import { findOrgCustomerByPhoneAndName } from "@/lib/customer-identity";
 import { linkPrescriptionsToOrder, persistMultiModePrescriptions, upsertPatientPrescriptionSlot } from "@/lib/prescription-server";
 import { roundUpToNearestRupee } from "@/lib/invoice-product-helpers";
-import { getAllowCustomProductOrder } from "@/services/customization.service";
+import {
+  getAllowCustomProductOrder,
+  getRequireCustomerPhoneOnInvoice,
+} from "@/services/customization.service";
 import {
   isExemptCustomLensCategory,
   validateOrderItemAgainstInventoryPolicy,
@@ -239,8 +242,13 @@ export async function registerPatientAndInvoiceAction(
       return { success: false, message: "No active shop associated with your session." };
     }
 
-    // Parse data
-    const validation = patientVisitSchema.safeParse(rawData);
+    const [allowCustomProductOrder, requireCustomerPhone] = await Promise.all([
+      getAllowCustomProductOrder(user.organizationId!, shopId),
+      getRequireCustomerPhoneOnInvoice(user.organizationId!, shopId),
+    ]);
+
+    // Parse data using organization/shop phone requirement policy
+    const validation = buildPatientVisitSchema(requireCustomerPhone).safeParse(rawData);
     if (!validation.success) {
       const formatted = formatValidationError(validation.error);
       return {
@@ -258,10 +266,7 @@ export async function registerPatientAndInvoiceAction(
       };
     }
 
-    const allowCustomProductOrder = await getAllowCustomProductOrder(
-      user.organizationId!,
-      shopId
-    );
+    const cleanCustomerPhone = data.customer.phone?.trim() || null;
 
     // Start transaction with concurrency collision retry protection
     let attempts = 0;
@@ -275,11 +280,11 @@ export async function registerPatientAndInvoiceAction(
       let customerId = data.customer.id && isUuid(data.customer.id) ? data.customer.id : undefined;
       let customerRecord: any;
 
-      if (!customerId && data.customer.phone) {
+      if (!customerId && cleanCustomerPhone) {
         const matchedOrgCust = await findOrgCustomerByPhoneAndName(
           tx,
           user.organizationId!,
-          data.customer.phone,
+          cleanCustomerPhone,
           data.customer.fullName
         );
         if (matchedOrgCust) {
@@ -294,7 +299,7 @@ export async function registerPatientAndInvoiceAction(
           .set({
             fullName: data.customer.fullName,
             email: data.customer.email || null,
-            phone: data.customer.phone,
+            phone: cleanCustomerPhone,
             dateOfBirth: data.customer.dateOfBirth || null,
             address: data.customer.address || null,
             city: data.customer.city || null,
@@ -334,7 +339,7 @@ export async function registerPatientAndInvoiceAction(
             registrationId,
             fullName: data.customer.fullName,
             email: data.customer.email || null,
-            phone: data.customer.phone,
+            phone: cleanCustomerPhone,
             dateOfBirth: data.customer.dateOfBirth || null,
             address: data.customer.address || null,
             city: data.customer.city || null,

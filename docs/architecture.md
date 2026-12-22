@@ -798,3 +798,18 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 - **Shop & Owner Routes**:
   - Summary tab under **Reports -> Representative -> Salesmen Report** on both `/shop/reports` and `/owner/reports` (with branch switcher support on Owner).
   - Clickable salesperson rows open dedicated detail pages at `/shop/reports/salesmen/[name]` and `/owner/reports/salesmen/[name]` with period filtering, Invoice/Itemized view toggle, **Export Excel (.xlsx)**, and **Export PDF** (`window.print()` with `print:hidden` chrome isolation).
+
+
+---
+
+## Customer Mobile Number Requirement on Invoices (`invoice_require_customer_phone`)
+
+- **Customization Setting (`services/customization.service.ts`)**:
+  - Added `invoices.items["invoice_require_customer_phone"]` (**"Require Customer Mobile Number on Invoices"**, `scope: "all"`, **`enabled: true` by default**).
+  - Because `getCustomizationSettings()` deep-merges `DEFAULT_CUSTOMIZATION_CONFIG` with persisted organization/shop settings, all existing and newly created organizations automatically default to `true` (ON), while allowing organization-wide or per-shop overrides.
+- **Shared Validation & Schema (`lib/invoice-customer-policy.ts`, `utils/validators.ts`)**:
+  - `validateInvoiceCustomerPhone(rawPhone, requirePhone)` enforces 10-digit mobile numbers when `requirePhone` is `true`, permits empty/null phone when `false`, and still rejects malformed partial numbers if non-empty.
+  - `buildPatientVisitSchema(requireCustomerPhone)` toggles between `patientVisitSchema` (strict) and `patientVisitOptionalPhoneSchema` (nullable/empty phone).
+- **Server & Offline Sync Enforcement (`actions/patient.actions.ts`, `app/api/sync/offline-invoices/route.ts`, `components/shop/NewInvoiceForm.tsx`)**:
+  - `registerPatientAndInvoiceAction` and `/api/sync/offline-invoices` resolve `getRequireCustomerPhoneOnInvoice(orgId, shopId)`, skip `findOrgCustomerByPhoneAndName` when phone is omitted (preventing false customer merges), and persist `customers.phone = null` cleanly.
+  - `/shop/invoices/new` passes `requireCustomerPhone` to `NewInvoiceForm` to display `*` vs `(Optional)` and enforce matching client-side validation.

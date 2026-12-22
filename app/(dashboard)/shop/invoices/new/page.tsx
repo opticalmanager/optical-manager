@@ -6,7 +6,10 @@ import { db } from "@/lib/drizzle";
 import { shops } from "@/db/schema";
 import { organizationAddons } from "@/db/schema/addons";
 import { resolveShopTaxRule } from "@/utils/shop-settings";
-import { getAllowCustomProductOrder } from "@/services/customization.service";
+import {
+  getAllowCustomProductOrder,
+  getRequireCustomerPhoneOnInvoice,
+} from "@/services/customization.service";
 import { shopScopeKey, resolveEffectivePreference } from "@/lib/ui-preferences";
 import { getServerScopedPreference } from "@/lib/ui-preferences-server";
 import { eq, and } from "drizzle-orm";
@@ -31,6 +34,7 @@ export default async function NewInvoicePage() {
   let isGstAutofetchEnabled = false;
   let initialTaxRule: "EXCLUDE" | "INCLUDE" = "EXCLUDE";
   let allowCustomProductOrder = true;
+  let requireCustomerPhone = true;
   let orgId = user?.organizationId;
 
   if (user?.shopId) {
@@ -85,10 +89,16 @@ export default async function NewInvoicePage() {
 
   if (orgId) {
     try {
-      allowCustomProductOrder = await getAllowCustomProductOrder(orgId, user?.shopId);
+      const [allowCustom, requirePhone] = await Promise.all([
+        getAllowCustomProductOrder(orgId, user?.shopId),
+        getRequireCustomerPhoneOnInvoice(orgId, user?.shopId),
+      ]);
+      allowCustomProductOrder = allowCustom;
+      requireCustomerPhone = requirePhone;
     } catch (err) {
-      console.error("[NewInvoicePage] Error resolving custom product order policy:", err);
+      console.error("[NewInvoicePage] Error resolving invoice customization policies:", err);
       allowCustomProductOrder = true;
+      requireCustomerPhone = true;
     }
   }
 
@@ -98,6 +108,7 @@ export default async function NewInvoicePage() {
         isGstAutofetchEnabled={isGstAutofetchEnabled}
         initialTaxRule={initialTaxRule}
         allowCustomProductOrder={allowCustomProductOrder}
+        requireCustomerPhone={requireCustomerPhone}
         initialShopId={user?.shopId || undefined}
       />
     </div>

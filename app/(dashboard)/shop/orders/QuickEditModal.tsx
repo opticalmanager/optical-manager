@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { X, Calendar, AlertTriangle, Mail, Loader2, ChevronDown, PhoneCall, RefreshCw, UploadCloud, Glasses, ArrowRight } from "lucide-react";
 import { hasLensProductInOrder } from "@/lib/lens-fitting-utils";
+import { isPlaceholderPhoneNumber } from "@/lib/invoice-customer-policy";
+import { WhatsAppPhonePromptModal } from "@/components/shop/WhatsAppPhonePromptModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -172,7 +174,14 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
 
   // Phone input modal state for orders missing a phone number
   const [showPhonePrompt, setShowPhonePrompt] = useState(false);
-  const [inputPhone, setInputPhone] = useState("");
+  const [liveCustomerPhone, setLiveCustomerPhone] = useState<string>(order.customerPhone || "");
+  const [pendingPaymentOverride, setPendingPaymentOverride] = useState<{
+    total: string;
+    amountPaid: string;
+    balanceDue: string;
+    paymentMethod: string;
+    receiptId: string | null;
+  } | undefined>(undefined);
   const [whatsappTemplateKey, setWhatsappTemplateKey] = useState<
     "invoice_sent" | "order_complete" | "delivery_sent" | "delivery_delay" | null
   >(null);
@@ -346,48 +355,46 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
     }
 
     setWhatsappTemplateKey(key);
-    const hasPhone = order.customerPhone && order.customerPhone.trim().length >= 10;
+    const activePhone = liveCustomerPhone || order.customerPhone || "";
+    const digits = activePhone.replace(/\D/g, "");
+    const hasPhone = digits.length >= 10 && !isPlaceholderPhoneNumber(digits);
     if (hasPhone) {
-      triggerWhatsAppRedirect(key, order.customerPhone!, freshPaymentOverride);
+      triggerWhatsAppRedirect(key, digits, freshPaymentOverride);
     } else {
-      setInputPhone("");
+      setPendingPaymentOverride(freshPaymentOverride);
       setShowPhonePrompt(true);
     }
   };
 
-  const handleConfirmPhoneSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputPhone.trim() || inputPhone.trim().length < 10) {
-      toast.error("Please enter a valid WhatsApp phone number (minimum 10 digits).");
-      return;
-    }
-
+  const handleConfirmPhoneSubmit = async (phone10: string, saveToProfile: boolean) => {
     startTransition(async () => {
       const isOnline = typeof navigator !== "undefined" && navigator.onLine;
-      if (!isOnline) {
-        try {
-          if (order.customerId) {
-            await offlineDB.cached_customers.update(order.customerId, { phone: inputPhone.trim() });
+      if (saveToProfile && order.customerId) {
+        if (!isOnline) {
+          try {
+            await offlineDB.cached_customers.update(order.customerId, { phone: phone10 });
+            setLiveCustomerPhone(phone10);
+            toast.success("Patient phone number updated locally (Offline mode).");
+          } catch {}
+        } else {
+          const res = await updateCustomerPhoneAction(order.customerId, phone10);
+          if (res.success) {
+            setLiveCustomerPhone(phone10);
+            toast.success(res.message);
+            router.refresh();
+          } else {
+            toast.error(res.message || "Could not save phone number, sending anyway.");
           }
-          toast.success("Patient phone number updated locally (Offline mode).");
-          setShowPhonePrompt(false);
-          if (whatsappTemplateKey) {
-            triggerWhatsAppRedirect(whatsappTemplateKey, inputPhone.trim());
-          }
-          return;
-        } catch {}
+        }
       }
 
-      const res = await updateCustomerPhoneAction(order.customerId, inputPhone.trim());
-      if (res.success) {
-        toast.success(res.message);
-        setShowPhonePrompt(false);
-        router.refresh();
-        if (whatsappTemplateKey) {
-          triggerWhatsAppRedirect(whatsappTemplateKey, inputPhone.trim());
-        }
-      } else {
-        toast.error(res.message || "Failed to update phone number.");
+      setShowPhonePrompt(false);
+      const override = pendingPaymentOverride;
+      setPendingPaymentOverride(undefined);
+      if (whatsappTemplateKey) {
+        const key = whatsappTemplateKey;
+        setWhatsappTemplateKey(null);
+        triggerWhatsAppRedirect(key, phone10, override);
       }
     });
   };
@@ -1489,61 +1496,18 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
       </div>
 
       {/* PHONE CAPTURE PROMPT OVERLAY */}
-      {showPhonePrompt && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-2xl max-w-sm w-full mx-4 space-y-4 animate-in zoom-in-95 duration-200 relative text-left">
-            <button
-              onClick={() => setShowPhonePrompt(false)}
-              className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-slate-650 hover:bg-slate-105 transition-colors cursor-pointer border-none"
-            >
-              <X className="w-4.5 h-4.5" />
-            </button>
-
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 shrink-0">
-                <PhoneCall className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider">WhatsApp Number Required</h4>
-                <p className="text-[10px] text-slate-400 font-bold uppercase">Enter phone to send notification</p>
-              </div>
-            </div>
-
-            <form onSubmit={handleConfirmPhoneSubmit} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-[9px] font-black text-slate-455 uppercase tracking-wider">Customer phone number</label>
-                <input
-                  type="tel"
-                  required
-                  value={inputPhone}
-                  onChange={(e) => setInputPhone(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-700 outline-none focus:border-emerald-500 focus:bg-white transition-all"
-                />
-                <span className="block text-[8px] text-slate-400 font-bold uppercase tracking-wider mt-1.5 italic">
-                  Note: Format with country code, without "+" or dashes (e.g. 91xxxxxxxxxx). Number will be saved to the database.
-                </span>
-              </div>
-
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPhonePrompt(false)}
-                  className="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-500 hover:text-slate-855 font-black rounded-xl text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/10 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  Confirm & Send
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <WhatsAppPhonePromptModal
+        isOpen={showPhonePrompt}
+        customerName={order.customerName}
+        canSaveToProfile={Boolean(order.customerId)}
+        isSubmitting={isPending}
+        onClose={() => {
+          setShowPhonePrompt(false);
+          setWhatsappTemplateKey(null);
+          setPendingPaymentOverride(undefined);
+        }}
+        onConfirm={handleConfirmPhoneSubmit}
+      />
     </div>,
     document.body
   );

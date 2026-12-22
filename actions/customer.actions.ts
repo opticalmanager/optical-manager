@@ -143,6 +143,8 @@ export async function updateCustomerAction(
 /**
  * Server Action: Quick update customer's phone number.
  */
+import { validateInvoiceCustomerPhone } from "@/lib/invoice-customer-policy";
+
 export async function updateCustomerPhoneAction(
   customerId: string,
   phone: string
@@ -150,9 +152,19 @@ export async function updateCustomerPhoneAction(
   const user = await getCurrentUser();
   if (!user || !user.organizationId) return { success: false, message: "Unauthorized." };
 
+  const check = validateInvoiceCustomerPhone(phone, true);
+  if (!check.allowed || !check.normalizedPhone) {
+    return {
+      success: false,
+      message: check.reason || "Please enter a valid 10-digit mobile number.",
+    };
+  }
+
   try {
-    await updateCustomer(customerId, user.organizationId, { phone });
+    await updateCustomer(customerId, user.organizationId, { phone: check.normalizedPhone });
     revalidatePath("/shop/customers");
+    revalidatePath(`/shop/customers/${customerId}`);
+    revalidatePath("/shop/orders");
     return { success: true, message: "Customer phone number updated successfully." };
   } catch (error) {
     return { success: false, message: "Failed to update customer phone number." };

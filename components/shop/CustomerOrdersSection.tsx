@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   Search,
@@ -33,6 +34,9 @@ import { getShopSettingsAction } from "@/actions/shop-settings.actions";
 import { offlineDB } from "@/lib/offline/db";
 import { Eye } from "lucide-react";
 import { getLivePublicInvoiceUrl, getLivePublicReceiptUrl, getLivePublicPrescriptionUrl } from "@/lib/gst-utils";
+import { isPlaceholderPhoneNumber } from "@/lib/invoice-customer-policy";
+import { updateCustomerPhoneAction } from "@/actions/customer.actions";
+import { WhatsAppPhonePromptModal } from "@/components/shop/WhatsAppPhonePromptModal";
 
 // WhatsApp Brand Icon
 function WhatsAppIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
@@ -271,17 +275,17 @@ function WhatsAppRowAction({
   customerPhone?: string | null;
   customerName: string;
 }) {
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [showPhoneModal, setShowPhoneModal] = useState(false);
+  const [isSavingPhone, setIsSavingPhone] = useState(false);
+  const [pendingTemplate, setPendingTemplate] = useState<"invoice_sent" | "order_complete" | "delivery_sent" | null>(null);
 
-  const handleSend = async (key: "invoice_sent" | "order_complete" | "delivery_sent") => {
-    setIsOpen(false);
-    const targetPhone = customerPhone || order.customerPhone;
-    if (!targetPhone || targetPhone.replace(/[^\d]/g, "").length < 10) {
-      toast.error("Customer does not have a valid 10-digit phone number.");
-      return;
-    }
-
+  const executeRowSend = async (
+    key: "invoice_sent" | "order_complete" | "delivery_sent",
+    targetPhone: string
+  ) => {
     setIsSending(true);
     try {
       let shopData: any = null;
@@ -372,6 +376,43 @@ function WhatsAppRowAction({
     }
   };
 
+  const handleSend = (key: "invoice_sent" | "order_complete" | "delivery_sent") => {
+    setIsOpen(false);
+    const rawPhone = customerPhone || order.customerPhone || "";
+    const digits = rawPhone.replace(/[^\d]/g, "");
+    if (!digits || digits.length < 10 || isPlaceholderPhoneNumber(digits)) {
+      setPendingTemplate(key);
+      setShowPhoneModal(true);
+      return;
+    }
+    executeRowSend(key, digits);
+  };
+
+  const handlePhoneConfirm = async (phone10: string, saveToProfile: boolean) => {
+    if (saveToProfile && order.customerId) {
+      setIsSavingPhone(true);
+      try {
+        const res = await updateCustomerPhoneAction(order.customerId, phone10);
+        if (res.success) {
+          toast.success("Customer mobile number saved.");
+          router.refresh();
+        } else {
+          toast.error(res.message || "Could not save phone number, sending anyway.");
+        }
+      } catch {
+        toast.error("Could not save phone number, sending anyway.");
+      } finally {
+        setIsSavingPhone(false);
+      }
+    }
+    setShowPhoneModal(false);
+    if (pendingTemplate) {
+      const key = pendingTemplate;
+      setPendingTemplate(null);
+      executeRowSend(key, phone10);
+    }
+  };
+
   return (
     <div className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
       <button
@@ -442,6 +483,18 @@ function WhatsAppRowAction({
           </div>
         </>
       )}
+
+      <WhatsAppPhonePromptModal
+        isOpen={showPhoneModal}
+        customerName={customerName || order.customerName}
+        canSaveToProfile={Boolean(order.customerId)}
+        isSubmitting={isSavingPhone}
+        onClose={() => {
+          setShowPhoneModal(false);
+          setPendingTemplate(null);
+        }}
+        onConfirm={handlePhoneConfirm}
+      />
     </div>
   );
 }

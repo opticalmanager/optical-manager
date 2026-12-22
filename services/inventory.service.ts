@@ -45,6 +45,32 @@ export interface InventoryDashboardKPIs {
   historicalCount: number;
 }
 
+export interface InventoryListItem extends InventoryItem {
+  colorCode?: string | null;
+  size?: string | null;
+  modelNumber?: string | null;
+  frameShape?: string | null;
+  material?: string | null;
+  lensColor?: string | null;
+  isPolarized?: boolean | null;
+  lensDesign?: string | null;
+  refractiveIndex?: string | null;
+  stockPower?: string | null;
+  isBlueControl?: boolean | null;
+  isAntiReflective?: boolean | null;
+  isPhotochromic?: boolean | null;
+  clModality?: string | null;
+  clColor?: string | null;
+  clSphere?: string | null;
+  clCylinder?: string | null;
+  clAxis?: string | null;
+  clAddPower?: string | null;
+  clBoxQuantity?: number | null;
+  accessoryType?: string | null;
+  sizeVolume?: string | null;
+  colorPattern?: string | null;
+}
+
 function buildInventoryWhereParts(filters: InventoryPaginatedFilters) {
   const parts: any[] = [eq(inventory.shopId, filters.shopId)];
   const hasSearch = Boolean((filters.search || "").trim());
@@ -86,7 +112,11 @@ function buildInventoryWhereParts(filters: InventoryPaginatedFilters) {
         ilike(inventory.name, pattern),
         ilike(inventory.brand, pattern),
         ilike(inventory.model, pattern),
-        ilike(inventory.sku, pattern)
+        ilike(inventory.sku, pattern),
+        ilike(frameDetails.modelNumber, pattern),
+        ilike(sunglassDetails.modelNumber, pattern),
+        ilike(frameDetails.colorCode, pattern),
+        ilike(sunglassDetails.frameColor, pattern)
       )
     );
   }
@@ -97,7 +127,7 @@ function buildInventoryWhereParts(filters: InventoryPaginatedFilters) {
 export async function getInventoryPaginated(
   filters: InventoryPaginatedFilters
 ): Promise<{
-  items: (InventoryItem & { colorCode?: string | null; size?: string | null })[];
+  items: InventoryListItem[];
   totalCount: number;
   page: number;
   pageSize: number;
@@ -108,6 +138,7 @@ export async function getInventoryPaginated(
   const offset = (page - 1) * pageSize;
 
   const whereCond = buildInventoryWhereParts(filters);
+  const hasSearch = Boolean((filters.search || "").trim());
 
   const sortMode = (filters.sort || "SKU").toUpperCase();
   const orderByClauses =
@@ -122,21 +153,54 @@ export async function getInventoryPaginated(
     ? and(eq(inventory.shopId, filters.shopId), eq(inventory.category, cat as any))
     : eq(inventory.shopId, filters.shopId);
 
+  const countQuery = hasSearch
+    ? db
+        .select({ value: sql<number>`count(*)::int` })
+        .from(inventory)
+        .leftJoin(frameDetails, eq(frameDetails.inventoryId, inventory.id))
+        .leftJoin(sunglassDetails, eq(sunglassDetails.inventoryId, inventory.id))
+        .where(whereCond)
+    : db
+        .select({ value: sql<number>`count(*)::int` })
+        .from(inventory)
+        .where(whereCond);
+
   const [countRes, items, kpiRows] = await Promise.all([
-    db
-      .select({ value: sql<number>`count(*)::int` })
-      .from(inventory)
-      .where(whereCond),
+    countQuery,
 
     db
       .select({
         ...getTableColumns(inventory),
-        colorCode: sql<string | null>`COALESCE(${frameDetails.colorCode}, ${sunglassDetails.frameColor})`,
-        size: sql<string | null>`COALESCE(${frameDetails.size}, ${sunglassDetails.size})`,
+        colorCode: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.colorCode}), ''), NULLIF(TRIM(${sunglassDetails.frameColor}), ''))`,
+        size: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.size}), ''), NULLIF(TRIM(${sunglassDetails.size}), ''))`,
+        modelNumber: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.modelNumber}), ''), NULLIF(TRIM(${sunglassDetails.modelNumber}), ''), NULLIF(TRIM(${inventory.model}), ''))`,
+        frameShape: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.frameShape}), ''), NULLIF(TRIM(${sunglassDetails.frameShape}), ''))`,
+        material: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.material}), ''), NULLIF(TRIM(${lensDetails.material}), ''))`,
+        lensColor: sunglassDetails.lensColor,
+        isPolarized: sql<boolean | null>`COALESCE(${sunglassDetails.isPolarized}, ${lensDetails.isPolarized})`,
+        lensDesign: lensDetails.design,
+        refractiveIndex: lensDetails.refractiveIndex,
+        stockPower: lensDetails.stockPower,
+        isBlueControl: lensDetails.isBlueControl,
+        isAntiReflective: lensDetails.isAntiReflective,
+        isPhotochromic: lensDetails.isPhotochromic,
+        clModality: contactLensDetails.modality,
+        clColor: contactLensDetails.color,
+        clSphere: contactLensDetails.sphere,
+        clCylinder: contactLensDetails.cylinder,
+        clAxis: contactLensDetails.axis,
+        clAddPower: contactLensDetails.addPower,
+        clBoxQuantity: contactLensDetails.boxQuantity,
+        accessoryType: accessoryDetails.type,
+        sizeVolume: accessoryDetails.sizeVolume,
+        colorPattern: accessoryDetails.colorPattern,
       })
       .from(inventory)
       .leftJoin(frameDetails, eq(frameDetails.inventoryId, inventory.id))
       .leftJoin(sunglassDetails, eq(sunglassDetails.inventoryId, inventory.id))
+      .leftJoin(lensDetails, eq(lensDetails.inventoryId, inventory.id))
+      .leftJoin(contactLensDetails, eq(contactLensDetails.inventoryId, inventory.id))
+      .leftJoin(accessoryDetails, eq(accessoryDetails.inventoryId, inventory.id))
       .where(whereCond)
       .orderBy(...orderByClauses)
       .limit(pageSize)
@@ -185,8 +249,13 @@ export async function exportInventoryCSVData(
 ): Promise<string> {
   const whereCond = buildInventoryWhereParts(filters);
   const items = await db
-    .select()
+    .select({
+      ...getTableColumns(inventory),
+      modelNumber: sql<string | null>`COALESCE(NULLIF(TRIM(${frameDetails.modelNumber}), ''), NULLIF(TRIM(${sunglassDetails.modelNumber}), ''), NULLIF(TRIM(${inventory.model}), ''))`,
+    })
     .from(inventory)
+    .leftJoin(frameDetails, eq(frameDetails.inventoryId, inventory.id))
+    .leftJoin(sunglassDetails, eq(sunglassDetails.inventoryId, inventory.id))
     .where(whereCond)
     .orderBy(desc(inventory.isActive), asc(inventory.sku), asc(inventory.name));
 
@@ -230,7 +299,7 @@ export async function exportInventoryCSVData(
         i.sku || "",
         i.name,
         i.brand || "",
-        i.model || "",
+        i.modelNumber || i.model || "",
         i.category,
         i.isActive ? "Active" : "Sold / Historical",
         i.quantity,

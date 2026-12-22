@@ -12,6 +12,9 @@ import { parseWhatsAppTemplate, openWhatsAppChat, sendUniversalWhatsAppMessage }
 import { getWhatsAppTemplateText } from "@/utils/whatsapp-templates";
 import { formatCurrency } from "@/lib/utils";
 import { safeFormatDateLocale } from "@/lib/invoice-helpers";
+import { isPlaceholderPhoneNumber } from "@/lib/invoice-customer-policy";
+import { updateCustomerPhoneAction } from "@/actions/customer.actions";
+import { WhatsAppPhonePromptModal } from "@/components/shop/WhatsAppPhonePromptModal";
 import { toast } from "sonner";
 import { 
   Send, 
@@ -47,33 +50,42 @@ export function OrdersWhatsAppAction({ order }: OrdersWhatsAppActionProps) {
 
   // Fallback Phone Input Modal
   const [showPhoneModal, setShowPhoneModal] = useState(false);
-  const [inputPhone, setInputPhone] = useState("");
+  const [isSavingPhone, setIsSavingPhone] = useState(false);
 
   const isFullyPaid = parseFloat(order.balanceDue) === 0;
 
   const handleSelectTemplate = (templateKey: string) => {
     setIsOpen(false);
     const targetPhone = order.customerPhone?.replace(/[^\d]/g, "") || "";
-    if (targetPhone.length >= 10) {
+    if (targetPhone.length >= 10 && !isPlaceholderPhoneNumber(targetPhone)) {
       executeDispatch(targetPhone, templateKey);
     } else {
       setPendingTemplateKey(templateKey);
-      setInputPhone("");
       setShowPhoneModal(true);
     }
   };
 
-  const handlePhoneSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanPhone = inputPhone.replace(/[^\d]/g, "");
-    if (cleanPhone.length < 10) {
-      toast.error("Please enter a valid 10-digit WhatsApp phone number.");
-      return;
+  const handlePhoneConfirm = async (phone10: string, saveToProfile: boolean) => {
+    if (saveToProfile && order.customerId) {
+      setIsSavingPhone(true);
+      try {
+        const res = await updateCustomerPhoneAction(order.customerId, phone10);
+        if (res.success) {
+          toast.success("Customer mobile number saved.");
+        } else {
+          toast.error(res.message || "Could not save phone number, sending anyway.");
+        }
+      } catch {
+        toast.error("Could not save phone number, sending anyway.");
+      } finally {
+        setIsSavingPhone(false);
+      }
     }
     setShowPhoneModal(false);
     if (pendingTemplateKey) {
-      executeDispatch(cleanPhone, pendingTemplateKey);
+      const key = pendingTemplateKey;
       setPendingTemplateKey(null);
+      executeDispatch(phone10, key);
     }
   };
 
@@ -416,73 +428,17 @@ export function OrdersWhatsAppAction({ order }: OrdersWhatsAppActionProps) {
       )}
 
       {/* Fallback Missing Phone Modal */}
-      {showPhoneModal && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-200"
-          onClick={(e) => {
-            e.stopPropagation();
-            setShowPhoneModal(false);
-          }}
-        >
-          <div 
-            className="bg-white rounded-2xl shadow-2xl border border-slate-100 p-5 max-w-sm w-full space-y-4 animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
-                <PhoneCall className="w-4 h-4 text-emerald-600" />
-                <span>Enter WhatsApp Number</span>
-              </div>
-              <button 
-                type="button" 
-                onClick={() => setShowPhoneModal(false)}
-                className="text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-500 font-medium leading-relaxed">
-              No valid 10-digit mobile number found for <strong className="text-slate-800">{order.customerName}</strong>. Please enter the number to send the WhatsApp message.
-            </p>
-
-            <form onSubmit={handlePhoneSubmit} className="space-y-4">
-              <div className="relative">
-                <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400 select-none">
-                  +91
-                </span>
-                <input
-                  type="tel"
-                  autoFocus
-                  placeholder="9876543210"
-                  maxLength={10}
-                  value={inputPhone}
-                  onChange={(e) => setInputPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 10))}
-                  className="w-full pl-11 pr-3 py-2 text-sm font-semibold tracking-wider font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowPhoneModal(false)}
-                  className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={inputPhone.length < 10}
-                  className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Send</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <WhatsAppPhonePromptModal
+        isOpen={showPhoneModal}
+        customerName={order.customerName}
+        canSaveToProfile={Boolean(order.customerId)}
+        isSubmitting={isSavingPhone}
+        onClose={() => {
+          setShowPhoneModal(false);
+          setPendingTemplateKey(null);
+        }}
+        onConfirm={handlePhoneConfirm}
+      />
     </div>
   );
 }
