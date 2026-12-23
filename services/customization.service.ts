@@ -14,6 +14,7 @@ export interface ModuleCustomizationItem {
   type: "toggle" | "select" | "text" | "number" | "multiselect";
   options?: string[];
   scope: "all" | "shop_only" | "org_only";
+  enabledShopIds?: string[];
 }
 
 export interface ModuleConfig {
@@ -384,6 +385,17 @@ export const DEFAULT_CUSTOMIZATION_CONFIG: CustomizationConfig = {
         type: "toggle",
         scope: "all",
       },
+      {
+        id: "enable_bill_to_bill",
+        name: "Enable Bill-to-Bill (Inter-Branch Cost Billing)",
+        description:
+          "Allow selected branches to issue B2B GST invoices at cost price to sibling branches or sister entities with different GSTINs.",
+        category: "workflow",
+        enabled: false,
+        type: "toggle",
+        scope: "org_only",
+        enabledShopIds: [],
+      },
     ],
   },
   vendors: {
@@ -603,6 +615,9 @@ export async function getCustomizationSettings(
         if (target) {
           if (typeof orgItem.enabled === "boolean") target.enabled = orgItem.enabled;
           if (orgItem.defaultValue !== undefined) target.defaultValue = orgItem.defaultValue;
+          if (Array.isArray(orgItem.enabledShopIds)) {
+            target.enabledShopIds = orgItem.enabledShopIds.filter((s): s is string => typeof s === "string");
+          }
         }
       });
     }
@@ -613,6 +628,9 @@ export async function getCustomizationSettings(
         if (target) {
           if (typeof shopItem.enabled === "boolean") target.enabled = shopItem.enabled;
           if (shopItem.defaultValue !== undefined) target.defaultValue = shopItem.defaultValue;
+          if (Array.isArray(shopItem.enabledShopIds)) {
+            target.enabledShopIds = shopItem.enabledShopIds.filter((s): s is string => typeof s === "string");
+          }
         }
       });
     }
@@ -772,6 +790,29 @@ export async function getUniqueBarcodePerStockUnit(
       (item) => item.id === "unique_barcode_per_stock_unit"
     );
     return Boolean(toggle?.enabled);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks whether Bill-to-Bill (inter-branch cost-price GST billing) is enabled
+ * for a specific branch. Strictly defaults to `false` unless explicitly toggled ON
+ * AND the branch ID is included in `enabledShopIds`.
+ */
+export async function isBillToBillEnabledForShop(
+  organizationId: string,
+  shopId: string
+): Promise<boolean> {
+  if (!organizationId || !shopId) return false;
+  try {
+    const config = await getCustomizationSettings(organizationId, null);
+    const toggle = config.invoices.items.find(
+      (item) => item.id === "enable_bill_to_bill"
+    );
+    if (!toggle || !toggle.enabled) return false;
+    const allowedShops = Array.isArray(toggle.enabledShopIds) ? toggle.enabledShopIds : [];
+    return allowedShops.includes(shopId);
   } catch {
     return false;
   }

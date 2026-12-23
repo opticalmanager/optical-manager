@@ -848,6 +848,19 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 
 ---
 
+## Bill-to-Bill Inter-Branch Cost-Price GST Billing (`enable_bill_to_bill`)
+
+- **Feature Gate & Multi-Branch Selection (`services/customization.service.ts`, `components/owner/CustomizationSettingsClient.tsx`)**:
+  - Added `invoices.items["enable_bill_to_bill"]` (`scope: "org_only"`, **`enabled: false` by default**, `enabledShopIds: []`) with inline multi-select branch chips (`Select All` / `Clear` + individual store chips) so Owners enable Bill-to-Bill strictly for chosen branches in one click.
+  - `isBillToBillEnabledForShop(organizationId, shopId)` gates both the **Orders dropdown** (`OrderHeaderActions.tsx`), the **Stock Transfers header** (`StockTransferClient.tsx`), the server page (`/shop/invoices/bill-to-bill`), and the mutating Server Action (`createBillToBillInvoiceAction`).
+- **Dedicated Page & Reusable Primitives (`/shop/invoices/bill-to-bill`, `components/shop/BillToBillForm.tsx`, `lib/bill-to-bill-helpers.ts`)**:
+  - Zero DB migrations; reuses `invoices`, `invoice_items`, `orders`, `receipts`, `stock_movements`, `generateInvoiceNumber()`, `InvoiceDocument`, `handleEnterKeyNavigation`, and `gstin.ts` state detection.
+  - Defaults to `GST: Included` (remembered per shop via `billToBillTaxRule` in `om_ui_prefs`) and `FULL` / `BANK_TRANSFER` payment; auto-populates `inventory.costPrice` and highlights missing/zero cost rows in amber (blocking submit until rate > 0).
+  - Deduplicates B2B buyer rows in `customers` by `(organizationId, normalized GSTIN)` (or `(shopId, normalized fullName)` when GSTIN is blank), deducts stock atomically from the billing branch, backs out tax-exclusive base rate/subtotal when `INCLUDE` is active so `InvoiceDocument` and GSTR-1 reconcile exactly, and creates zero auto-entry on the receiving branch.
+
+
+---
+
 ## Lens Fitting Access Across All Orders & Sister Branches
 
 - **Universal Quick Action Availability (`app/(dashboard)/shop/orders/QuickEditModal.tsx`)**:

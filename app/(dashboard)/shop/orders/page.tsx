@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getCurrentUser } from "@/services/auth.service";
 import { getOrdersDashboardData, getDeletedOrdersCount, TimeframeType } from "@/services/order.service";
 import { getShopsByOrganization } from "@/services/shop.service";
+import { isBillToBillEnabledForShop } from "@/services/customization.service";
 import { canUserEditOrders, canUserDeleteOrders, hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
 import { Card, CardContent } from "@/components/ui/card";
@@ -92,6 +93,9 @@ export default async function OrdersDashboardPage({
  
   // Fetch KPI aggregates and paginated order list with fast-fail timeout for offline resilience
   const canDelete = user ? canUserDeleteOrders(user) : false;
+  const showBillToBill = user?.organizationId
+    ? await isBillToBillEnabledForShop(user.organizationId, shopId)
+    : false;
   let dashboardData = {
     kpis: {
       totalOrders: 0,
@@ -161,7 +165,7 @@ export default async function OrdersDashboardPage({
           {canDelete && (
             <DeletedRecordsModal deletedCount={deletedCount} shopId={shopId} />
           )}
-          <OrderHeaderActions />
+          <OrderHeaderActions showBillToBill={showBillToBill} />
         </div>
       </div>
  

@@ -4,6 +4,7 @@ import { resolveAuthorizedShop } from "@/lib/tenant-guard";
 import { hasModulePermission } from "@/utils/permissions";
 import { AccessDenied } from "@/components/shop/AccessDenied";
 import { getStockTransferWorkspaceData } from "@/services/stock-transfer.service";
+import { isBillToBillEnabledForShop } from "@/services/customization.service";
 import { StockTransferClient } from "@/components/shop/StockTransferClient";
 
 export const dynamic = "force-dynamic";
@@ -58,12 +59,16 @@ export default async function StockTransfersPage({ searchParams }: PageProps) {
       ? "history"
       : "dispatch";
 
-  const workspaceData = await getStockTransferWorkspaceData(
-    shopId,
-    user.organizationId
-  );
+  const [workspaceData, showBillToBill] = await Promise.all([
+    getStockTransferWorkspaceData(shopId, user.organizationId),
+    isBillToBillEnabledForShop(user.organizationId, shopId),
+  ]);
 
   return (
-    <StockTransferClient initialData={workspaceData} initialTab={initialTab} />
+    <StockTransferClient
+      initialData={workspaceData}
+      initialTab={initialTab}
+      showBillToBill={showBillToBill}
+    />
   );
 }

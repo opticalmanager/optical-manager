@@ -33,7 +33,10 @@ export async function saveCustomizationSettingsAction(data: {
       revalidatePath("/shop/dashboard");
       revalidatePath("/shop/invoices");
       revalidatePath("/shop/invoices/new");
+      revalidatePath("/shop/invoices/bill-to-bill");
+      revalidatePath("/shop/orders");
       revalidatePath("/shop/inventory");
+      revalidatePath("/shop/inventory/transfers");
     }
 
     return result;

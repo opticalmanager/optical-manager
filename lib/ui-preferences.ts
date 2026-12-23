@@ -28,6 +28,7 @@ export interface ScopedUiPreferences {
   ownerDashboardTimeframe?: SavedTimeframe;
   ownerAnalyticsTimeframe?: SavedTimeframe;
   invoiceTaxRule?: SavedTaxRule;
+  billToBillTaxRule?: SavedTaxRule;
 }
 
 export type UiPreferencesStore = Record<string, ScopedUiPreferences>;
@@ -87,6 +88,9 @@ export function parseUiPreferencesCookie(rawValue?: string | null): UiPreference
 
       const taxRule = sanitizeTaxRule(p.invoiceTaxRule as string);
       if (taxRule) entry.invoiceTaxRule = taxRule;
+
+      const b2bTaxRule = sanitizeTaxRule(p.billToBillTaxRule as string);
+      if (b2bTaxRule) entry.billToBillTaxRule = b2bTaxRule;
 
       if (Object.keys(entry).length > 0) {
         cleanStore[scope] = entry;

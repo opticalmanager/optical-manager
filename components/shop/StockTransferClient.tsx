@@ -3,8 +3,10 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   ArrowLeftRight,
+  ReceiptText,
   Bell,
   Barcode,
   Building2,
@@ -55,6 +57,7 @@ interface StockTransferClientProps {
     pendingIncomingCount: number;
   };
   initialTab?: "dispatch" | "received" | "history";
+  showBillToBill?: boolean;
 }
 
 interface TransferTableRow {
@@ -148,6 +151,7 @@ function ensureTrailingBlank(rows: TransferTableRow[]): TransferTableRow[] {
 export function StockTransferClient({
   initialData,
   initialTab = "dispatch",
+  showBillToBill = false,
 }: StockTransferClientProps) {
   const router = useRouter();
   const [workspace, setWorkspace] = useState(initialData);
@@ -792,6 +796,15 @@ export function StockTransferClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {showBillToBill && (
+              <Link
+                href="/shop/invoices/bill-to-bill"
+                className="h-9 px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all border bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+              >
+                <ReceiptText className="h-3.5 w-3.5" />
+                <span>Bill to Bill</span>
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab("dispatch")}

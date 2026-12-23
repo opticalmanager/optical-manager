@@ -1233,6 +1233,19 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - The **Product Name** column displays the product name with the **Brand** directly beneath it *only when real brand data exists* (no fake `"GENERIC"` fallback).
    - The **Item Description** column (next to Product Name) renders the canonical **Model** number (resolved from category detail tables with fallback to `inventory.model`) alongside concise, deduplicated category-aware specs (color, size, shape, material, lens index/coatings, contact lens modality/power, or accessory type/size) via `utils/inventory-display.ts`, with hover tooltip support and `—` when no metadata is recorded.
 
+---
+
+## Bill-to-Bill (Inter-Branch Cost-Price GST Billing) Workflow
+
+1. **Owner Activation**: Under **Owner Settings → Customization → Invoices**, toggle **Enable Bill-to-Bill** ON (OFF by default) and click the specific branch chips allowed to issue inter-branch cost-price GST bills, then save.
+2. **Entry Points**: Enabled branches see **Bill to Bill** inside the **Orders → Invoices & Sales** dropdown and in the **Stock Transfers** header.
+3. **Billing Flow (`/shop/invoices/bill-to-bill`)**:
+   - **FROM** shows the active store; **TO** provides a sibling-branch dropdown (auto-filling Name, GSTIN if saved, Phone, Address, State) with all fields editable.
+   - Adding products auto-fills **Cost Price** (with MRP shown as reference) and flags missing/`₹0` cost rows in amber until staff enter a positive rate.
+   - GST mode defaults to **Included** (remembered per shop), automatically splits **CGST+SGST** vs **IGST** from GSTIN state codes, and defaults payment to **Full / Bank Transfer**.
+   - Pressing `Enter` moves smoothly across fields, and pressing `Enter` on **Invoice Notes & Remarks** jumps straight to **Create Bill-to-Bill Invoice** (`Shift+Enter` for newline).
+4. **Completion**: Uses the store's normal invoice number series, deducts stock atomically from the billing branch, opens `/shop/invoices/[id]` (`InvoiceDocument` print/PDF template), and leaves the receiving branch to inward stock via **Purchase Add**.
+
 
 ---
 

@@ -2,10 +2,14 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, ChevronDown, Receipt, FileSpreadsheet, Database } from "lucide-react";
+import { Plus, ChevronDown, Receipt, FileSpreadsheet, Database, ArrowLeftRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export function OrderHeaderActions() {
+interface OrderHeaderActionsProps {
+  showBillToBill?: boolean;
+}
+
+export function OrderHeaderActions({ showBillToBill = false }: OrderHeaderActionsProps) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -99,6 +103,29 @@ export function OrderHeaderActions() {
                   </span>
                 </div>
               </button>
+
+              {showBillToBill && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    router.push("/shop/invoices/bill-to-bill");
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-slate-50 transition-colors flex items-center gap-3 text-xs font-bold text-slate-700 hover:text-indigo-700 group cursor-pointer"
+                >
+                  <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition-colors">
+                    <ArrowLeftRight className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <span className="block font-bold text-slate-800 group-hover:text-indigo-700">
+                      Bill to Bill
+                    </span>
+                    <span className="block text-[10px] text-slate-400 font-medium">
+                      Inter-branch cost-price GST bill
+                    </span>
+                  </div>
+                </button>
+              )}
 
               <button
                 type="button"
