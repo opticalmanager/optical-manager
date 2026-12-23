@@ -128,7 +128,12 @@ export function assertEntityAccess(
     throw new Error("Forbidden: Access denied to foreign organization record.");
   }
 
-  if (user.role === "SHOP_MANAGER" && recordShopId && recordShopId !== user.shopId) {
+  if (
+    user.role === "SHOP_MANAGER" &&
+    !canUserSwitchBranches(user) &&
+    recordShopId &&
+    recordShopId !== user.shopId
+  ) {
     throw new Error("Forbidden: Access denied to foreign shop outlet record.");
   }
 }
@@ -145,7 +150,7 @@ export function getInvoiceAccessCondition(invoiceId: string, user: TenantUser) {
     eq(invoices.id, invoiceId),
     eq(invoices.organizationId, user.organizationId!),
   ];
-  if (user.role === "SHOP_MANAGER" && user.shopId) {
+  if (user.role === "SHOP_MANAGER" && user.shopId && !canUserSwitchBranches(user)) {
     conds.push(eq(invoices.shopId, user.shopId));
   }
   return and(...conds);

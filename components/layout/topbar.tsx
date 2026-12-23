@@ -18,7 +18,8 @@ import {
   Monitor,
   RefreshCw,
   WifiOff,
-  Store
+  Store,
+  X
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
@@ -98,7 +99,34 @@ export function Topbar({
   }>({ customers: [], inventory: [], invoices: [] });
   const [isSearching, setIsSearching] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [activeResultIndex, setActiveResultIndex] = useState(-1);
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchRequestIdRef = useRef(0);
+
+  // Flattened ordered list of autocomplete results for ArrowUp/ArrowDown/Enter keyboard nav
+  const flatSearchResults = React.useMemo(() => {
+    const list: Array<{ key: string; href: string }> = [];
+    for (const c of searchResults.customers) {
+      if (c?.id) list.push({ key: `c-${c.id}`, href: `/shop/customers/${c.id}` });
+    }
+    for (const item of searchResults.inventory) {
+      if (item?.id) list.push({ key: `i-${item.id}`, href: `/shop/inventory/edit/${item.id}` });
+    }
+    for (const inv of searchResults.invoices) {
+      if (inv?.id) list.push({ key: `v-${inv.id}`, href: `/shop/invoices/${inv.id}` });
+    }
+    return list;
+  }, [searchResults]);
+
+  const navigateToSearchResult = (href: string) => {
+    setSearchFocused(false);
+    setSearchQuery("");
+    setActiveResultIndex(-1);
+    setSearchResults({ customers: [], inventory: [], invoices: [] });
+    searchInputRef.current?.blur();
+    router.push(href);
+  };
 
   // Close menus on click outside
   useEffect(() => {
@@ -108,58 +136,135 @@ export function Topbar({
       }
       if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
         setSearchFocused(false);
+        setActiveResultIndex(-1);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Debounced search trigger (Online via API, Offline via IndexedDB)
+  // Debounced search trigger (Online via API with AbortController, Offline via IndexedDB)
   useEffect(() => {
-    if (searchQuery.trim().length < 2) {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      searchRequestIdRef.current += 1;
       setSearchResults({ customers: [], inventory: [], invoices: [] });
+      setIsSearching(false);
+      setActiveResultIndex(-1);
       return;
     }
 
-    const delayDebounce = setTimeout(async () => {
-      setIsSearching(true);
+    const requestId = ++searchRequestIdRef.current;
+    const controller = new AbortController();
+    setIsSearching(true);
+    setActiveResultIndex(-1);
 
+    const delayDebounce = setTimeout(async () => {
       // Offline mode check
       if (!navigator.onLine || !isOnline) {
         if (isNonHomeBranchSelected) {
-          setSearchResults({ customers: [], inventory: [], invoices: [] });
-          setIsSearching(false);
+          if (searchRequestIdRef.current === requestId) {
+            setSearchResults({ customers: [], inventory: [], invoices: [] });
+            setIsSearching(false);
+          }
           return;
         }
         try {
           const offlineTargetShopId = homeShopId || (user as any)?.shopId || "";
-          const offlineData = await searchOfflineUnified(offlineTargetShopId, searchQuery);
-          setSearchResults(offlineData);
+          const offlineData = await searchOfflineUnified(offlineTargetShopId, trimmed);
+          if (searchRequestIdRef.current === requestId) {
+            setSearchResults({
+              customers: offlineData?.customers || [],
+              inventory: offlineData?.inventory || [],
+              invoices: offlineData?.invoices || [],
+            });
+          }
         } catch (offlineErr) {
           console.error("Offline autocomplete search failed:", offlineErr);
         } finally {
-          setIsSearching(false);
+          if (searchRequestIdRef.current === requestId) {
+            setIsSearching(false);
+          }
         }
         return;
       }
 
       try {
         const res = await fetch(
-          `/api/search?q=${encodeURIComponent(searchQuery)}&includeSoldOut=1&shopId=${encodeURIComponent(currentBranchId)}`
+          `/api/search?q=${encodeURIComponent(trimmed)}&includeSoldOut=1&shopId=${encodeURIComponent(currentBranchId)}`,
+          { signal: controller.signal }
         );
-        if (res.ok) {
+        if (res.ok && searchRequestIdRef.current === requestId) {
           const data = await res.json();
-          setSearchResults(data);
+          setSearchResults({
+            customers: Array.isArray(data?.customers) ? data.customers : [],
+            inventory: Array.isArray(data?.inventory) ? data.inventory : [],
+            invoices: Array.isArray(data?.invoices) ? data.invoices : [],
+          });
         }
-      } catch (err) {
-        console.error("Autocomplete search failed:", err);
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          console.error("Autocomplete search failed:", err);
+        }
       } finally {
-        setIsSearching(false);
+        if (searchRequestIdRef.current === requestId) {
+          setIsSearching(false);
+        }
       }
-    }, 300);
+    }, 250);
 
-    return () => clearTimeout(delayDebounce);
+    return () => {
+      clearTimeout(delayDebounce);
+      controller.abort();
+    };
   }, [searchQuery, isOnline, user, currentBranchId, homeShopId, isNonHomeBranchSelected]);
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      setSearchFocused(false);
+      setActiveResultIndex(-1);
+      searchInputRef.current?.blur();
+      return;
+    }
+
+    if (e.key === "ArrowDown") {
+      if (flatSearchResults.length === 0) return;
+      e.preventDefault();
+      setSearchFocused(true);
+      setActiveResultIndex((prev) => {
+        const next = prev + 1 >= flatSearchResults.length ? 0 : prev + 1;
+        const el = searchContainerRef.current?.querySelector(`[data-search-idx="${next}"]`);
+        el?.scrollIntoView({ block: "nearest" });
+        return next;
+      });
+      return;
+    }
+
+    if (e.key === "ArrowUp") {
+      if (flatSearchResults.length === 0) return;
+      e.preventDefault();
+      setSearchFocused(true);
+      setActiveResultIndex((prev) => {
+        const next = prev <= 0 ? flatSearchResults.length - 1 : prev - 1;
+        const el = searchContainerRef.current?.querySelector(`[data-search-idx="${next}"]`);
+        el?.scrollIntoView({ block: "nearest" });
+        return next;
+      });
+      return;
+    }
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (isSearching) return;
+      const target =
+        activeResultIndex >= 0 && flatSearchResults[activeResultIndex]
+          ? flatSearchResults[activeResultIndex]
+          : flatSearchResults[0];
+      if (target) {
+        navigateToSearchResult(target.href);
+      }
+    }
+  };
 
   const handleBranchSwitch = (nextShopId: string) => {
     if (!nextShopId || nextShopId === currentBranchId || isSwitchingBranch) return;
@@ -241,16 +346,37 @@ export function Topbar({
         <div className="flex flex-1 items-center gap-2 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] px-3.5 py-2 focus-within:ring-2 focus-within:ring-[#2563EB]/20 focus-within:border-[#2563EB] focus-within:bg-white transition-all">
           <Search className="h-4 w-4 text-[#6B7280] shrink-0" />
           <input
+            ref={searchInputRef}
             type="text"
             placeholder={searchPlaceholder}
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setSearchFocused(true);
+            }}
             onFocus={() => setSearchFocused(true)}
+            onKeyDown={handleSearchKeyDown}
+            aria-label="Global search"
+            autoComplete="off"
             className="w-full bg-transparent text-xs outline-none text-slate-800 placeholder:text-slate-400/80 font-medium"
           />
-          {isSearching && (
+          {isSearching ? (
             <Loader2 className="h-3.5 w-3.5 text-indigo-500 animate-spin shrink-0" />
-          )}
+          ) : searchQuery.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setSearchResults({ customers: [], inventory: [], invoices: [] });
+                setActiveResultIndex(-1);
+                searchInputRef.current?.focus();
+              }}
+              aria-label="Clear search"
+              className="p-0.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
         </div>
 
         {/* Autocomplete Dropdown floating results */}
@@ -282,22 +408,46 @@ export function Topbar({
                   <User className="h-3 w-3 text-slate-400" />
                   Patients
                 </div>
-                {searchResults.customers.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => {
-                      router.push("/shop/customers");
-                      setSearchFocused(false);
-                    }}
-                    className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 transition-colors flex items-center justify-between text-xs group"
-                  >
-                    <div>
-                      <span className="font-semibold text-slate-700 block">{c.name}</span>
-                      <span className="text-[10px] text-slate-400 block mt-0.5">Phone: {c.phone || "N/A"}</span>
-                    </div>
-                    <ArrowRight className="h-3.5 w-3.5 text-slate-300 opacity-0 group-hover:opacity-100 transition-all transform translate-x-1 group-hover:translate-x-0" />
-                  </button>
-                ))}
+                {searchResults.customers.map((c, idx) => {
+                  const isActive = activeResultIndex === idx;
+                  const isOtherBranch = Boolean(c.shopId && currentBranchId && c.shopId !== currentBranchId && c.shopName);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      data-search-idx={idx}
+                      onMouseEnter={() => setActiveResultIndex(idx)}
+                      onClick={() => navigateToSearchResult(`/shop/customers/${c.id}`)}
+                      className={cn(
+                        "w-full text-left px-2 py-1.5 rounded-lg transition-colors flex items-center justify-between text-xs group cursor-pointer",
+                        isActive ? "bg-blue-50/80 ring-1 ring-blue-100" : "hover:bg-slate-50"
+                      )}
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-slate-800 truncate">{c.name || c.fullName}</span>
+                          {isOtherBranch && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200/70 shrink-0">
+                              {c.shopName}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
+                          Phone: {c.phone || "N/A"}
+                          {c.registrationId ? ` • ID: ${c.registrationId}` : ""}
+                        </span>
+                      </div>
+                      <ArrowRight
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0 transition-all",
+                          isActive
+                            ? "text-[#2563EB] opacity-100 translate-x-0"
+                            : "text-slate-300 opacity-0 group-hover:opacity-100 translate-x-1 group-hover:translate-x-0"
+                        )}
+                      />
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -308,31 +458,47 @@ export function Topbar({
                   <Package className="h-3 w-3 text-slate-400" />
                   Stock & Assets
                 </div>
-                {searchResults.inventory.map((item) => (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      router.push(`/shop/inventory/edit/${item.id}`);
-                      setSearchFocused(false);
-                    }}
-                    className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 transition-colors flex items-center justify-between text-xs group"
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-slate-700">{item.name}</span>
-                        {(item.isActive === false || Number(item.quantity) <= 0) && (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
-                            Sold Out
-                          </span>
-                        )}
+                {searchResults.inventory.map((item, rawIdx) => {
+                  const idx = searchResults.customers.length + rawIdx;
+                  const isActive = activeResultIndex === idx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-search-idx={idx}
+                      onMouseEnter={() => setActiveResultIndex(idx)}
+                      onClick={() => navigateToSearchResult(`/shop/inventory/edit/${item.id}`)}
+                      className={cn(
+                        "w-full text-left px-2 py-1.5 rounded-lg transition-colors flex items-center justify-between text-xs group cursor-pointer",
+                        isActive ? "bg-blue-50/80 ring-1 ring-blue-100" : "hover:bg-slate-50"
+                      )}
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-slate-800 truncate">{item.productName || item.name}</span>
+                          {(item.isActive === false || Number(item.quantity) <= 0) && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+                              Sold Out
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
+                          Code: {item.productCode || item.sku || "N/A"}
+                          {item.brand ? ` • ${item.brand}` : ""}
+                          {item.category ? ` • ${item.category}` : ""}
+                        </span>
                       </div>
-                      <span className="text-[10px] text-slate-400 block mt-0.5">
-                        SKU: {item.sku || "N/A"} • Category: {item.category}
-                      </span>
-                    </div>
-                    <ArrowRight className="h-3.5 w-3.5 text-slate-300 opacity-0 group-hover:opacity-100 transition-all transform translate-x-1 group-hover:translate-x-0" />
-                  </button>
-                ))}
+                      <ArrowRight
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0 transition-all",
+                          isActive
+                            ? "text-[#2563EB] opacity-100 translate-x-0"
+                            : "text-slate-300 opacity-0 group-hover:opacity-100 translate-x-1 group-hover:translate-x-0"
+                        )}
+                      />
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -343,22 +509,38 @@ export function Topbar({
                   <ReceiptText className="h-3 w-3 text-slate-400" />
                   Invoices Ledger
                 </div>
-                {searchResults.invoices.map((inv) => (
-                  <button
-                    key={inv.id}
-                    onClick={() => {
-                      router.push(`/shop/invoices/${inv.id}`);
-                      setSearchFocused(false);
-                    }}
-                    className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 transition-colors flex items-center justify-between text-xs group"
-                  >
-                    <div>
-                      <span className="font-semibold text-slate-700 block">{inv.invoiceNumber}</span>
-                      <span className="text-[10px] text-slate-400 block mt-0.5">Total Amount: ₹{inv.total}</span>
-                    </div>
-                    <ArrowRight className="h-3.5 w-3.5 text-slate-300 opacity-0 group-hover:opacity-100 transition-all transform translate-x-1 group-hover:translate-x-0" />
-                  </button>
-                ))}
+                {searchResults.invoices.map((inv, rawIdx) => {
+                  const idx = searchResults.customers.length + searchResults.inventory.length + rawIdx;
+                  const isActive = activeResultIndex === idx;
+                  return (
+                    <button
+                      key={inv.id}
+                      type="button"
+                      data-search-idx={idx}
+                      onMouseEnter={() => setActiveResultIndex(idx)}
+                      onClick={() => navigateToSearchResult(`/shop/invoices/${inv.id}`)}
+                      className={cn(
+                        "w-full text-left px-2 py-1.5 rounded-lg transition-colors flex items-center justify-between text-xs group cursor-pointer",
+                        isActive ? "bg-blue-50/80 ring-1 ring-blue-100" : "hover:bg-slate-50"
+                      )}
+                    >
+                      <div className="min-w-0 pr-2">
+                        <span className="font-semibold text-slate-800 block truncate">{inv.invoiceNumber}</span>
+                        <span className="text-[10px] text-slate-400 block mt-0.5">
+                          Total Amount: ₹{Number(inv.total || 0).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <ArrowRight
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0 transition-all",
+                          isActive
+                            ? "text-[#2563EB] opacity-100 translate-x-0"
+                            : "text-slate-300 opacity-0 group-hover:opacity-100 translate-x-1 group-hover:translate-x-0"
+                        )}
+                      />
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

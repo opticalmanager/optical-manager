@@ -271,6 +271,7 @@
 }
 
 :root {
+  --ui-scale: 1;
   --background: #F6F7F9;
   --foreground: #111827;
   --card: #FFFFFF;
@@ -341,10 +342,95 @@
   --sidebar-ring: #71717a;
 }
 
+/* Global Responsive Display Scaling (Screen Only — Print Locked at 16px)
+ * < 1680px (mobile, tablet, 13"–15" laptops): --ui-scale = 1 (16px, 100% unchanged)
+ * >= 1680px (large desktops, 1080p/1440p/4K/ultrawide): scales rem + tiny-px utilities in lockstep
+ */
+@media screen {
+  html {
+    font-size: calc(16px * var(--ui-scale));
+  }
+}
+
+@media screen and (min-width: 1680px) {
+  :root {
+    --ui-scale: 1.0625; /* 17px root — 22"–24" displays (+6.25%) */
+  }
+}
+
+@media screen and (min-width: 1920px) {
+  :root {
+    --ui-scale: 1.125; /* 18px root — 24"–27" Full HD desktops (+12.5%) */
+  }
+}
+
+@media screen and (min-width: 2240px) {
+  :root {
+    --ui-scale: 1.1875; /* 19px root — scaled QHD / large monitors (+18.75%) */
+  }
+}
+
+@media screen and (min-width: 2560px) {
+  :root {
+    --ui-scale: 1.25; /* 20px root cap — 1440p / 4K / ultrawide (+25%) */
+  }
+}
+
+@media screen and (min-width: 1680px) {
+  /* Keep fixed-paper / thermal-label on-screen previews locked at 1:1 print proportions */
+  #invoice-print-area,
+  [data-shared-canvas="true"],
+  [data-fixed-scale] {
+    --ui-scale: 1;
+  }
+
+  /* Scale fixed tiny-px utilities without crushing Tailwind responsive sm:/md:/lg:/xl:/2xl:text-* overrides */
+  .text-\[9px\]:not([class*="sm:text-"]):not([class*="md:text-"]):not([class*="lg:text-"]):not([class*="xl:text-"]):not([class*="2xl:text-"]) {
+    font-size: calc(9px * var(--ui-scale));
+  }
+  .text-\[9\.5px\]:not([class*="sm:text-"]):not([class*="md:text-"]):not([class*="lg:text-"]):not([class*="xl:text-"]):not([class*="2xl:text-"]) {
+    font-size: calc(9.5px * var(--ui-scale));
+  }
+  .text-\[10px\]:not([class*="sm:text-"]):not([class*="md:text-"]):not([class*="lg:text-"]):not([class*="xl:text-"]):not([class*="2xl:text-"]) {
+    font-size: calc(10px * var(--ui-scale));
+  }
+  .text-\[10\.5px\]:not([class*="sm:text-"]):not([class*="md:text-"]):not([class*="lg:text-"]):not([class*="xl:text-"]):not([class*="2xl:text-"]) {
+    font-size: calc(10.5px * var(--ui-scale));
+  }
+  .text-\[11px\]:not([class*="sm:text-"]):not([class*="md:text-"]):not([class*="lg:text-"]):not([class*="xl:text-"]):not([class*="2xl:text-"]) {
+    font-size: calc(11px * var(--ui-scale));
+  }
+  .text-\[13px\]:not([class*="sm:text-"]):not([class*="md:text-"]):not([class*="lg:text-"]):not([class*="xl:text-"]):not([class*="2xl:text-"]) {
+    font-size: calc(13px * var(--ui-scale));
+  }
+
+  /* Keep fixed-pixel page max-width containers proportional on large desktops (avoids squeezed tables & wide dead gutters) */
+  .max-w-\[1300px\] {
+    max-width: calc(1300px * var(--ui-scale));
+  }
+  .max-w-\[1380px\] {
+    max-width: calc(1380px * var(--ui-scale));
+  }
+  .max-w-\[1400px\] {
+    max-width: calc(1400px * var(--ui-scale));
+  }
+  .max-w-\[1440px\] {
+    max-width: calc(1440px * var(--ui-scale));
+  }
+  .max-w-\[1520px\] {
+    max-width: calc(1520px * var(--ui-scale));
+  }
+}
+
 /* Global Print Styles: Robust resets, suppress UI elements, toasters, and layout clipping */
 @media print {
+  :root {
+    --ui-scale: 1 !important;
+  }
+
   html,
   body {
+    font-size: 16px !important;
     height: auto !important;
     min-height: auto !important;
     max-height: none !important;
@@ -394,6 +480,7 @@
     width: 0 !important;
     pointer-events: none !important;
   }
+}
 
 /* ---------------------------------------------------------------------------
    Global reduced-motion guard
@@ -409,8 +496,6 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
 }
 
 /* Industrial Tech Subtle Floating Keyframes */

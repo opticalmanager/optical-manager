@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/services/auth.service";
-import { canUserEditOrders, hasModulePermission } from "@/utils/permissions";
 import {
   upsertLensFittingRecord,
   type LensFittingItemInput,
@@ -43,19 +42,8 @@ export async function saveLensFittingAction(
 ): Promise<{ success: boolean; message: string; fittingId?: string; jobCardNumber?: string }> {
   try {
     const user = await getCurrentUser();
-    if (!user || !user.organizationId) {
+    if (!user || !user.organizationId || user.isActive === false) {
       return { success: false, message: "Unauthorized. Please log in again." };
-    }
-
-    const canAccess =
-      canUserEditOrders(user) ||
-      hasModulePermission(user, "sales");
-
-    if (!canAccess) {
-      return {
-        success: false,
-        message: "Permission denied. You do not have permission to manage lens fitting records.",
-      };
     }
 
     const saved = await upsertLensFittingRecord({

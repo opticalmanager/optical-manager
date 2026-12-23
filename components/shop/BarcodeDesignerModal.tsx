@@ -1203,7 +1203,10 @@ export function BarcodeDesignerModal({ isOpen, onClose, item, initialQuantity }:
               </div>
 
               {/* Label Visualizer Container */}
-              <div className="relative min-h-[220px] bg-slate-200 rounded-2xl flex items-center justify-center border border-slate-300 shadow-inner p-4 overflow-hidden">
+              <div
+                data-fixed-scale="true"
+                className="relative min-h-[220px] bg-slate-200 rounded-2xl flex items-center justify-center border border-slate-300 shadow-inner p-4 overflow-hidden"
+              >
 
                 {activeTab === "single" ? (
                   // SINGLE LABEL VIEW

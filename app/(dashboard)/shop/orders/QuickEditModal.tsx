@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { X, Calendar, AlertTriangle, Mail, Loader2, ChevronDown, PhoneCall, RefreshCw, UploadCloud, Glasses, ArrowRight } from "lucide-react";
-import { hasLensProductInOrder } from "@/lib/lens-fitting-utils";
 import { isPlaceholderPhoneNumber } from "@/lib/invoice-customer-policy";
 import { WhatsAppPhonePromptModal } from "@/components/shop/WhatsAppPhonePromptModal";
 import { Button } from "@/components/ui/button";
@@ -1410,9 +1409,8 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
 
           </div>
 
-          {/* Dedicated Prominent Lens Fitting Action Card */}
-          {(hasLensProductInOrder(order.skus, order.categoryText) || Boolean(order.lensFitting)) && (
-            <div className="rounded-2xl border-2 border-indigo-200/90 bg-gradient-to-r from-indigo-50/90 via-blue-50/60 to-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          {/* Dedicated Prominent Lens Fitting Action Card (available on all orders) */}
+          <div className="rounded-2xl border-2 border-indigo-200/90 bg-gradient-to-r from-indigo-50/90 via-blue-50/60 to-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
               <div className="flex items-start sm:items-center gap-3 min-w-0">
                 <div className="h-10 w-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
                   <Glasses className="h-5 w-5" />
@@ -1464,7 +1462,6 @@ export function QuickEditModal({ order, isOpen, onClose }: QuickEditModalProps) 
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </div>
-          )}
         </div>
 
         {/* Footer Actions */}

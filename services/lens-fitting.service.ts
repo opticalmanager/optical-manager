@@ -36,6 +36,7 @@ export interface SaveLensFittingInput {
   userId?: string | null;
   userShopId?: string | null;
   userRole?: string | null;
+  canSwitchBranches?: boolean;
   jobCardNumber: string;
   jobDate: string;
   dueDate?: string | null;
@@ -342,10 +343,6 @@ export async function upsertLensFittingRecord(input: SaveLensFittingInput) {
 
   if (!inv) {
     throw new Error("Order / Invoice not found.");
-  }
-
-  if (input.userRole === "SHOP_MANAGER" && input.userShopId && inv.shopId !== input.userShopId) {
-    throw new Error("Forbidden: Sister-branch orders are read-only.");
   }
 
   const cleanItems = input.items

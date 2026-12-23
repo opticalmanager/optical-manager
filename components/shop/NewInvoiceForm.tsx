@@ -1154,6 +1154,7 @@ export function NewInvoiceForm({
   const [paymentType, setPaymentType] = useState<"FULL" | "PARTIAL">("FULL");
   const [amountPaidOverride, setAmountPaidOverride] = useState<string>("");
   const [invoiceNotes, setInvoiceNotes] = useState("");
+  const bookOrderButtonRef = useRef<HTMLButtonElement>(null);
   const [soldBy, setSoldBy] = useState("");
   const [deliveryDays, setDeliveryDays] = useState<number | "">("");
   const [deliveryDate, setDeliveryDate] = useState<string>("");
@@ -4192,9 +4193,21 @@ export function NewInvoiceForm({
             </label>
             <textarea
               rows={1}
-              placeholder="e.g. Anti-reflective coating requested. Call customer when frame arrives from lab."
+              data-enter-advance="true"
+              placeholder="e.g. Anti-reflective coating requested. Call customer when frame arrives from lab. (Enter → Book Order, Shift+Enter → New line)"
               value={invoiceNotes}
               onChange={(e) => setInvoiceNotes(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                if (e.shiftKey && !e.ctrlKey && !e.metaKey) return; // allow multiline remark with Shift+Enter
+                const submitBtn = bookOrderButtonRef.current;
+                if (submitBtn && !submitBtn.disabled) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  submitBtn.focus();
+                  submitBtn.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                }
+              }}
               className="w-full p-1.5 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#2563eb] focus:border-[#2563eb] transition-all shadow-2xs resize-none min-h-[30px] focus:min-h-[46px]"
             />
           </div>
@@ -4312,9 +4325,11 @@ export function NewInvoiceForm({
             </Button>
 
             <Button
+              ref={bookOrderButtonRef}
               type="submit"
               disabled={isPending}
-              className="w-2/3 h-9 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold rounded-lg shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all active:scale-[0.99] text-xs"
+              data-enter-submit="true"
+              className="w-2/3 h-9 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold rounded-lg shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all active:scale-[0.99] text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-2"
             >
               {isPending ? (
                 <>

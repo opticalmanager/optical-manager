@@ -77,10 +77,16 @@ export function handleEnterKeyNavigation(
   const isButton = target.tagName === 'BUTTON' || target.getAttribute('role') === 'button';
   const isSubmitButton = isButton && (target.getAttribute('type') === 'submit' || target.getAttribute('data-enter-submit') === 'true');
 
-  // Rule 1: Standard Enter inside textarea inserts newline.
-  // Ctrl+Enter or Cmd+Enter advances to next field.
+  // Rule 1: Standard Enter inside textarea inserts newline, UNLESS opted in via data-enter-advance="true"
+  // (where Enter advances to the next/submit control and Shift+Enter inserts a newline).
+  // Ctrl+Enter or Cmd+Enter always advances to next field.
   if (isTextarea) {
-    if (!e.ctrlKey && !e.metaKey) {
+    const enterAdvances = target.getAttribute('data-enter-advance') === 'true';
+    if (enterAdvances) {
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        return false; // allow Shift+Enter newline
+      }
+    } else if (!e.ctrlKey && !e.metaKey) {
       return false; // allow default newline behavior
     }
   }

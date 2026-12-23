@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/services/auth.service";
 import { db } from "@/lib/drizzle";
 import { customers, inventory, invoices, shops } from "@/db/schema";
-import { eq, and, or, ilike, ne, sql } from "drizzle-orm";
+import { eq, and, or, ilike, ne, sql, isNull } from "drizzle-orm";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const query = searchParams.get("q") ?? "";
+    const query = (searchParams.get("q") ?? "").trim();
     const shopParam = searchParams.get("shopId");
     const includeSoldOut =
       searchParams.get("includeSoldOut") === "1" ||
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: authErr.message || "Forbidden" }, { status: 403 });
     }
 
-    if (query.trim().length < 1) {
+    if (query.length < 1) {
       return NextResponse.json({ customers: [], inventory: [], invoices: [] });
     }
 
@@ -135,14 +135,16 @@ export async function GET(request: Request) {
       .where(inventoryScope)
       .limit(15);
 
-    // 3. Parallel Lookup: Search Invoices Ledger
+    // 3. Parallel Lookup: Search Invoices Ledger (exclude soft-deleted invoices)
     const invoiceScope = activeShopId
       ? and(
           eq(invoices.shopId, activeShopId),
+          isNull(invoices.deletedAt),
           ilike(invoices.invoiceNumber, `%${query}%`)
         )
       : and(
           eq(invoices.organizationId, user.organizationId),
+          isNull(invoices.deletedAt),
           ilike(invoices.invoiceNumber, `%${query}%`)
         );
 

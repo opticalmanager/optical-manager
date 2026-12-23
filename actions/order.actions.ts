@@ -9,7 +9,7 @@ import { getCurrentUser } from "@/services/auth.service";
 import { sendShopEmail } from "@/services/email.service";
 import { revalidatePath } from "next/cache";
 import { generateReceiptNumber, generateOrderNumber } from "@/services/receipt.service";
-import { canUserEditOrders, canUserDeleteOrders } from "@/utils/permissions";
+import { canUserEditOrders, canUserDeleteOrders, canUserSwitchBranches } from "@/utils/permissions";
 import { safeParseDate, safeToISODate } from "@/lib/invoice-helpers";
 
 export type ActionResponse = {
@@ -898,7 +898,12 @@ export async function updateFullOrderAction(
       return { success: false, message: "Order or associated invoice not found or access denied." };
     }
 
-    if (user.role === "SHOP_MANAGER" && user.shopId && existingInvoice.shopId !== user.shopId) {
+    if (
+      user.role === "SHOP_MANAGER" &&
+      !canUserSwitchBranches(user) &&
+      user.shopId &&
+      existingInvoice.shopId !== user.shopId
+    ) {
       return { success: false, message: "Forbidden: Sister-branch orders are read-only." };
     }
 
@@ -1323,7 +1328,12 @@ export async function deleteOrderAction(
       return { success: false, message: "Order record not found." };
     }
 
-    if (user.role === "SHOP_MANAGER" && user.shopId && row.shopId !== user.shopId) {
+    if (
+      user.role === "SHOP_MANAGER" &&
+      !canUserSwitchBranches(user) &&
+      user.shopId &&
+      row.shopId !== user.shopId
+    ) {
       return { success: false, message: "Forbidden: Sister-branch orders are read-only." };
     }
 
@@ -1502,7 +1512,12 @@ export async function restoreOrderAction(
       return { success: false, message: "Order record not found." };
     }
 
-    if (user.role === "SHOP_MANAGER" && user.shopId && row.shopId !== user.shopId) {
+    if (
+      user.role === "SHOP_MANAGER" &&
+      !canUserSwitchBranches(user) &&
+      user.shopId &&
+      row.shopId !== user.shopId
+    ) {
       return { success: false, message: "Forbidden: Sister-branch orders are read-only." };
     }
 

@@ -813,3 +813,38 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 - **Server & Offline Sync Enforcement (`actions/patient.actions.ts`, `app/api/sync/offline-invoices/route.ts`, `components/shop/NewInvoiceForm.tsx`)**:
   - `registerPatientAndInvoiceAction` and `/api/sync/offline-invoices` resolve `getRequireCustomerPhoneOnInvoice(orgId, shopId)`, skip `findOrgCustomerByPhoneAndName` when phone is omitted (preventing false customer merges), and persist `customers.phone = null` cleanly.
   - `/shop/invoices/new` passes `requireCustomerPhone` to `NewInvoiceForm` to display `*` vs `(Optional)` and enforce matching client-side validation.
+
+
+---
+
+## Large-Desktop Responsive Display Scaling (`app/globals.css`)
+
+- **Zero Impact Below `1680px`**: `--ui-scale` defaults to `1` (`html { font-size: 16px }`), keeping all mobile, tablet, and 13"–15" laptop views pixel-for-pixel identical to baseline.
+- **Stepped Large-Monitor Multiplier (`@media screen` Only)**:
+  - `1680px–1919px`: `--ui-scale: 1.0625` (`17px` root, `+6.25%`)
+  - `1920px–2239px`: `--ui-scale: 1.125` (`18px` root, `+12.5%`)
+  - `2240px–2559px`: `--ui-scale: 1.1875` (`19px` root, `+18.75%`)
+  - `≥ 2560px`: `--ui-scale: 1.25` (`20px` root cap, `+25%`)
+- **Lockstep Arbitrary Tiny-`px` Scaling**: Scales Tailwind v4's fixed-pixel utilities (`.text-\[9px\]`, `.text-\[9\.5px\]`, `.text-\[10px\]`, `.text-\[10\.5px\]`, `.text-\[11px\]`, `.text-\[13px\]`) via `calc(<px> * var(--ui-scale))` on `≥ 1680px` screens without `!important` and guarded with `:not([class*="sm:text-"])...` so responsive breakpoint overrides (`sm:text-xs`, `md:text-sm`, etc.) remain intact.
+- **Proportional Container Widening**: Scales fixed-pixel workspace wrappers (`.max-w-\[1300px\]`, `.max-w-\[1380px\]`, `.max-w-\[1400px\]`, `.max-w-\[1440px\]`, `.max-w-\[1520px\]`) by `var(--ui-scale)` on `≥ 1680px` screens so enlarged tables and cards breathe naturally without squeezed columns or excessive dead gutters.
+- **Preview & Print Isolation**: Locks `--ui-scale: 1` inside on-screen physical document/label previews (`#invoice-print-area`, `[data-shared-canvas="true"]`, `[data-fixed-scale]`), and `@media print` explicitly resets `--ui-scale: 1 !important` and locks `html, body { font-size: 16px !important; }` so thermal labels, barcode stickers, and A4 invoices are unaffected.
+- **Accessibility Brace Fix**: Moved `@media (prefers-reduced-motion: reduce)` out of `@media print` to top-level scope so reduced-motion preference works properly on screen.
+
+
+---
+
+## Lens Fitting Access Across All Orders & Sister Branches
+
+- **Universal Quick Action Availability (`app/(dashboard)/shop/orders/QuickEditModal.tsx`)**:
+  - The **Lens Fitting Job Card** action card is rendered on all orders in the Quick Action modal so staff can open or create a fitting job card for any order (including frame-only, custom lens, or consultation orders).
+- **Unrestricted Organization-Wide Access (`utils/permissions.ts`, `app/(dashboard)/shop/orders/[id]/lens-fitting/page.tsx`, `actions/lens-fitting.actions.ts`, `services/lens-fitting.service.ts`)**:
+  - Lens Fitting (`/shop/orders/[id]/lens-fitting` and `saveLensFittingAction`) has no module-permission (`sales`, `edit_orders`, `switch_branches`) or branch restrictions: any active authenticated user within the organization can view, create, and update lens fitting job cards across any branch order in their organization while preserving strict `organizationId` tenant isolation.
+
+
+---
+
+## Branch-Switching Read/Write Permissions (`switch_branches`)
+
+- **Full Sister-Branch Read & Write (`lib/tenant-guard.ts`, `actions/order.actions.ts`, `services/auth.service.ts`)**:
+  - When a `SHOP_MANAGER` has `permissions.switch_branches === true`, switching branches via the topbar dropdown sets their active `user.shopId` to the selected sister branch (while keeping `user.homeShopId` locked to their permanent home branch for offline IndexedDB isolation).
+  - `resolveAuthorizedShop`, `assertEntityAccess`, `getInvoiceAccessCondition`, and order edit/delete/restore actions (`editOrderDetailsAction`, `deleteOrderAction`, `restoreOrderAction`) grant full read/write access across all branches belonging to `user.organizationId` when `canUserSwitchBranches(user)` is `true`, while continuing to isolate managers without `switch_branches` to their own `shopId` and rejecting all foreign-organization access.

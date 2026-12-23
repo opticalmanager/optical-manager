@@ -95,6 +95,7 @@ export function getModuleKeyForRoute(pathname: string): keyof ModulePermissions 
   if (pathname.startsWith("/shop/appointments")) return "appointments";
   if (pathname.startsWith("/shop/purchases")) return "purchases";
   if (pathname.startsWith("/shop/returns")) return "returns";
+  if (/^\/shop\/orders\/[^/]+\/lens-fitting(?:\/|$)/.test(pathname)) return null;
   if (pathname.startsWith("/shop/orders") || pathname.startsWith("/shop/invoices")) return "sales";
   if (pathname.startsWith("/shop/support")) return "support";
   if (pathname.startsWith("/shop/dashboard")) return "dashboard";
