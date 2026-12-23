@@ -330,7 +330,7 @@ export function Topbar({
     : "Search patients, invoices, or stock...";
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between border-b border-[#E5E7EB] bg-white px-4 md:px-8 select-none z-20 print:hidden" data-topbar="true">
+    <header className="flex h-16 shrink-0 items-center justify-between border-b border-[#C1CCD9] bg-white px-4 md:px-8 select-none z-20 print:hidden" data-topbar="true">
       
       {/* Autocomplete Search Bar */}
       <div className="relative flex-1 max-w-md flex items-center gap-2.5" ref={searchContainerRef}>
@@ -338,12 +338,12 @@ export function Topbar({
           <button
             type="button"
             onClick={onMenuClick}
-            className="lg:hidden p-2 rounded-xl border border-[#E5E7EB] hover:bg-[#F9FAFB] text-[#6B7280] hover:text-[#111827] transition-colors shrink-0 cursor-pointer flex items-center justify-center bg-white"
+            className="lg:hidden p-2 rounded-xl border border-[#C1CCD9] hover:bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A] transition-colors shrink-0 cursor-pointer flex items-center justify-center bg-white"
           >
             <Menu className="h-4 w-4" />
           </button>
         )}
-        <div className="flex flex-1 items-center gap-2 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] px-3.5 py-2 focus-within:ring-2 focus-within:ring-[#2563EB]/20 focus-within:border-[#2563EB] focus-within:bg-white transition-all">
+        <div className="flex flex-1 items-center gap-2 rounded-xl bg-[#F1F5F9] border border-[#9FB0C4] px-3.5 py-2 focus-within:ring-2 focus-within:ring-[#2563EB]/20 focus-within:border-[#2563EB] focus-within:bg-white transition-all">
           <Search className="h-4 w-4 text-[#6B7280] shrink-0" />
           <input
             ref={searchInputRef}

@@ -833,6 +833,21 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 
 ---
 
+## Industrial Crisp Contrast UI Theme (`app/globals.css`)
+
+- **3-Tier Slate Border Hierarchy (Replaces Flattened `#E5E7EB` Override)**:
+  - Tier 1 (inner subtle dividers, `.border-slate-100`, `.divide-slate-100`): `#D8E0EA`.
+  - Tier 2 (card/panel/layout boundaries, `.border-slate-200*`, `.border-border`, `--border`, `--sidebar-border`): `#C1CCD9`.
+  - Tier 3 (form inputs, selects, strong controls, `.border-slate-300`, `--input`): `#9FB0C4`.
+  - All overrides use `:not([data-admin-theme="dark"] *)` so the dark admin console stays completely preserved.
+- **Surface Separation & Table Readability**:
+  - App canvas updated to `#EDF1F6` (Shop & Owner shells aligned) so pure `#FFFFFF` cards (`box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05)`) stand out crisply on budget counter LCD monitors viewed straight-on.
+  - Table headers (`thead`, `thead th`) darkened to `#E5ECF4` with `#BAC7D6` borders and `#1E293B` text; row hover uses `#EFF5FF`.
+  - `@media print` remains pure `#FFFFFF` with zero canvas tinting.
+
+
+---
+
 ## Lens Fitting Access Across All Orders & Sister Branches
 
 - **Universal Quick Action Availability (`app/(dashboard)/shop/orders/QuickEditModal.tsx`)**:

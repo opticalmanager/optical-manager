@@ -8,16 +8,16 @@
   --color-primary: #2563EB;
   --color-primary-hover: #1d4ed8;
   --color-primary-light: #eff6ff;
-  --color-surface: #F6F7F9;
+  --color-surface: #EDF1F6;
   --color-card: #FFFFFF;
-  --color-text-main: #111827;
-  --color-text-muted: #6B7280;
-  --color-border: #E5E7EB;
+  --color-text-main: #0F172A;
+  --color-text-muted: #475569;
+  --color-border: #C1CCD9;
 
-  /* Global Optical Manager Theme Palette */
-  --color-app-bg: #F6F7F9;
-  --color-table-header: #F3F6FA;
-  --color-table-hover: #F9FAFB;
+  /* Global Optical Manager Theme Palette (Industrial Crisp Contrast) */
+  --color-app-bg: #EDF1F6;
+  --color-table-header: #E5ECF4;
+  --color-table-hover: #EFF5FF;
   --color-sidebar: #FFFFFF;
   --color-topbar: #FFFFFF;
 
@@ -36,8 +36,8 @@
 
 @layer base {
   body {
-    background-color: #F6F7F9;
-    color: #111827;
+    background-color: #EDF1F6;
+    color: #0F172A;
     @apply font-sans antialiased;
   }
 
@@ -45,30 +45,30 @@
     @apply font-semibold tracking-tight;
   }
   * {
-    border-color: #E5E7EB;
+    border-color: #C1CCD9;
     @apply outline-ring/50;
   }
   html {
     @apply font-sans;
     scroll-behavior: smooth;
-    background-color: #F6F7F9;
+    background-color: #EDF1F6;
   }
 
   /* Global Table Design Specifications */
   table {
-    border-color: #E5E7EB;
+    border-color: #C1CCD9;
   }
 
   thead, 
   thead tr {
-    background-color: #F3F6FA !important;
-    border-color: #E5E7EB !important;
+    background-color: #E5ECF4 !important;
+    border-color: #BAC7D6 !important;
   }
 
   thead th {
-    background-color: #F3F6FA !important;
-    border-color: #E5E7EB !important;
-    color: #475569;
+    background-color: #E5ECF4 !important;
+    border-color: #BAC7D6 !important;
+    color: #1E293B;
   }
 
   tbody {
@@ -77,11 +77,11 @@
 
   tbody tr {
     background-color: #FFFFFF;
-    border-color: #E5E7EB;
+    border-color: #D8E0EA;
   }
 
   tbody tr:hover {
-    background-color: #F9FAFB !important;
+    background-color: #EFF5FF !important;
   }
 
   /* Admin Scoped Dark Table & Card Specifications */
@@ -120,36 +120,48 @@
   /* Forms & Cards Global Default */
   .card, [data-card] {
     background-color: #FFFFFF;
-    border-color: #E5E7EB;
+    border-color: #C1CCD9;
     border-radius: 0.75rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   }
 }
 
-/* Custom utility classes & universal border mapping */
+/* Custom utility classes & universal 3-tier industrial border hierarchy */
 @layer utilities {
   .flex-center {
     @apply flex items-center justify-center;
   }
 
-  /* Universal Border & Palette Mapping */
-  .border-slate-100,
-  .border-slate-200,
-  .border-slate-200\/40,
-  .border-slate-200\/50,
-  .border-slate-200\/60,
-  .border-slate-200\/70,
-  .border-slate-200\/80,
-  .border-slate-200\/90,
-  .border-slate-300,
-  .border-border {
-    border-color: #E5E7EB !important;
+  /* Tier 1: Subtle inner dividers & row separators (excludes dark admin console) */
+  .border-slate-100:not([data-admin-theme="dark"] *) {
+    border-color: #D8E0EA !important;
   }
 
-  .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
-  .divide-slate-200 > :not([hidden]) ~ :not([hidden]),
-  .divide-slate-200\/70 > :not([hidden]) ~ :not([hidden]),
-  .divide-slate-200\/80 > :not([hidden]) ~ :not([hidden]) {
-    border-color: #E5E7EB !important;
+  /* Tier 2: Crisp card, panel & layout borders (excludes dark admin console) */
+  .border-slate-200:not([data-admin-theme="dark"] *),
+  .border-slate-200\/40:not([data-admin-theme="dark"] *),
+  .border-slate-200\/50:not([data-admin-theme="dark"] *),
+  .border-slate-200\/60:not([data-admin-theme="dark"] *),
+  .border-slate-200\/70:not([data-admin-theme="dark"] *),
+  .border-slate-200\/80:not([data-admin-theme="dark"] *),
+  .border-slate-200\/90:not([data-admin-theme="dark"] *),
+  .border-border:not([data-admin-theme="dark"] *) {
+    border-color: #C1CCD9 !important;
+  }
+
+  /* Tier 3: Strong form, input & control borders (excludes dark admin console) */
+  .border-slate-300:not([data-admin-theme="dark"] *) {
+    border-color: #9FB0C4 !important;
+  }
+
+  .divide-slate-100:not([data-admin-theme="dark"] *) > :not([hidden]) ~ :not([hidden]) {
+    border-color: #D8E0EA !important;
+  }
+
+  .divide-slate-200:not([data-admin-theme="dark"] *) > :not([hidden]) ~ :not([hidden]),
+  .divide-slate-200\/70:not([data-admin-theme="dark"] *) > :not([hidden]) ~ :not([hidden]),
+  .divide-slate-200\/80:not([data-admin-theme="dark"] *) > :not([hidden]) ~ :not([hidden]) {
+    border-color: #C1CCD9 !important;
   }
 
   /* Status Badges */
@@ -172,11 +184,11 @@
   /* Secondary Neutral Button */
   .btn-secondary-neutral {
     background-color: #FFFFFF !important;
-    border: 1px solid #D1D5DB !important;
-    color: #374151 !important;
+    border: 1px solid #9FB0C4 !important;
+    color: #1E293B !important;
   }
   .btn-secondary-neutral:hover {
-    background-color: #F9FAFB !important;
+    background-color: #F1F5F9 !important;
   }
 }
 
@@ -272,23 +284,23 @@
 
 :root {
   --ui-scale: 1;
-  --background: #F6F7F9;
-  --foreground: #111827;
+  --background: #EDF1F6;
+  --foreground: #0F172A;
   --card: #FFFFFF;
-  --card-foreground: #111827;
+  --card-foreground: #0F172A;
   --popover: #FFFFFF;
-  --popover-foreground: #111827;
+  --popover-foreground: #0F172A;
   --primary: #2563EB;
   --primary-foreground: #FFFFFF;
-  --secondary: #F3F6FA;
-  --secondary-foreground: #2563EB;
-  --muted: #F3F6FA;
-  --muted-foreground: #6B7280;
-  --accent: #F3F6FA;
-  --accent-foreground: #111827;
+  --secondary: #E5ECF4;
+  --secondary-foreground: #1D4ED8;
+  --muted: #E5ECF4;
+  --muted-foreground: #475569;
+  --accent: #E5ECF4;
+  --accent-foreground: #0F172A;
   --destructive: #DC2626;
-  --border: #E5E7EB;
-  --input: #E5E7EB;
+  --border: #C1CCD9;
+  --input: #9FB0C4;
   --ring: #2563EB;
   --chart-1: #2563EB;
   --chart-2: #059669;
@@ -297,15 +309,15 @@
   --chart-5: #00b8d9;
   --radius: 0.625rem;
   --sidebar: #FFFFFF;
-  --sidebar-foreground: #111827;
+  --sidebar-foreground: #0F172A;
   --sidebar-primary: #2563EB;
   --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #F3F6FA;
-  --sidebar-accent-foreground: #2563EB;
-  --sidebar-border: #E5E7EB;
+  --sidebar-accent: #E5ECF4;
+  --sidebar-accent-foreground: #1D4ED8;
+  --sidebar-border: #C1CCD9;
   --sidebar-ring: #2563EB;
-  --table-header: #F3F6FA;
-  --table-hover: #F9FAFB;
+  --table-header: #E5ECF4;
+  --table-hover: #EFF5FF;
 }
 
 .dark {

@@ -79,13 +79,13 @@ export function OwnerSidebar({ user, onCloseMobile }: OwnerSidebarProps) {
   ];
 
   return (
-    <aside className="w-[240px] bg-white border-r border-[#E4E9F0] text-slate-500 flex flex-col justify-between h-full select-none shadow-sm">
+    <aside className="w-[240px] bg-white border-r border-[#C1CCD9] text-slate-600 flex flex-col justify-between h-full select-none shadow-sm">
       {/* Top Brand Logo Area & Primary Navigation */}
       <div className="flex flex-col flex-1 min-h-0">
         <Link
           href="/owner"
           onClick={onCloseMobile}
-          className="h-16 px-5 border-b border-[#E4E9F0] flex items-center gap-2.5 shrink-0 group hover:bg-slate-50/60 transition-colors"
+          className="h-16 px-5 border-b border-[#C1CCD9] flex items-center gap-2.5 shrink-0 group hover:bg-slate-50/60 transition-colors"
         >
           <div className="w-9 h-9 rounded-xl bg-linear-to-br from-blue-50 to-indigo-50/80 border border-blue-100/90 shadow-2xs p-1 flex items-center justify-center shrink-0 group-hover:scale-[1.03] transition-transform">
             <Image

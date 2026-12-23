@@ -191,7 +191,7 @@ export function ShopLayoutClient({
             canSwitchBranches={canSwitchBranches}
             isViewingOtherBranch={isViewingOtherBranch}
           />
-          <main className="flex-1 overflow-y-auto bg-[#F6F7F9] p-4 md:p-8 print:p-0 print:m-0 print:overflow-visible print:h-auto print:bg-white print:block">
+          <main className="flex-1 overflow-y-auto bg-[#EDF1F6] p-4 md:p-8 print:p-0 print:m-0 print:overflow-visible print:h-auto print:bg-white print:block">
             <div key={activeShopId || "default"} className="contents">
               {children}
             </div>
