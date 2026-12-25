@@ -19,6 +19,10 @@ export interface InventoryDisplaySource {
   lensDesign?: string | null;
   refractiveIndex?: string | null;
   stockPower?: string | null;
+  lensSphere?: string | null;
+  lensCylinder?: string | null;
+  lensAxis?: string | null;
+  lensAddPower?: string | null;
   isBlueControl?: boolean | null;
   isAntiReflective?: boolean | null;
   isPhotochromic?: boolean | null;
@@ -117,7 +121,20 @@ export function buildInventoryItemDescription(
     const indexVal = cleanText(item.refractiveIndex);
     if (indexVal) pushSpec(`Idx ${indexVal}`);
     pushSpec(item.material);
-    pushSpec(item.stockPower);
+    const lensSph = formatPowerValue(item.lensSphere);
+    const lensCyl = formatPowerValue(item.lensCylinder);
+    const lensAxis = formatPowerValue(item.lensAxis);
+    const lensAdd = formatPowerValue(item.lensAddPower);
+    const lensRxParts: string[] = [];
+    if (lensSph) lensRxParts.push(`SPH ${lensSph}`);
+    if (lensCyl) lensRxParts.push(`CYL ${lensCyl}`);
+    if (lensAxis) lensRxParts.push(`AX ${lensAxis}°`);
+    if (lensAdd) lensRxParts.push(`ADD ${lensAdd}`);
+    if (lensRxParts.length > 0) {
+      pushSpec(lensRxParts.join(" "));
+    } else {
+      pushSpec(item.stockPower);
+    }
 
     const coatings: string[] = [];
     if (item.isBlueControl) coatings.push("Blue Cut");

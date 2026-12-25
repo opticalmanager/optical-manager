@@ -61,6 +61,10 @@ interface InventoryItem {
   lensDesign?: string | null;
   refractiveIndex?: string | null;
   stockPower?: string | null;
+  lensSphere?: string | null;
+  lensCylinder?: string | null;
+  lensAxis?: string | null;
+  lensAddPower?: string | null;
   isBlueControl?: boolean | null;
   isAntiReflective?: boolean | null;
   isPhotochromic?: boolean | null;

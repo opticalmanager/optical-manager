@@ -1406,6 +1406,28 @@ export function PurchaseAddForm({
           quantity: qty,
           totalPurchasePrice: tp,
           retailPrice: Number(r.retailPrice) || 0,
+          ...(String(r.category || "").toUpperCase() === "LENS"
+            ? {
+                lensSpecs: {
+                  design: r.design || null,
+                  refractiveIndex: r.refractiveIndex || null,
+                  material: r.lensMaterial || null,
+                  blankDiameter: r.blankDiameter || null,
+                  stockPower: r.stockPower || null,
+                  sphere: r.sphere || null,
+                  cylinder: r.cylinder || null,
+                  axis: r.axis || null,
+                  addPower: r.addPower || null,
+                  isUncoated: Boolean(r.isUncoated),
+                  isAntiReflective: Boolean(r.isAntiReflective),
+                  isBlueControl: Boolean(r.isBlueControl),
+                  isTinted: Boolean(r.isTinted),
+                  isPolarized: Boolean(r.isPolarized),
+                  isHardCoat: Boolean(r.isHardCoat),
+                  isPhotochromic: Boolean(r.isPhotochromic),
+                },
+              }
+            : {}),
           ...(String(r.category || "").toUpperCase() === "CONTACT_LENS"
             ? {
                 contactLensSpecs: {

@@ -461,6 +461,10 @@ export const lensItemSchema = z.object({
   material: z.string().optional().nullable().or(z.literal("")),
   blankDiameter: z.coerce.number().int().min(0).default(65),
   stockPower: z.string().optional().nullable().or(z.literal("")),
+  sphere: z.string().optional().nullable().or(z.literal("")),
+  cylinder: z.string().optional().nullable().or(z.literal("")),
+  axis: z.string().optional().nullable().or(z.literal("")),
+  addPower: z.string().optional().nullable().or(z.literal("")),
   
   // Coatings & Enhancements (Checkboxes)
   isUncoated: z.boolean().default(false),
@@ -508,6 +512,10 @@ export const editLensItemSchema = z.object({
   material: z.string().optional().nullable().or(z.literal("")),
   blankDiameter: z.coerce.number().int().min(0).default(65),
   stockPower: z.string().optional().nullable().or(z.literal("")),
+  sphere: z.string().optional().nullable().or(z.literal("")),
+  cylinder: z.string().optional().nullable().or(z.literal("")),
+  axis: z.string().optional().nullable().or(z.literal("")),
+  addPower: z.string().optional().nullable().or(z.literal("")),
   
   // Coatings & Enhancements (Checkboxes)
   isUncoated: z.boolean().default(false),

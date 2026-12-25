@@ -51,6 +51,10 @@ export interface StockTransferSpecSnapshot {
     material?: string | null;
     blankDiameter?: number | null;
     stockPower?: string | null;
+    sphere?: string | null;
+    cylinder?: string | null;
+    axis?: string | null;
+    addPower?: string | null;
     isUncoated?: boolean;
     isAntiReflective?: boolean;
     isBlueControl?: boolean;

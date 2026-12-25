@@ -624,6 +624,10 @@ export async function createPurchaseProductAction(data: CreatePurchaseProductInp
         material: data.lensMaterial?.trim() || data.material?.trim() || null,
         blankDiameter: data.blankDiameter || null,
         stockPower: data.stockPower?.trim() || null,
+        sphere: data.sphere?.trim() || null,
+        cylinder: data.cylinder?.trim() || null,
+        axis: data.axis?.trim() || null,
+        addPower: data.addPower?.trim() || null,
         isUncoated: Boolean(data.isUncoated),
         isAntiReflective: Boolean(data.isAntiReflective),
         isBlueControl: Boolean(data.isBlueControl),
@@ -706,6 +710,10 @@ export interface BulkPurchaseCsvItem {
     lensMaterial?: string;
     blankDiameter?: number;
     stockPower?: string;
+    sphere?: string;
+    cylinder?: string;
+    axis?: string;
+    addPower?: string;
     isUncoated?: boolean;
     isAntiReflective?: boolean;
     isBlueControl?: boolean;
@@ -1060,6 +1068,10 @@ export async function createPurchaseFromCsvAction(payload: BulkPurchaseCsvPayloa
                     material: row.lensSpecs.lensMaterial || null,
                     blankDiameter: row.lensSpecs.blankDiameter || 65,
                     stockPower: row.lensSpecs.stockPower || null,
+                    sphere: row.lensSpecs.sphere || null,
+                    cylinder: row.lensSpecs.cylinder || null,
+                    axis: row.lensSpecs.axis || null,
+                    addPower: row.lensSpecs.addPower || null,
                     isUncoated: Boolean(row.lensSpecs.isUncoated),
                     isAntiReflective: Boolean(row.lensSpecs.isAntiReflective),
                     isBlueControl: Boolean(row.lensSpecs.isBlueControl),
@@ -1252,6 +1264,10 @@ export async function createPurchaseFromCsvAction(payload: BulkPurchaseCsvPayloa
               material: row.lensSpecs.lensMaterial || null,
               blankDiameter: row.lensSpecs.blankDiameter || 65,
               stockPower: row.lensSpecs.stockPower || null,
+              sphere: row.lensSpecs.sphere || null,
+              cylinder: row.lensSpecs.cylinder || null,
+              axis: row.lensSpecs.axis || null,
+              addPower: row.lensSpecs.addPower || null,
               isUncoated: Boolean(row.lensSpecs.isUncoated),
               isAntiReflective: Boolean(row.lensSpecs.isAntiReflective),
               isBlueControl: Boolean(row.lensSpecs.isBlueControl),

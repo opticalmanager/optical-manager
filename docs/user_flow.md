@@ -1246,6 +1246,14 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
    - Pressing `Enter` moves smoothly across fields, and pressing `Enter` on **Invoice Notes & Remarks** jumps straight to **Create Bill-to-Bill Invoice** (`Shift+Enter` for newline).
 4. **Completion**: Uses the store's normal invoice number series, deducts stock atomically from the billing branch, opens `/shop/invoices/[id]` (`InvoiceDocument` print/PDF template), and leaves the receiving branch to inward stock via **Purchase Add**.
 
+---
+
+## Structured Lens Power Entry (Purchase Add & Inventory)
+
+- **Category `LENS`** in the Purchase Add Product Modal (`PurchaseAddProductModal.tsx`), Add Lens (`AddLensItemForm.tsx`), and Edit Lens (`EditLensItemForm.tsx`) now includes the **Lens Power (Spherical / Toric / Progressive)** card (`POWER (SPH)`, `CYL (Toric)`, `AXIS (1–180°)`, `ADD (Bifocal / Prog.)` with diopter steps `N/A`, `+0.75`–`+3.50`).
+- Live badge automatically switches between `Spherical`, `Cylindrical (Toric)`, `Bifocal / Progressive`, and `Progressive / Toric`, auto-syncing the `stockPower` summary while keeping the **Lens Power Matrix** intact for bulk multi-power entry.
+- Structured values persist across `lens_details`, `PurchaseAddForm` (`lensSpecs` payload now serialized on submit), **Inventory Item Description**, and inter-branch stock transfer snapshots.
+
 
 ---
 

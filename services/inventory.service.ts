@@ -56,6 +56,10 @@ export interface InventoryListItem extends InventoryItem {
   lensDesign?: string | null;
   refractiveIndex?: string | null;
   stockPower?: string | null;
+  lensSphere?: string | null;
+  lensCylinder?: string | null;
+  lensAxis?: string | null;
+  lensAddPower?: string | null;
   isBlueControl?: boolean | null;
   isAntiReflective?: boolean | null;
   isPhotochromic?: boolean | null;
@@ -181,6 +185,10 @@ export async function getInventoryPaginated(
         lensDesign: lensDetails.design,
         refractiveIndex: lensDetails.refractiveIndex,
         stockPower: lensDetails.stockPower,
+        lensSphere: lensDetails.sphere,
+        lensCylinder: lensDetails.cylinder,
+        lensAxis: lensDetails.axis,
+        lensAddPower: lensDetails.addPower,
         isBlueControl: lensDetails.isBlueControl,
         isAntiReflective: lensDetails.isAntiReflective,
         isPhotochromic: lensDetails.isPhotochromic,
@@ -1354,6 +1362,10 @@ export async function cloneInventoryCompanionDetails(params: {
           material: src.material ?? null,
           blankDiameter: src.blankDiameter ?? null,
           stockPower: src.stockPower ?? null,
+          sphere: src.sphere ?? null,
+          cylinder: src.cylinder ?? null,
+          axis: src.axis ?? null,
+          addPower: src.addPower ?? null,
           isUncoated: Boolean(src.isUncoated),
           isAntiReflective: Boolean(src.isAntiReflective),
           isBlueControl: Boolean(src.isBlueControl),
@@ -1424,6 +1436,10 @@ export async function cloneInventoryCompanionDetails(params: {
       material: params.lensSpecs.material ?? null,
       blankDiameter: params.lensSpecs.blankDiameter ?? null,
       stockPower: params.lensSpecs.stockPower ?? null,
+      sphere: params.lensSpecs.sphere ?? null,
+      cylinder: params.lensSpecs.cylinder ?? null,
+      axis: params.lensSpecs.axis ?? null,
+      addPower: params.lensSpecs.addPower ?? null,
       isUncoated: Boolean(params.lensSpecs.isUncoated),
       isAntiReflective: Boolean(params.lensSpecs.isAntiReflective),
       isBlueControl: Boolean(params.lensSpecs.isBlueControl),

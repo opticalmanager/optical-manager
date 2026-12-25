@@ -657,6 +657,12 @@ Eliminates cross-tenant full-table scans and CloudFront 504 timeouts on `admin.o
 
 ---
 
+### Lens Optical Power Columns (`db/schema/lens-details.ts`, `db/migrations/0031_lens_power_fields.sql`)
+- Added 4 nullable `varchar(50)` columns to `lens_details`: `sphere`, `cylinder`, `axis`, `add_power`.
+- Mirrors `contact_lens_details` while using ophthalmic diopter ADD steps (`N/A`, `+0.75` to `+3.50`) and auto-syncing the human-readable `stock_power` summary alongside the existing bulk Lens Power Matrix.
+
+---
+
 ### Lens Fitting Job Cards (`db/schema/lens-fittings.ts`, `db/migrations/0024_lens_fittings.sql`)
 - **`lens_fittings`**: `id`, `organization_id`, `shop_id`, `invoice_id` (`unique`), `order_id`, `customer_id`, `job_card_number` (`JC-YYYY-XXXX`), `job_date`, `due_date`, `order_time`, `item_type` (`SP` | `RX` | `CL`), `challan_number`, `challan_date`, `dealer_name`, `dealer_id`, `remarks`, workflow flags & dates (`is_ordered`/`ordered_at`, `is_received`/`received_at`, `is_qc_done`/`qc_at`, `is_ready`/`ready_at`/`ready_time`, `is_delivered`/`delivered_at`), exception flags (`is_cancelled`, `is_returned`, `is_damaged`), totals (`total_quantity`, `total_amount`), and audit columns (`created_by`, `updated_by`, `created_at`, `updated_at`). Indexed on `(organization_id, shop_id, job_date)` and `(organization_id, job_card_number)`.
 - **`lens_fitting_items`**: `id`, `lens_fitting_id` (`FK -> lens_fittings.id` cascade), `organization_id`, `invoice_item_id`, `sort_order`, `brand`, `item_description`, `rate`, `quantity`, `line_total`, `is_returned`. Indexed on `(lens_fitting_id)`.

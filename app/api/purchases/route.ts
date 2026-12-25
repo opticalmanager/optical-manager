@@ -93,6 +93,7 @@ export async function POST(req: NextRequest) {
           ? it.barcodeRangeCodes.map((c: any) => String(c || "").trim()).filter(Boolean)
           : undefined,
         contactLensSpecs: it.contactLensSpecs || undefined,
+        lensSpecs: it.lensSpecs || undefined,
         category: it.category ? String(it.category).trim() : "FRAME",
         details: it.details ? String(it.details).trim() : null,
         unitPrice,

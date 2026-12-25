@@ -27,6 +27,14 @@ import { Button } from "@/components/ui/button";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { LensPowerMatrix } from "@/components/shop/LensPowerMatrix";
 import { handleEnterKeyNavigation } from "@/utils/form-navigation";
+import {
+  LENS_ADD_POWERS,
+  isToricCylinder,
+  formatDiopter,
+  clampAxis,
+  formatLensPowerSummary,
+  getLensPowerBadge,
+} from "@/utils/lens-power";
 
 interface EditLensItemFormProps {
   initialData: any;
@@ -74,6 +82,10 @@ export function EditLensItemForm({
       material: initialData.material || "CR-39",
       blankDiameter: initialData.blankDiameter || 70,
       stockPower: initialData.stockPower || "",
+      sphere: initialData.sphere || "",
+      cylinder: initialData.cylinder || "",
+      axis: initialData.axis || "",
+      addPower: initialData.addPower || "N/A",
       isUncoated: initialData.isUncoated ?? false,
       isAntiReflective: initialData.isAntiReflective ?? false,
       isBlueControl: initialData.isBlueControl ?? false,
@@ -450,6 +462,154 @@ export function EditLensItemForm({
                   </p>
                 </div>
               </div>
+
+              {/* Structured Lens Optical Power (SPH / CYL / AXIS / ADD) */}
+              {(() => {
+                const curSph = watch("sphere") || "";
+                const curCyl = watch("cylinder") || "";
+                const curAxis = watch("axis") || "";
+                const curAdd = watch("addPower") || "N/A";
+                const lensBadge = getLensPowerBadge({
+                  sphere: curSph,
+                  cylinder: curCyl,
+                  axis: curAxis,
+                  addPower: curAdd,
+                });
+                const lensCylActive = isToricCylinder(curCyl);
+                const syncPower = (s: string, c: string, ax: string, ad: string) => {
+                  const summary = formatLensPowerSummary({
+                    sphere: s,
+                    cylinder: c,
+                    axis: ax,
+                    addPower: ad,
+                  });
+                  if (summary) setValue("stockPower", summary);
+                };
+                return (
+                  <div
+                    className={`rounded-xl border p-3.5 transition-colors ${
+                      lensBadge.isHighlighted
+                        ? "bg-blue-50/60 border-blue-200"
+                        : "bg-slate-50/70 border-slate-200"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-2.5">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
+                        Lens Power (Spherical / Toric / Progressive)
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          lensBadge.isHighlighted
+                            ? "bg-blue-50 text-[#2563eb] border-blue-200"
+                            : "bg-white text-slate-500 border-slate-200"
+                        }`}
+                      >
+                        {lensBadge.label}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Power (SPH)
+                        </label>
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="-2.00"
+                          className="h-10 bg-white border-slate-200 text-xs font-mono font-bold"
+                          value={curSph}
+                          onChange={(e) => {
+                            setValue("sphere", e.target.value);
+                            syncPower(e.target.value, curCyl, curAxis, curAdd);
+                          }}
+                          onBlur={(e) => {
+                            const f = formatDiopter(e.target.value);
+                            if (f !== "") {
+                              setValue("sphere", f);
+                              syncPower(f, curCyl, curAxis, curAdd);
+                            }
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          CYL <span className="text-[9px] font-semibold text-slate-400 normal-case">(Toric)</span>
+                        </label>
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="-0.75"
+                          className="h-10 bg-white border-slate-200 text-xs font-mono font-bold"
+                          value={curCyl}
+                          onChange={(e) => {
+                            setValue("cylinder", e.target.value);
+                            syncPower(curSph, e.target.value, curAxis, curAdd);
+                          }}
+                          onBlur={(e) => {
+                            const raw = e.target.value.trim();
+                            if (!raw) {
+                              setValue("cylinder", "");
+                              setValue("axis", "");
+                              syncPower(curSph, "", "", curAdd);
+                              return;
+                            }
+                            const f = formatDiopter(raw);
+                            setValue("cylinder", f);
+                            const nextAx = isToricCylinder(f) ? curAxis : "";
+                            if (!isToricCylinder(f)) setValue("axis", "");
+                            syncPower(curSph, f, nextAx, curAdd);
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Axis <span className="text-[9px] font-semibold text-slate-400 normal-case">(1–180°)</span>
+                        </label>
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder={lensCylActive ? "180" : "—"}
+                          maxLength={3}
+                          className={`h-10 bg-white text-xs font-mono font-bold ${
+                            lensCylActive ? "border-blue-300" : "border-slate-200"
+                          }`}
+                          value={curAxis}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, "");
+                            setValue("axis", digits);
+                            syncPower(curSph, curCyl, digits, curAdd);
+                          }}
+                          onBlur={() => {
+                            if (!curAxis.trim()) return;
+                            const c = clampAxis(curAxis);
+                            setValue("axis", c);
+                            syncPower(curSph, curCyl, c, curAdd);
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          ADD <span className="text-[9px] font-semibold text-slate-400 normal-case">(Bifocal / Prog.)</span>
+                        </label>
+                        <select
+                          value={LENS_ADD_POWERS.includes(curAdd as (typeof LENS_ADD_POWERS)[number]) ? curAdd : "N/A"}
+                          onChange={(e) => {
+                            setValue("addPower", e.target.value);
+                            syncPower(curSph, curCyl, curAxis, e.target.value);
+                          }}
+                          className="w-full h-10 px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
+                        >
+                          {LENS_ADD_POWERS.map((step) => (
+                            <option key={step} value={step}>
+                              {step}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Lens Power SPH / CYL Matrix Chart */}
               <div className="pt-4 border-t border-slate-100 space-y-3">

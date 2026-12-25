@@ -77,7 +77,21 @@ export function formatOpticalSpecSummary(
   } else if (snap?.lensDetails) {
     if (snap.lensDetails.design) parts.push(snap.lensDetails.design);
     if (snap.lensDetails.refractiveIndex) parts.push(`Index ${snap.lensDetails.refractiveIndex}`);
-    if (snap.lensDetails.stockPower) parts.push(`Pwr: ${snap.lensDetails.stockPower}`);
+    if (snap.lensDetails.stockPower) {
+      parts.push(`Pwr: ${snap.lensDetails.stockPower}`);
+    } else {
+      const rx = [
+        snap.lensDetails.sphere ? `SPH ${snap.lensDetails.sphere}` : "",
+        snap.lensDetails.cylinder ? `CYL ${snap.lensDetails.cylinder}` : "",
+        snap.lensDetails.axis ? `AX ${snap.lensDetails.axis}` : "",
+        snap.lensDetails.addPower && snap.lensDetails.addPower !== "N/A"
+          ? `ADD ${snap.lensDetails.addPower}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" / ");
+      if (rx) parts.push(rx);
+    }
     if (snap.lensDetails.isBlueControl) parts.push("BlueCut");
     if (snap.lensDetails.isPhotochromic) parts.push("Photo");
   } else if (snap?.contactLensDetails) {
