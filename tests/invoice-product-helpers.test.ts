@@ -5,11 +5,14 @@ import path from "node:path";
 import {
   ensureTrailingBlankRow,
   formatInvoiceProductDescription,
+  hasInventoryLensIdentifier,
   isLineItemFilled,
   isPairPricedOpticalCategory,
   rankProductSuggestions,
   resolveOpticalSelectionPricing,
+  resolveSmartOpticalPricing,
   roundUpToNearestRupee,
+  shouldDefaultToPairQuantity,
 } from "../lib/invoice-product-helpers";
 
 test("1. isPairPricedOpticalCategory matches Lens & Contact Lens variants while excluding non-pair accessories/solutions", () => {
@@ -134,4 +137,82 @@ test("5. roundUpToNearestRupee rounds up smartly without floating-point phantom 
   assert.match(formSrc, /if \(taxRule === "INCLUDE" && existingSelling > 0 && targetTotal <= enteredGrossInc\)/);
   assert.match(formSrc, /merged\.sellingPrice = existingSelling;/);
   assert.match(formSrc, /roundUpToNearestRupee\(rawGrandTotal\)/);
+});
+
+test("6. barcoded/coded inventory lenses default to Qty 1 while custom/uncoded lenses default to Qty 2 across NewInvoiceForm & BillToBillForm", () => {
+  // Real inventory lens WITH barcode / productCode -> Qty 1
+  assert.equal(
+    hasInventoryLensIdentifier({ inventoryId: "uuid-1", barcode: "8901234567890" }),
+    true
+  );
+  assert.equal(
+    shouldDefaultToPairQuantity(["Lenses"], { inventoryId: "uuid-1", productCode: "LEN-100" }),
+    false
+  );
+  const codedLens = resolveSmartOpticalPricing({
+    price: 500,
+    categories: ["Lenses", "LENS"],
+    inventoryId: "uuid-1",
+    productCode: "LEN-100",
+    sku: "LEN-100",
+  });
+  assert.equal(codedLens.isPairDefaultQty, false);
+  assert.equal(codedLens.defaultQuantity, 1);
+  assert.equal(codedLens.unitPrice, 500);
+
+  // Inventory lens WITHOUT barcode/productCode/sku -> Qty 2
+  const uncodedInvLens = resolveSmartOpticalPricing({
+    price: 500,
+    categories: ["Lenses"],
+    inventoryId: "uuid-2",
+    barcode: "",
+    productCode: "N/A",
+    sku: "",
+  });
+  assert.equal(uncodedInvLens.isPairDefaultQty, true);
+  assert.equal(uncodedInvLens.defaultQuantity, 2);
+
+  // Synthetic auto-ingested CUST-... lens -> treated as custom -> Qty 2
+  const syntheticCustomLens = resolveSmartOpticalPricing({
+    price: 750,
+    categories: ["Lenses"],
+    inventoryId: "uuid-3",
+    productCode: "CUST-MY4HA3LR-345",
+    sku: "CUST-MY4HA3LR-345",
+  });
+  assert.equal(syntheticCustomLens.isPairDefaultQty, true);
+  assert.equal(syntheticCustomLens.defaultQuantity, 2);
+
+  // Manual custom lens row (no inventoryId) -> Qty 2
+  const customLens = resolveSmartOpticalPricing({
+    price: 800,
+    categories: ["Lenses"],
+    inventoryId: null,
+  });
+  assert.equal(customLens.isPairDefaultQty, true);
+  assert.equal(customLens.defaultQuantity, 2);
+
+  // Non-lens custom item -> Qty 1
+  const customFrame = resolveSmartOpticalPricing({
+    price: 1200,
+    categories: ["Frames"],
+    inventoryId: null,
+  });
+  assert.equal(customFrame.isPairDefaultQty, false);
+  assert.equal(customFrame.defaultQuantity, 1);
+
+  // Verify both forms consume the shared centralized helper
+  const newInvoiceSrc = fs.readFileSync(
+    path.join(process.cwd(), "components/shop/NewInvoiceForm.tsx"),
+    "utf8"
+  );
+  assert.match(newInvoiceSrc, /resolveSmartOpticalPricing/);
+  assert.match(newInvoiceSrc, /shouldDefaultToPairQuantity/);
+
+  const billToBillSrc = fs.readFileSync(
+    path.join(process.cwd(), "components/shop/BillToBillForm.tsx"),
+    "utf8"
+  );
+  assert.match(billToBillSrc, /resolveSmartOpticalPricing/);
+  assert.match(billToBillSrc, /shouldDefaultToPairQuantity/);
 });

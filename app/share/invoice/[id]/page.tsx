@@ -42,7 +42,7 @@ export default async function PublicInvoicePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams?: Promise<{ mode?: string; type?: string; view?: string }>;
+  searchParams?: Promise<{ mode?: string; type?: string; view?: string; format?: string }>;
 }) {
   const { id } = await params;
   const search = await searchParams;
@@ -56,6 +56,8 @@ export default async function PublicInvoicePage({
     search?.mode?.toUpperCase() === "RECEIPT" ||
     search?.type?.toLowerCase() === "receipt" ||
     search?.view?.toLowerCase() === "receipt";
+  const initialFormat: "A4" | "A5" =
+    search?.format?.toUpperCase() === "A5" ? "A5" : "A4";
 
   if (isReceipt && !data.receipt && data.allReceipts && data.allReceipts.length > 0) {
     data.receipt = data.allReceipts[0];
@@ -63,7 +65,11 @@ export default async function PublicInvoicePage({
 
   return (
     <main className="bg-slate-100 min-h-screen py-2 px-1 sm:py-6 sm:px-4 md:py-8 flex flex-col items-center print:bg-white print:p-0 print:m-0 print:min-h-0 print:block font-sans text-black w-full min-w-0">
-      <SharedInvoiceViewer data={data} mode={isReceipt ? "RECEIPT" : "INVOICE"} />
+      <SharedInvoiceViewer
+        data={data}
+        mode={isReceipt ? "RECEIPT" : "INVOICE"}
+        initialFormat={initialFormat}
+      />
     </main>
   );
 }

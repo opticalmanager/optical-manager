@@ -20,11 +20,24 @@ import { SocialReviewPills } from "@/components/shop/SocialReviewLinks";
 interface SharedInvoiceViewerProps {
   data: DocumentData;
   mode?: "INVOICE" | "RECEIPT" | "PRESCRIPTION";
+  initialFormat?: "A4" | "A5";
 }
 
-export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceViewerProps) {
+export function SharedInvoiceViewer({
+  data,
+  mode = "INVOICE",
+  initialFormat = "A4",
+}: SharedInvoiceViewerProps) {
   const isReceiptMode = mode === "RECEIPT";
   const isPrescriptionMode = mode === "PRESCRIPTION";
+  const [paperFormat, setPaperFormat] = useState<"A4" | "A5">(
+    mode === "INVOICE" ? initialFormat : "A4"
+  );
+  const isA5 = mode === "INVOICE" && paperFormat === "A5";
+  const canvasWidthPx = isA5 ? 559 : 794;
+  const pageWidthMm = isA5 ? 148 : 210;
+  const pageHeightMm = isA5 ? 210 : 297;
+  const jsPdfFormat = isA5 ? "a5" : "a4";
   const shopDetails = getShopBusinessDetails(data?.shop);
   const storeName = shopDetails.name || (data?.shop as any)?.organizationName || "Optical_Store";
   const matchedRx = isPrescriptionMode
@@ -46,7 +59,7 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
 
   const [scale, setScale] = useState<number>(1);
   const [fitScale, setFitScale] = useState<number>(1);
-  const [docHeight, setDocHeight] = useState<number>(1150);
+  const [docHeight, setDocHeight] = useState<number>(isA5 ? 794 : 1150);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
 
@@ -74,19 +87,17 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, [data, mode]);
+  }, [data, mode, paperFormat]);
 
   // Auto-calculate fit scale on mount and on resize
   const calculateFitScale = useCallback(() => {
     if (typeof window === "undefined") return;
     const screenWidth = window.innerWidth;
-    const isSmallScreen = screenWidth < 850;
+    const isSmallScreen = screenWidth < (isA5 ? 620 : 850);
 
-    // Standard A4 width in standard CSS pixels
-    const a4WidthPx = 794;
-    // Mobile leaves 16px total horizontal margins (8px each side)
+    // Dynamic A4 (794px) or A5 (559px) width in standard CSS pixels
     const availableWidth = Math.max(280, screenWidth - (isSmallScreen ? 16 : 48));
-    const calculatedFit = Number((availableWidth / a4WidthPx).toFixed(3));
+    const calculatedFit = Number((availableWidth / canvasWidthPx).toFixed(3));
 
     setFitScale(calculatedFit);
 
@@ -98,7 +109,7 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
         setScale(1);
       }
     }
-  }, []);
+  }, [isA5, canvasWidthPx]);
 
   useEffect(() => {
     calculateFitScale();
@@ -208,9 +219,9 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
       tempContainer.style.position = "fixed";
       tempContainer.style.left = "-99999px";
       tempContainer.style.top = "0";
-      tempContainer.style.width = "794px";
-      tempContainer.style.minWidth = "794px";
-      tempContainer.style.maxWidth = "794px";
+      tempContainer.style.width = `${canvasWidthPx}px`;
+      tempContainer.style.minWidth = `${canvasWidthPx}px`;
+      tempContainer.style.maxWidth = `${canvasWidthPx}px`;
       tempContainer.style.margin = "0";
       tempContainer.style.padding = "0";
       tempContainer.style.background = "#ffffff";
@@ -241,7 +252,7 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
       const pdf = new jsPDF({
         orientation: "portrait",
         unit: "mm",
-        format: "a4",
+        format: jsPdfFormat,
         compress: true,
       });
 
@@ -257,14 +268,14 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
             allowTaint: true,
             backgroundColor: "#ffffff",
             logging: false,
-            windowWidth: 794,
+            windowWidth: canvasWidthPx,
           });
 
           const imgData = canvas.toDataURL("image/jpeg", 0.98);
           if (i > 0) {
-            pdf.addPage("a4", "portrait");
+            pdf.addPage(jsPdfFormat, "portrait");
           }
-          pdf.addImage(imgData, "JPEG", 0, 0, 210, 297, undefined, "FAST");
+          pdf.addImage(imgData, "JPEG", 0, 0, pageWidthMm, pageHeightMm, undefined, "FAST");
         }
       } else {
         const canvas = await html2canvas(clone, {
@@ -273,12 +284,12 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
           allowTaint: true,
           backgroundColor: "#ffffff",
           logging: false,
-          windowWidth: 794,
+          windowWidth: canvasWidthPx,
         });
 
         const imgData = canvas.toDataURL("image/jpeg", 0.98);
-        const imgWidth = 210;
-        const pageHeight = 297;
+        const imgWidth = pageWidthMm;
+        const pageHeight = pageHeightMm;
         const imgHeight = (canvas.height * imgWidth) / canvas.width;
 
         let heightLeft = imgHeight;
@@ -289,7 +300,7 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
 
         while (heightLeft > 2) {
           position -= pageHeight;
-          pdf.addPage("a4", "portrait");
+          pdf.addPage(jsPdfFormat, "portrait");
           pdf.addImage(imgData, "JPEG", 0, position, imgWidth, imgHeight, undefined, "FAST");
           heightLeft -= pageHeight;
         }
@@ -362,8 +373,34 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
             </p>
           </div>
 
-          {/* Action Buttons: Print & Download PDF */}
-          <div className="flex items-center gap-2">
+          {/* Action Buttons: Format (A4/A5 for Invoice), Print & Download PDF */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {mode === "INVOICE" && (
+              <div
+                className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-xl h-10 shrink-0"
+                role="group"
+                aria-label="Invoice Paper Format"
+              >
+                {(["A4", "A5"] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => {
+                      hasUserZoomedRef.current = false;
+                      setPaperFormat(fmt);
+                    }}
+                    className={`h-full px-3 rounded-lg text-[11px] font-extrabold tracking-wider transition-all cursor-pointer ${
+                      paperFormat === fmt
+                        ? "bg-[#2563eb] text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handlePrint}
@@ -485,8 +522,8 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
         <div
           data-shared-sizer="true"
           style={{
-            width: `${Math.round(794 * scale)}px`,
-            minWidth: `${Math.round(794 * scale)}px`,
+            width: `${Math.round(canvasWidthPx * scale)}px`,
+            minWidth: `${Math.round(canvasWidthPx * scale)}px`,
             height: `${Math.round(docHeight * scale)}px`,
             position: "relative",
             marginLeft: isZoomedBeyondFit ? "0" : "auto",
@@ -494,14 +531,14 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
           }}
           className="print:w-auto print:h-auto print:min-w-0"
         >
-          {/* Rigid 794px Document Canvas: scaled from top-left */}
+          {/* Rigid A4 (794px) or A5 (559px) Document Canvas: scaled from top-left */}
           <div
             ref={contentRef}
             data-shared-canvas="true"
             style={{
-              width: "794px",
-              minWidth: "794px",
-              maxWidth: "794px",
+              width: `${canvasWidthPx}px`,
+              minWidth: `${canvasWidthPx}px`,
+              maxWidth: `${canvasWidthPx}px`,
               transform: `scale(${scale})`,
               transformOrigin: "top left",
               position: "absolute",
@@ -510,7 +547,7 @@ export function SharedInvoiceViewer({ data, mode = "INVOICE" }: SharedInvoiceVie
             }}
             className="print:static print:transform-none print:w-auto print:min-w-0 print:max-w-none"
           >
-            <InvoiceDocument data={data} mode={mode} />
+            <InvoiceDocument data={data} mode={mode} format={paperFormat} />
           </div>
         </div>
       </div>

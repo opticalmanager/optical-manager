@@ -20,6 +20,7 @@ export const VALID_SAVED_TIMEFRAMES = [
 
 export type SavedTimeframe = (typeof VALID_SAVED_TIMEFRAMES)[number];
 export type SavedTaxRule = "EXCLUDE" | "INCLUDE";
+export type SavedInvoicePaperFormat = "A4" | "A5";
 
 export interface ScopedUiPreferences {
   ordersTimeframe?: SavedTimeframe;
@@ -29,6 +30,7 @@ export interface ScopedUiPreferences {
   ownerAnalyticsTimeframe?: SavedTimeframe;
   invoiceTaxRule?: SavedTaxRule;
   billToBillTaxRule?: SavedTaxRule;
+  invoicePaperFormat?: SavedInvoicePaperFormat;
 }
 
 export type UiPreferencesStore = Record<string, ScopedUiPreferences>;
@@ -55,6 +57,13 @@ export function sanitizeTaxRule(value?: string | null): SavedTaxRule | undefined
   if (!value || typeof value !== "string") return undefined;
   const upper = value.trim().toUpperCase();
   if (upper === "INCLUDE" || upper === "EXCLUDE") return upper;
+  return undefined;
+}
+
+export function sanitizeInvoicePaperFormat(value?: string | null): SavedInvoicePaperFormat | undefined {
+  if (!value || typeof value !== "string") return undefined;
+  const upper = value.trim().toUpperCase();
+  if (upper === "A4" || upper === "A5") return upper;
   return undefined;
 }
 
@@ -91,6 +100,9 @@ export function parseUiPreferencesCookie(rawValue?: string | null): UiPreference
 
       const b2bTaxRule = sanitizeTaxRule(p.billToBillTaxRule as string);
       if (b2bTaxRule) entry.billToBillTaxRule = b2bTaxRule;
+
+      const paperFormat = sanitizeInvoicePaperFormat(p.invoicePaperFormat as string);
+      if (paperFormat) entry.invoicePaperFormat = paperFormat;
 
       if (Object.keys(entry).length > 0) {
         cleanStore[scope] = entry;

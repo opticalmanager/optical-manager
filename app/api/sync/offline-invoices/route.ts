@@ -13,7 +13,10 @@ import {
 } from "@/db/schema";
 import { eq, and, ilike } from "drizzle-orm";
 import { buildPatientVisitSchema } from "@/utils/validators";
-import { getRequireCustomerPhoneOnInvoice } from "@/services/customization.service";
+import {
+  getAutoAddCustomItemsToInventory,
+  getRequireCustomerPhoneOnInvoice,
+} from "@/services/customization.service";
 import { generateRegistrationId } from "@/services/customer.service";
 import { generateInvoiceNumber } from "@/services/invoice.service";
 import { generateReceiptNumber, generateOrderNumber } from "@/services/receipt.service";
@@ -64,10 +67,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ results: [] });
     }
 
-    const requireCustomerPhone = await getRequireCustomerPhoneOnInvoice(
-      organizationId,
-      effectiveShopId
-    );
+    const [requireCustomerPhone, autoAddCustomToInventory] = await Promise.all([
+      getRequireCustomerPhoneOnInvoice(organizationId, effectiveShopId),
+      getAutoAddCustomItemsToInventory(organizationId, effectiveShopId),
+    ]);
     const offlineVisitSchema = buildPatientVisitSchema(requireCustomerPhone);
 
     const results = [];
@@ -327,27 +330,31 @@ export async function POST(request: Request) {
                   offlineCreatedAt ? new Date(offlineCreatedAt) : new Date()
                 );
               } else if (!validInventoryId && item.quantity > 0) {
-                validInventoryId = await ingestCustomProductToInventory(
-                  {
-                    shopId: effectiveShopId,
-                    organizationId,
-                    description: item.description,
-                    category: item.category || "General",
-                    quantity: item.quantity,
-                    unitPrice: item.unitPrice,
-                    cgstPercent: item.cgstPercent,
-                    sgstPercent: item.sgstPercent,
-                    igstPercent: item.igstPercent,
-                    barcode: item.barcode,
-                    productCode: item.productCode,
-                    sku: item.sku,
-                    invoiceNumber: serverInvoiceNumber,
-                    customerName: data.customer?.fullName || null,
-                    userId: user.id,
-                    createdAt: offlineCreatedAt ? new Date(offlineCreatedAt) : new Date(),
-                  },
-                  tx
-                );
+                if (autoAddCustomToInventory) {
+                  validInventoryId = await ingestCustomProductToInventory(
+                    {
+                      shopId: effectiveShopId,
+                      organizationId,
+                      description: item.description,
+                      category: item.category || "General",
+                      quantity: item.quantity,
+                      unitPrice: item.unitPrice,
+                      cgstPercent: item.cgstPercent,
+                      sgstPercent: item.sgstPercent,
+                      igstPercent: item.igstPercent,
+                      barcode: item.barcode,
+                      productCode: item.productCode,
+                      sku: item.sku,
+                      invoiceNumber: serverInvoiceNumber,
+                      customerName: data.customer?.fullName || null,
+                      userId: user.id,
+                      createdAt: offlineCreatedAt ? new Date(offlineCreatedAt) : new Date(),
+                    },
+                    tx
+                  );
+                } else {
+                  validInventoryId = null;
+                }
               }
 
               await tx.insert(invoiceItems).values({

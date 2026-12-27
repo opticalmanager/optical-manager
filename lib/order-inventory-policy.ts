@@ -140,3 +140,19 @@ export function validateFirstColumnProductIdentifier(
     reason: `Barcode / Product Code in the first column is required for "${label}" (${catLabel}). Only Lenses can be booked without a barcode or product code.`,
   };
 }
+
+/**
+ * Pure smart policy resolver for auto-adding custom/non-inventory billed items to inventory.
+ *
+ * Rules:
+ * - Only allowed when BOTH `allow_custom_product_order` is ON AND
+ *   `auto_add_custom_items_to_inventory` is explicitly ON.
+ * - Whenever `allow_custom_product_order` is OFF, returns `false` unconditionally
+ *   (so exempt custom Lenses billed without a barcode/code do NOT pollute inventory).
+ */
+export function resolveAutoAddCustomItemsToInventory(
+  allowCustomProductOrder: boolean,
+  autoAddCustomItemsToInventory: boolean
+): boolean {
+  return Boolean(allowCustomProductOrder && autoAddCustomItemsToInventory);
+}

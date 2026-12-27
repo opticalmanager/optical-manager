@@ -20,6 +20,7 @@ import {
   Plus,
   ReceiptText,
   RotateCcw,
+  Search,
   ShoppingCart,
   Smartphone,
   Trash2,
@@ -50,6 +51,10 @@ import {
   type BillToBillTaxRule,
 } from "@/lib/bill-to-bill-helpers";
 import {
+  resolveSmartOpticalPricing,
+  shouldDefaultToPairQuantity,
+} from "@/lib/invoice-product-helpers";
+import {
   shopScopeKey,
   saveClientUiPreference,
 } from "@/lib/ui-preferences";
@@ -69,6 +74,7 @@ interface InventorySearchHit {
   name: string;
   productName?: string | null;
   productCode?: string | null;
+  barcode?: string | null;
   sku?: string | null;
   category?: string | null;
   brand?: string | null;
@@ -100,6 +106,20 @@ interface BillToBillRow {
   gstPercent: number;
   suggestions: InventorySearchHit[];
   isSearching: boolean;
+}
+
+interface PartySearchSuggestion {
+  kind: "BRANCH" | "VENDOR" | "CUSTOMER";
+  id: string;
+  name: string;
+  subtitle?: string | null;
+  gstin?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  registrationId?: string | null;
 }
 
 interface BillToBillFormProps {
@@ -166,7 +186,6 @@ export function BillToBillForm({
 
   // Header & Party State
   const [invoiceDateTime, setInvoiceDateTime] = useState<string>(getNowLocalDateTime);
-  const [selectedBranchId, setSelectedBranchId] = useState<string>("");
   const [buyerName, setBuyerName] = useState("");
   const [buyerGstin, setBuyerGstin] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
@@ -174,6 +193,16 @@ export function BillToBillForm({
   const [buyerCity, setBuyerCity] = useState("");
   const [buyerState, setBuyerState] = useState("");
   const [buyerPincode, setBuyerPincode] = useState("");
+
+  // Branch / Party Auto-Suggest Search State
+  const [isPartyDropdownOpen, setIsPartyDropdownOpen] = useState(false);
+  const [isSearchingParty, setIsSearchingParty] = useState(false);
+  const [partyCustomerHits, setPartyCustomerHits] = useState<PartySearchSuggestion[]>([]);
+  const [highlightedPartyIdx, setHighlightedPartyIdx] = useState(-1);
+  const partySearchWrapperRef = useRef<HTMLDivElement>(null);
+  const partyDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const partyAbortRef = useRef<AbortController | null>(null);
+  const isSelectingPartyRef = useRef(false);
 
   // Tax Mode (defaults to INCLUDE, remembered per shop)
   const [taxRule, setTaxRule] = useState<BillToBillTaxRule>(initialTaxRule);
@@ -235,29 +264,202 @@ export function BillToBillForm({
     };
   }, [activeDropdownRowIdx, rows.length]);
 
-  const handleSelectBranch = (branchId: string) => {
-    setSelectedBranchId(branchId);
-    setManualInterState(null);
-    if (!branchId || branchId === "__custom__") {
-      if (branchId === "__custom__") {
-        setBuyerName("");
-        setBuyerGstin("");
-        setBuyerPhone("");
-        setBuyerAddress("");
-        setBuyerCity("");
-        setBuyerState("");
-        setBuyerPincode("");
+  useEffect(() => {
+    const handleOutsidePartyClick = (e: MouseEvent) => {
+      if (
+        partySearchWrapperRef.current &&
+        !partySearchWrapperRef.current.contains(e.target as Node)
+      ) {
+        setIsPartyDropdownOpen(false);
       }
+    };
+    document.addEventListener("mousedown", handleOutsidePartyClick);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsidePartyClick);
+      if (partyDebounceRef.current) clearTimeout(partyDebounceRef.current);
+      if (partyAbortRef.current) partyAbortRef.current.abort();
+    };
+  }, []);
+
+  const matchingBranchSuggestions = useMemo<PartySearchSuggestion[]>(() => {
+    const q = buyerName.trim().toLowerCase();
+    return siblingBranches
+      .filter((b) => {
+        if (!q) return true;
+        return (
+          b.displayName.toLowerCase().includes(q) ||
+          b.name.toLowerCase().includes(q) ||
+          (b.gstin || "").toLowerCase().includes(q) ||
+          (b.phone || "").includes(q) ||
+          (b.address || "").toLowerCase().includes(q)
+        );
+      })
+      .map((b) => ({
+        kind: "BRANCH" as const,
+        id: b.id,
+        name: b.displayName || b.name,
+        subtitle: b.address || null,
+        gstin: b.gstin || null,
+        phone: (b.phone || "").replace(/\D/g, "").slice(-10) || null,
+        address: b.address || null,
+        state: getStateNameFromGSTIN(b.gstin) || null,
+      }));
+  }, [siblingBranches, buyerName]);
+
+  const combinedPartySuggestions = useMemo<PartySearchSuggestion[]>(() => {
+    const branchNames = new Set(
+      matchingBranchSuggestions.map((b) => b.name.trim().toLowerCase())
+    );
+    const dedupedCustomers = partyCustomerHits.filter((c) => {
+      const nameLower = c.name.trim().toLowerCase();
+      if (branchNames.has(nameLower)) return false;
+      // Prefer explicit Vendor entry if same name+GSTIN appears in both
+      if (
+        c.kind === "CUSTOMER" &&
+        partyCustomerHits.some(
+          (v) =>
+            v.kind === "VENDOR" &&
+            v.name.trim().toLowerCase() === nameLower
+        )
+      ) {
+        return false;
+      }
+      return true;
+    });
+    return [...matchingBranchSuggestions, ...dedupedCustomers];
+  }, [matchingBranchSuggestions, partyCustomerHits]);
+
+  const triggerPartySearch = (queryText: string) => {
+    if (partyDebounceRef.current) clearTimeout(partyDebounceRef.current);
+    if (partyAbortRef.current) partyAbortRef.current.abort();
+
+    const trimmed = queryText.trim();
+    if (isSelectingPartyRef.current) return;
+
+    setIsPartyDropdownOpen(true);
+
+    if (trimmed.length < 2) {
+      setPartyCustomerHits([]);
+      setIsSearchingParty(false);
+      setHighlightedPartyIdx(matchingBranchSuggestions.length > 0 ? 0 : -1);
       return;
     }
-    const branch = siblingBranches.find((b) => b.id === branchId);
-    if (!branch) return;
-    setBuyerName(branch.displayName || branch.name);
-    setBuyerGstin(branch.gstin || ""); // left blank if not set in that store's details
-    setBuyerPhone((branch.phone || "").replace(/\D/g, "").slice(-10));
-    setBuyerAddress(branch.address || "");
-    const gstState = getStateNameFromGSTIN(branch.gstin);
-    if (gstState) setBuyerState(gstState);
+
+    setIsSearchingParty(true);
+    partyDebounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      partyAbortRef.current = controller;
+      try {
+        const [customerRes, vendorRes] = await Promise.all([
+          fetch(
+            `/api/search?q=${encodeURIComponent(trimmed)}&shopId=${encodeURIComponent(sellerShop.id)}`,
+            { signal: controller.signal }
+          ).catch(() => null),
+          fetch(
+            `/api/vendors/search?q=${encodeURIComponent(trimmed)}`,
+            { signal: controller.signal }
+          ).catch(() => null),
+        ]);
+
+        const vendorHits: PartySearchSuggestion[] = [];
+        if (vendorRes && vendorRes.ok) {
+          const vendorsData = await vendorRes.json();
+          if (Array.isArray(vendorsData)) {
+            for (const v of vendorsData) {
+              vendorHits.push({
+                kind: "VENDOR",
+                id: v.id,
+                name: v.name || "",
+                subtitle: v.contactPerson || v.address || null,
+                gstin: v.gstin || null,
+                phone: (v.phone || "").replace(/\D/g, "").slice(-10) || null,
+                address: v.address || null,
+                city: v.city || null,
+                state: v.state || getStateNameFromGSTIN(v.gstin) || null,
+                pincode: v.pincode || null,
+              });
+            }
+          }
+        }
+
+        const customerHits: PartySearchSuggestion[] = [];
+        if (customerRes && customerRes.ok) {
+          const data = await customerRes.json();
+          for (const c of data.customers || []) {
+            customerHits.push({
+              kind: "CUSTOMER",
+              id: c.id,
+              name: c.fullName || c.name || "",
+              subtitle: c.shopName || null,
+              gstin: c.gstin || null,
+              phone: (c.phone || "").replace(/\D/g, "").slice(-10) || null,
+              address: c.address || null,
+              city: c.city || null,
+              state: c.state || getStateNameFromGSTIN(c.gstin) || null,
+              pincode: c.pincode || null,
+              registrationId: c.registrationId || null,
+            });
+          }
+        }
+
+        setPartyCustomerHits([...vendorHits, ...customerHits]);
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          setPartyCustomerHits([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearchingParty(false);
+          setHighlightedPartyIdx(-1);
+        }
+      }
+    }, 220);
+  };
+
+  const handleBuyerNameChange = (val: string) => {
+    setBuyerName(val);
+    triggerPartySearch(val);
+  };
+
+  const handleSelectPartySuggestion = (item: PartySearchSuggestion) => {
+    isSelectingPartyRef.current = true;
+    setManualInterState(null);
+    setBuyerName(item.name);
+    setBuyerGstin((item.gstin || "").toUpperCase());
+    setBuyerPhone((item.phone || "").replace(/\D/g, "").slice(-10));
+    setBuyerAddress(item.address || "");
+    setBuyerCity(item.city || "");
+    setBuyerState(item.state || getStateNameFromGSTIN(item.gstin) || "");
+    setBuyerPincode(item.pincode || "");
+    setIsPartyDropdownOpen(false);
+    setHighlightedPartyIdx(-1);
+    setTimeout(() => {
+      isSelectingPartyRef.current = false;
+    }, 180);
+  };
+
+  const handlePartyKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isPartyDropdownOpen || combinedPartySuggestions.length === 0) {
+      if (e.key === "Escape") setIsPartyDropdownOpen(false);
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlightedPartyIdx((prev) => (prev + 1) % combinedPartySuggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlightedPartyIdx(
+        (prev) => (prev - 1 + combinedPartySuggestions.length) % combinedPartySuggestions.length
+      );
+    } else if (e.key === "Enter") {
+      if (highlightedPartyIdx >= 0 && highlightedPartyIdx < combinedPartySuggestions.length) {
+        e.preventDefault();
+        handleSelectPartySuggestion(combinedPartySuggestions[highlightedPartyIdx]);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setIsPartyDropdownOpen(false);
+    }
   };
 
   const handleBuyerGstinChange = (raw: string) => {
@@ -367,6 +569,14 @@ export function BillToBillForm({
 
     const code = hit.productCode || hit.sku || "";
     const descParts = [hit.productName || hit.name, hit.model && !(hit.productName || hit.name).includes(hit.model) ? hit.model : ""].filter(Boolean);
+    const smartPricing = resolveSmartOpticalPricing({
+      price: typeof costNum === "number" ? costNum : 0,
+      categories: [hit.category],
+      inventoryId: hit.id,
+      barcode: hit.barcode,
+      productCode: hit.productCode,
+      sku: hit.sku,
+    });
 
     setRows((prev) => {
       const updated: BillToBillRow[] = prev.map((r, i) =>
@@ -379,7 +589,7 @@ export function BillToBillForm({
               sku: hit.sku || null,
               category: (hit.category || "FRAME").toUpperCase(),
               description: descParts.join(" ").slice(0, 255),
-              quantity: r.quantity || 1,
+              quantity: smartPricing.defaultQuantity,
               unitPrice: costNum,
               retailMrp: mrpNum,
               availableStock: Number(hit.quantity ?? 0),
@@ -489,8 +699,9 @@ export function BillToBillForm({
   };
 
   const handleClearForm = () => {
-    setSelectedBranchId("");
     setBuyerName("");
+    setPartyCustomerHits([]);
+    setIsPartyDropdownOpen(false);
     setBuyerGstin("");
     setBuyerPhone("");
     setBuyerAddress("");
@@ -763,8 +974,8 @@ export function BillToBillForm({
         </div>
 
         {/* TO CARD (ALL FIELDS ALWAYS EDITABLE) */}
-        <div className="lg:col-span-8 bg-white border border-slate-300 rounded-lg shadow-2xs overflow-hidden">
-          <div className="py-1.5 px-3 bg-slate-50 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
+        <div className="lg:col-span-8 bg-white border border-slate-300 rounded-lg shadow-2xs overflow-visible">
+          <div className="py-1.5 px-3 bg-slate-50 border-b border-slate-300 rounded-t-lg flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="w-1 h-4 rounded-full bg-[#2563eb] shrink-0" />
               <User className="h-3.5 w-3.5 text-[#2563eb]" />
@@ -772,38 +983,145 @@ export function BillToBillForm({
                 TO (RECEIVING BRANCH / B2B PARTY)
               </h2>
             </div>
-            <div className="relative">
-              <select
-                aria-label="Pick sibling branch"
-                value={selectedBranchId}
-                onChange={(e) => handleSelectBranch(e.target.value)}
-                className="h-6.5 pl-2 pr-7 rounded-md border border-slate-300 bg-white text-[10.5px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#2563eb] cursor-pointer appearance-none"
-              >
-                <option value="">Select branch to auto-fill...</option>
-                {siblingBranches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.displayName} {b.gstin ? `(${b.gstin})` : "(No GSTIN)"}
-                  </option>
-                ))}
-                <option value="__custom__">✎ Custom / Other Entity</option>
-              </select>
-              <ChevronDown className="h-3 w-3 text-slate-400 pointer-events-none absolute right-2 top-1.5" />
-            </div>
+            <span className="text-[10px] font-bold text-slate-400 hidden sm:inline-block">
+              Type branch, vendor, or party name / GSTIN to auto-fill
+            </span>
           </div>
 
           <div className="p-3 grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <div className="sm:col-span-5">
+            <div ref={partySearchWrapperRef} className="sm:col-span-5 relative">
               <label className="block text-[9.5px] font-extrabold uppercase text-slate-500 tracking-wider mb-0.5">
                 Branch / Party Name <span className="text-rose-500">*</span>
               </label>
-              <input
-                type="text"
-                required
-                placeholder="Select branch above or type entity name"
-                value={buyerName}
-                onChange={(e) => setBuyerName(e.target.value)}
-                className="w-full h-7.5 px-2.5 rounded border border-slate-300 bg-white text-xs font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#2563eb] focus:border-[#2563eb]"
-              />
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  placeholder="Search branch, vendor, party, or GSTIN..."
+                  value={buyerName}
+                  onChange={(e) => handleBuyerNameChange(e.target.value)}
+                  onFocus={() => {
+                    if (combinedPartySuggestions.length > 0 || buyerName.trim().length >= 2) {
+                      setIsPartyDropdownOpen(true);
+                    }
+                  }}
+                  onKeyDown={handlePartyKeyDown}
+                  className="w-full h-7.5 pl-6 pr-6 rounded border border-slate-300 bg-white text-xs font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#2563eb] focus:border-[#2563eb]"
+                />
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-1.5 top-2 pointer-events-none" />
+                {isSearchingParty && (
+                  <Loader2 className="h-3.5 w-3.5 text-[#2563eb] animate-spin absolute right-2 top-2 pointer-events-none" />
+                )}
+              </div>
+
+              {isPartyDropdownOpen && (
+                <div
+                  className="absolute left-0 top-full mt-1 w-full min-w-[290px] sm:min-w-[360px] max-w-md bg-white border border-slate-200/95 rounded-xl shadow-2xl z-50 max-h-64 overflow-y-auto divide-y divide-slate-100 ring-1 ring-black/5 animate-in fade-in-0 zoom-in-95 duration-100"
+                  onMouseDown={(e) => e.stopPropagation()}
+                >
+                  {isSearchingParty && combinedPartySuggestions.length === 0 ? (
+                    <div className="p-3 text-center flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+                      <Loader2 className="h-3.5 w-3.5 text-[#2563eb] animate-spin" />
+                      <span>Searching branches &amp; parties...</span>
+                    </div>
+                  ) : combinedPartySuggestions.length > 0 ? (
+                    <>
+                      <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-400 select-none">
+                        <span>
+                          Branches, Vendors &amp; Parties ({combinedPartySuggestions.length})
+                        </span>
+                        <span className="font-normal text-[9.5px] text-slate-400 lowercase">
+                          ↑↓ navigate, Enter select
+                        </span>
+                      </div>
+                      {combinedPartySuggestions.map((item, idx) => {
+                        const isHighlighted = idx === highlightedPartyIdx;
+                        return (
+                          <button
+                            key={`${item.kind}-${item.id}`}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleSelectPartySuggestion(item);
+                            }}
+                            onMouseEnter={() => setHighlightedPartyIdx(idx)}
+                            className={`w-full text-left p-2.5 transition-colors flex items-center justify-between gap-2.5 group cursor-pointer ${
+                              isHighlighted
+                                ? "bg-blue-50/90 text-[#2563eb]"
+                                : "hover:bg-slate-50/80"
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`text-xs font-bold truncate ${
+                                    isHighlighted
+                                      ? "text-[#2563eb]"
+                                      : "text-slate-900 group-hover:text-[#2563eb]"
+                                  }`}
+                                >
+                                  {item.name}
+                                </span>
+                                <span
+                                  className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded border shrink-0 ${
+                                    item.kind === "BRANCH"
+                                      ? "bg-blue-50 text-[#2563eb] border-blue-200"
+                                      : item.kind === "VENDOR"
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : "bg-slate-100 text-slate-600 border-slate-200"
+                                  }`}
+                                >
+                                  {item.kind === "BRANCH"
+                                    ? "Branch"
+                                    : item.kind === "VENDOR"
+                                    ? "Vendor"
+                                    : "Party"}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 font-medium mt-0.5 truncate">
+                                {item.gstin && (
+                                  <span className="font-mono text-slate-700 font-semibold">
+                                    {item.gstin}
+                                  </span>
+                                )}
+                                {item.phone && (
+                                  <>
+                                    {item.gstin && <span>•</span>}
+                                    <span className="font-mono">{item.phone}</span>
+                                  </>
+                                )}
+                                {(item.city || item.state) && (
+                                  <>
+                                    {(item.gstin || item.phone) && <span>•</span>}
+                                    <span className="truncate">
+                                      {[item.city, item.state].filter(Boolean).join(", ")}
+                                    </span>
+                                  </>
+                                )}
+                                {!item.gstin && !item.phone && !item.city && item.subtitle && (
+                                  <span className="truncate">{item.subtitle}</span>
+                                )}
+                              </div>
+                            </div>
+                            {item.registrationId && (
+                              <span className="text-[9.5px] font-mono font-bold text-slate-400 shrink-0">
+                                {item.registrationId}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    <div className="p-3 text-center text-xs text-slate-400 font-medium">
+                      No matching branch or party for &quot;{buyerName.trim()}&quot;
+                      <span className="block text-[10px] text-slate-400 font-normal mt-0.5">
+                        Continue typing to bill as a new B2B party
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="sm:col-span-4">
@@ -1056,9 +1374,17 @@ export function BillToBillForm({
                         value={row.category}
                         onChange={(e) => {
                           const cat = e.target.value;
+                          const usePairDefault = shouldDefaultToPairQuantity([cat], {
+                            inventoryId: row.inventoryId,
+                            productCode: row.productCode,
+                            sku: row.sku,
+                          });
+                          const shouldBumpQtyToTwo =
+                            usePairDefault && (row.quantity === "" || Number(row.quantity) === 1);
                           updateRow(idx, {
                             category: cat,
                             gstPercent: row.inventoryId ? row.gstPercent : defaultGstForCategory(cat),
+                            ...(shouldBumpQtyToTwo ? { quantity: 2 } : {}),
                           });
                         }}
                         className="w-full h-7.5 px-1.5 rounded border border-slate-300 bg-white text-[11px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#2563eb] cursor-pointer"

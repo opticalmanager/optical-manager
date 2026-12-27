@@ -2,6 +2,7 @@ import { db } from "@/lib/drizzle";
 import { organizations, shops } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { parseShopSettings } from "@/utils/shop-settings";
+import { resolveAutoAddCustomItemsToInventory } from "@/lib/order-inventory-policy";
 
 export interface ModuleCustomizationItem {
   id: string;
@@ -238,6 +239,16 @@ export const DEFAULT_CUSTOMIZATION_CONFIG: CustomizationConfig = {
           "Permit booking customer orders on the New Invoice page even when a product is not in store inventory. When turned OFF, only in-stock inventory products can be billed (Lenses category is always exempt and permits custom lens entries).",
         category: "workflow",
         enabled: true,
+        type: "toggle",
+        scope: "all",
+      },
+      {
+        id: "auto_add_custom_items_to_inventory",
+        name: "Auto-Add Custom Items to Inventory",
+        description:
+          "Automatically create negative-stock inventory records (CUST-...) when billing custom/non-inventory items or lenses on the New Invoice page. Only available when 'Allow Custom / Non-Inventory Product Orders' is ON. Defaults to OFF so billing does not pollute inventory.",
+        category: "workflow",
+        enabled: false,
         type: "toggle",
         scope: "all",
       },
@@ -648,6 +659,27 @@ export async function updateCustomizationSettings(
   config: Partial<CustomizationConfig>
 ): Promise<{ success: boolean; message: string }> {
   try {
+    // Enforce smart dependency invariant: if custom product ordering is OFF,
+    // auto-adding custom items to inventory must also be forced OFF.
+    const sanitizedConfig: Partial<CustomizationConfig> = config?.sales?.items
+      ? {
+          ...config,
+          sales: {
+            ...config.sales,
+            items: (() => {
+              const allowCustomItem = config.sales!.items.find(
+                (i) => i.id === "allow_custom_product_order"
+              );
+              const isAllowCustomOff = allowCustomItem ? !allowCustomItem.enabled : false;
+              if (!isAllowCustomOff) return config.sales!.items;
+              return config.sales!.items.map((i) =>
+                i.id === "auto_add_custom_items_to_inventory" ? { ...i, enabled: false } : i
+              );
+            })(),
+          },
+        }
+      : config;
+
     if (shopId) {
       // Update Shop-level customization override
       const [shop] = await db
@@ -663,7 +695,7 @@ export async function updateCustomizationSettings(
       const currentSettings = parseShopSettings(shop.settings);
       const updatedSettings = {
         ...currentSettings,
-        customization: config,
+        customization: sanitizedConfig,
       };
 
       await db
@@ -690,7 +722,7 @@ export async function updateCustomizationSettings(
       const currentSettings = (org.settings as Record<string, any>) || {};
       const updatedSettings = {
         ...currentSettings,
-        customization: config,
+        customization: sanitizedConfig,
       };
 
       await db
@@ -736,6 +768,31 @@ export async function getAllowCustomProductOrder(
     return toggle ? Boolean(toggle.enabled) : true;
   } catch {
     return true;
+  }
+}
+
+/**
+ * Checks whether custom/non-inventory billed items (including exempt Lenses)
+ * should be automatically ingested into store inventory as negative-stock CUST-... items.
+ * Defaults to `false` for all organizations, and requires `allow_custom_product_order` to be ON.
+ */
+export async function getAutoAddCustomItemsToInventory(
+  organizationId: string,
+  shopId?: string | null
+): Promise<boolean> {
+  try {
+    const config = await getCustomizationSettings(organizationId, shopId);
+    const allowCustomToggle = config.sales.items.find(
+      (item) => item.id === "allow_custom_product_order"
+    );
+    const autoAddToggle = config.sales.items.find(
+      (item) => item.id === "auto_add_custom_items_to_inventory"
+    );
+    const allowCustomEnabled = allowCustomToggle ? Boolean(allowCustomToggle.enabled) : true;
+    const autoAddEnabled = autoAddToggle ? Boolean(autoAddToggle.enabled) : false;
+    return resolveAutoAddCustomItemsToInventory(allowCustomEnabled, autoAddEnabled);
+  } catch {
+    return false;
   }
 }
 

@@ -1254,6 +1254,17 @@ This document outlines the end-to-end user workflows for System Owners, Store Ma
 - Live badge automatically switches between `Spherical`, `Cylindrical (Toric)`, `Bifocal / Progressive`, and `Progressive / Toric`, auto-syncing the `stockPower` summary while keeping the **Lens Power Matrix** intact for bulk multi-power entry.
 - Structured values persist across `lens_details`, `PurchaseAddForm` (`lensSpecs` payload now serialized on submit), **Inventory Item Description**, and inter-branch stock transfer snapshots.
 
+---
+
+## A4 / A5 Invoice Format Selector & WhatsApp Share Link
+
+- **Detailed Invoice Page (`/shop/invoices/[id]`)**: Includes an **`A4` | `A5`** paper-size toggle pill in `DocumentActionBar.tsx` (managed by `InvoiceDocumentWorkspace.tsx`).
+- **Per-Shop Persistence**: Selecting `A4` or `A5` saves `invoicePaperFormat` inside the `om_ui_prefs` cookie (zero SSR flicker), so future invoices open in the user's chosen format automatically.
+- **Exact Print & PDF Scaling**:
+  - **A4**: `210mm × 297mm` (`794px × 1123px`), `@page { size: A4 portrait; margin: 0; }`.
+  - **A5**: `148mm × 210mm` (`559px × 794px`), `@page { size: A5 portrait; margin: 0; }` using a dedicated multi-page-safe A5 layout (2-column Bill To / Invoice Details box, readable 8-column items ledger with automatic compact row padding for 6+ items and repeating table headers across page breaks, full-width Amount in Words & Totals box, full-width Statutory GST Breakdown, optional Rx, Payment History, optional Bank Details, and compact Authorised Signatory block — no Declaration paragraph).
+- **WhatsApp Share Link (`/share/invoice/[id]?format=a5`)**: Sending an A5 invoice on WhatsApp appends `?format=a5` automatically, and `SharedInvoiceViewer` opens in matching A5 scale/print/PDF mode (with its own `A4 | A5` toggle).
+
 
 ---
 

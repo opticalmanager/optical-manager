@@ -19,6 +19,8 @@ import { isPlaceholderPhoneNumber } from "@/lib/invoice-customer-policy";
 interface DocumentActionBarProps {
   documentType: "Invoice" | "Receipt" | "Prescription";
   data?: any;
+  paperFormat?: "A4" | "A5";
+  onPaperFormatChange?: (next: "A4" | "A5") => void;
 }
 
 const WhatsAppIcon = () => (
@@ -31,7 +33,12 @@ const WhatsAppIcon = () => (
   </svg>
 );
 
-export function DocumentActionBar({ documentType, data }: DocumentActionBarProps) {
+export function DocumentActionBar({
+  documentType,
+  data,
+  paperFormat = "A4",
+  onPaperFormatChange,
+}: DocumentActionBarProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -71,7 +78,11 @@ export function DocumentActionBar({ documentType, data }: DocumentActionBarProps
       data.shop?.settings?.whatsappTemplates
     );
 
-    const invoiceUrl = getLivePublicInvoiceUrl(data.invoice?.id, typeof window !== "undefined" ? window.location.origin : undefined);
+    const baseInvoiceUrl = getLivePublicInvoiceUrl(data.invoice?.id, typeof window !== "undefined" ? window.location.origin : undefined);
+    const invoiceUrl =
+      paperFormat === "A5"
+        ? `${baseInvoiceUrl}${baseInvoiceUrl.includes("?") ? "&" : "?"}format=a5`
+        : baseInvoiceUrl;
     const primaryReceiptId = data.receipt?.id || data.allReceipts?.[0]?.id || data.invoice?.id;
     const orderFormUrl = getLivePublicReceiptUrl(primaryReceiptId, typeof window !== "undefined" ? window.location.origin : undefined);
     const prescriptionUrl = getLivePublicPrescriptionUrl(data.invoice?.id || data.order?.id, typeof window !== "undefined" ? window.location.origin : undefined);
@@ -215,6 +226,33 @@ export function DocumentActionBar({ documentType, data }: DocumentActionBarProps
         <ArrowLeft className="h-4 w-4 text-slate-500" /> {isInvoice ? "Back to Invoices" : "Back to Orders"}
       </Button>
 
+      {isInvoice && onPaperFormatChange && (
+        <div
+          className="inline-flex items-center p-1 bg-white border border-slate-300 rounded-xl shadow-2xs h-11 shrink-0"
+          role="group"
+          aria-label="Invoice Paper Size"
+        >
+          {(["A4", "A5"] as const).map((fmt) => {
+            const active = paperFormat === fmt;
+            return (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => onPaperFormatChange(fmt)}
+                className={`h-full px-3.5 rounded-lg text-xs font-extrabold tracking-wider transition-all cursor-pointer ${
+                  active
+                    ? "bg-[#2563eb] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+                title={`Switch invoice format to ${fmt} (${fmt === "A5" ? "148×210 mm" : "210×297 mm"})`}
+              >
+                {fmt}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <Button
         onClick={() => {
           if (isPrescription && typeof document !== "undefined") {
@@ -242,7 +280,7 @@ export function DocumentActionBar({ documentType, data }: DocumentActionBarProps
             : "bg-[#0a52c3] hover:bg-[#004bb5] shadow-[#0a52c3]/10 hover:shadow-[#0a52c3]/20"
         }`}
       >
-        <Printer className="h-4 w-4" /> Print {isPrescription ? "Prescription" : isInvoice ? "Invoice" : "Order Form"}
+        <Printer className="h-4 w-4" /> Print {isPrescription ? "Prescription" : isInvoice ? (onPaperFormatChange ? `Invoice (${paperFormat})` : "Invoice") : "Order Form"}
       </Button>
 
       {isPrescription && data && (

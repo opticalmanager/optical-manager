@@ -876,3 +876,15 @@ Optical Manager includes a statutory taxation module built for Indian GST compli
 - **Full Sister-Branch Read & Write (`lib/tenant-guard.ts`, `actions/order.actions.ts`, `services/auth.service.ts`)**:
   - When a `SHOP_MANAGER` has `permissions.switch_branches === true`, switching branches via the topbar dropdown sets their active `user.shopId` to the selected sister branch (while keeping `user.homeShopId` locked to their permanent home branch for offline IndexedDB isolation).
   - `resolveAuthorizedShop`, `assertEntityAccess`, `getInvoiceAccessCondition`, and order edit/delete/restore actions (`editOrderDetailsAction`, `deleteOrderAction`, `restoreOrderAction`) grant full read/write access across all branches belonging to `user.organizationId` when `canUserSwitchBranches(user)` is `true`, while continuing to isolate managers without `switch_branches` to their own `shopId` and rejecting all foreign-organization access.
+
+
+---
+
+## Bill-to-Bill Branch & Party Auto-Suggest Search
+
+- **Inline Party & Branch Search (`components/shop/BillToBillForm.tsx`)**:
+  - Removed the separate `Select branch to auto-fill...` header dropdown on the `TO (RECEIVING BRANCH / B2B PARTY)` card.
+  - Replaced it with a unified inline auto-suggest search directly inside the **Branch / Party Name** field:
+    - Matches sister branches (`siblingBranches`) locally by name, display nickname, GSTIN, phone, or address (even on initial focus).
+    - Queries `/api/search?q=...&shopId=...` (customers/parties) and `/api/vendors/search?q=...` (saved vendors) in parallel with 220ms debounce and `AbortController` cancellation (`fullName`/`name`, `phone`, `gstin`, `registrationId`).
+    - Supports full keyboard navigation (`ArrowDown`, `ArrowUp`, `Enter`, `Escape`) and auto-fills `Name`, `GSTIN`, `Phone`, `Address`, `City`, `State`, and `PIN Code` upon selection.

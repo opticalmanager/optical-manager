@@ -33,9 +33,11 @@ import { Printer } from "lucide-react";
 interface InvoiceDocumentProps {
   data: DocumentData;
   mode: "INVOICE" | "RECEIPT" | "PRESCRIPTION";
+  format?: "A4" | "A5";
 }
 
-export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
+export function InvoiceDocument({ data, mode, format = "A4" }: InvoiceDocumentProps) {
+  const isA5 = format === "A5";
   const invoice = data?.invoice;
   const shop = data?.shop;
   const customer = data?.customer;
@@ -220,8 +222,8 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
                 /* Reset all ancestor and shell layout containers to unconstrained flow */
                 html,
                 body {
-                  width: 210mm !important;
-                  min-width: 210mm !important;
+                  width: ${isA5 ? "148mm" : "210mm"} !important;
+                  min-width: ${isA5 ? "148mm" : "210mm"} !important;
                   height: auto !important;
                   min-height: auto !important;
                   max-height: none !important;
@@ -258,17 +260,17 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
                   box-shadow: none !important;
                 }
 
-                /* Set up strict A4 page boundaries */
+                /* Set up strict ${isA5 ? "A5" : "A4"} page boundaries */
                 @page {
-                  size: A4 portrait;
+                  size: ${isA5 ? "A5 portrait" : "A4 portrait"};
                   margin: 0;
                 }
 
                 #invoice-print-area {
                   display: block !important;
                   visibility: visible !important;
-                  width: 210mm !important;
-                  max-width: 210mm !important;
+                  width: ${isA5 ? "148mm" : "210mm"} !important;
+                  max-width: ${isA5 ? "148mm" : "210mm"} !important;
                   margin: 0 auto !important;
                   padding: 0 !important;
                   overflow: visible !important;
@@ -277,28 +279,38 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
                 }
 
                 .print-page {
-                  width: 210mm !important;
-                  max-width: 210mm !important;
-                  height: 297mm !important;
-                  min-height: 297mm !important;
-                  max-height: 297mm !important;
+                  width: ${isA5 ? "148mm" : "210mm"} !important;
+                  max-width: ${isA5 ? "148mm" : "210mm"} !important;
+                  height: ${isA5 ? "auto" : "297mm"} !important;
+                  min-height: ${isA5 ? "210mm" : "297mm"} !important;
+                  max-height: ${isA5 ? "none" : "297mm"} !important;
                   page-break-before: avoid !important;
-                  page-break-after: avoid !important;
-                  page-break-inside: avoid !important;
+                  page-break-after: ${isA5 ? "auto" : "avoid"} !important;
+                  page-break-inside: ${isA5 ? "auto" : "avoid"} !important;
                   break-before: avoid !important;
-                  break-after: avoid !important;
-                  break-inside: avoid !important;
+                  break-after: ${isA5 ? "auto" : "avoid"} !important;
+                  break-inside: ${isA5 ? "auto" : "avoid"} !important;
                   position: relative !important;
                   box-sizing: border-box !important;
                   background: white !important;
                   border: none !important;
                   box-shadow: none !important;
-                  overflow: hidden !important;
+                  overflow: ${isA5 ? "visible" : "hidden"} !important;
                 }
 
                 table {
-                  page-break-inside: avoid;
+                  page-break-inside: ${isA5 ? "auto" : "avoid"};
                 }
+
+                ${isA5 ? `
+                thead {
+                  display: table-header-group;
+                }
+                .a5-keep-together {
+                  page-break-inside: avoid !important;
+                  break-inside: avoid !important;
+                }
+                ` : ""}
 
                 tr {
                   page-break-inside: avoid;
@@ -315,15 +327,574 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
         />
 
         {/* ========================================================================= */}
-        {/* OFFICIAL A4 DOCUMENT VIEW (Authentic A4 Paper Layout for Mobile & Desktop) */}
+        {/* OFFICIAL ${isA5 ? "A5" : "A4"} DOCUMENT VIEW (Authentic Paper Layout)     */}
         {/* ========================================================================= */}
         <div className="w-full max-w-full overflow-x-auto flex justify-center py-2 print:overflow-visible print:p-0 print:w-auto">
           <div
             id="invoice-print-area"
-            className="flex flex-col gap-0 items-center w-[794px] max-w-[794px] shrink-0 print:w-auto print:max-w-none"
+            data-paper-format={isA5 ? "A5" : "A4"}
+            className={cn(
+              "flex flex-col gap-0 items-center shrink-0 print:w-auto print:max-w-none",
+              isA5 ? "invoice-a5 w-[559px] max-w-[559px]" : "w-[794px] max-w-[794px]"
+            )}
           >
-            {/* ================= SINGLE PAGE A4 TAX INVOICE ================= */}
-            <div className="w-[794px] min-h-[1123px] max-w-[794px] bg-white border border-slate-200 shadow-xl p-[10mm] flex flex-col justify-between print:w-[210mm] print:h-[297mm] print:max-h-[297mm] print:border-none print:shadow-none print:p-[8mm] print-page shrink-0">
+            {isA5 ? (
+              /* ================= DEDICATED FULL-PAGE A5 TAX INVOICE (148mm × 210mm, Multi-Page Safe) ================= */
+              <div className="bg-white border border-slate-200 shadow-xl flex flex-col justify-between print:border-none print:shadow-none print-page shrink-0 w-[559px] min-h-[794px] max-w-[559px] p-[6mm] print:w-[148mm] print:min-h-[210mm] print:h-auto print:max-h-none print:p-[5.5mm] text-black">
+                <div className="flex-1 flex flex-col">
+                  {/* Header Block */}
+                  <div className="flex justify-between items-start gap-3 border-b-2 border-black pb-2.5">
+                    <div className="flex gap-2.5 min-w-0">
+                      <div className="mt-0.5 shrink-0">
+                        <svg width="38" height="29" viewBox="0 0 100 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+                          <path
+                            d="M50 10C25 10 5 40 5 40C5 40 25 70 50 70C75 70 95 40 95 40C95 40 75 10 50 10Z"
+                            stroke="#a17c24"
+                            strokeWidth="8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                          <circle cx="50" cy="40" r="16" stroke="#a17c24" strokeWidth="8" />
+                          <circle cx="50" cy="40" r="6" fill="#a17c24" />
+                        </svg>
+                      </div>
+                      <div className="min-w-0">
+                        <h1 className="text-[13px] font-black text-black leading-tight tracking-tight uppercase">
+                          {shopName}
+                        </h1>
+                        <div className="grid grid-cols-[50px_6px_1fr] gap-y-0.5 text-[9px] text-black font-semibold mt-1 leading-snug">
+                          {shopAddress && (
+                            <>
+                              <div>Address</div>
+                              <div>:</div>
+                              <div className="whitespace-pre-line">{shopAddress}</div>
+                            </>
+                          )}
+                          {shopGstin && (
+                            <>
+                              <div>GSTIN</div>
+                              <div>:</div>
+                              <div className="font-bold">{shopGstin}</div>
+                            </>
+                          )}
+                          {shopCin && (
+                            <>
+                              <div>CIN</div>
+                              <div>:</div>
+                              <div>{shopCin}</div>
+                            </>
+                          )}
+                          {shopMsme && (
+                            <>
+                              <div>MSME</div>
+                              <div>:</div>
+                              <div>{shopMsme}</div>
+                            </>
+                          )}
+                          {shopPhone && (
+                            <>
+                              <div>Phone</div>
+                              <div>:</div>
+                              <div className="font-bold">{shopPhone}</div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Title & Invoice Ref */}
+                    <div className="text-right shrink-0">
+                      {parseFloat(invoice.balanceDue) > 0 && invoice.status !== "PAID" ? (
+                        <div>
+                          <h2 className="text-[13.5px] font-black text-[#0a52c3] tracking-wide leading-tight uppercase">
+                            OPTICAL ORDER FORM
+                          </h2>
+                          <p className="text-[9.5px] font-bold text-slate-800 mt-1 uppercase">
+                            Ref # {invoice.invoiceNumber}
+                          </p>
+                          <div className="inline-block mt-1.5 px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[9px] font-extrabold uppercase border border-rose-300">
+                            DUES: {formatCurrency(parseFloat(invoice.balanceDue))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <h2 className="text-[20px] font-black text-black tracking-wide leading-none">
+                            INVOICE
+                          </h2>
+                          <p className="text-[9.5px] font-bold text-black mt-1.5 uppercase">
+                            Tax Invoice
+                          </p>
+                          <p className="text-[10px] font-black text-black mt-0.5 font-mono">
+                            {invoice.invoiceNumber}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 2-Column Bill To & Invoice Details Grid (Wide & Readable for A5) */}
+                  <div className="grid grid-cols-[1.2fr_0.95fr] border border-black mt-3 text-[9.5px] font-semibold">
+                    <div className="border-r border-black p-2.5 flex flex-col gap-0.5">
+                      <span className="text-[9px] text-black font-black uppercase tracking-wide border-b border-black/80 pb-0.5 mb-1 block">
+                        Bill To / Ship To
+                      </span>
+                      <span className="text-[10.5px] text-black font-black uppercase leading-tight">
+                        {customerName}
+                      </span>
+                      {customerAddress && (
+                        <span className="text-[9px] text-slate-800 leading-snug line-clamp-2">
+                          {customerAddress}
+                        </span>
+                      )}
+                      {customerPhone && (
+                        <span className="text-[9px] font-bold text-black mt-0.5">
+                          Phone: {customerPhone}
+                        </span>
+                      )}
+                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 text-[8.5px] text-slate-800">
+                        {patientState && <span>State: <strong className="text-black">{patientState}</strong></span>}
+                        {patientPan && <span>PAN: <strong className="text-black">{patientPan}</strong></span>}
+                        {patientGstin && <span>GSTIN: <strong className="text-black">{patientGstin}</strong></span>}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-slate-50/50 flex flex-col justify-between gap-1">
+                      <span className="text-[9px] text-black font-black uppercase tracking-wide border-b border-black/80 pb-0.5 mb-0.5 block">
+                        Invoice Details
+                      </span>
+                      <div className="grid grid-cols-[76px_1fr] gap-y-1 text-[9px] leading-snug">
+                        <div className="text-slate-700 font-bold">Invoice No:</div>
+                        <div className="text-black font-black font-mono break-all">{invoice.invoiceNumber}</div>
+
+                        <div className="text-slate-700 font-bold">Date:</div>
+                        <div className="text-black font-bold">{formatDateDMonthY(invoice.createdAt)}</div>
+
+                        {patientState && (
+                          <>
+                            <div className="text-slate-700 font-bold">Supply Place:</div>
+                            <div className="text-black font-bold">{patientState}</div>
+                          </>
+                        )}
+
+                        {invoice.soldBy && (
+                          <>
+                            <div className="text-slate-700 font-bold">Sold By:</div>
+                            <div className="text-black font-bold">{invoice.soldBy}</div>
+                          </>
+                        )}
+
+                        <div className="text-slate-700 font-bold">Status:</div>
+                        <div
+                          className={cn(
+                            "font-black uppercase",
+                            isFullyPaid
+                              ? "text-emerald-800"
+                              : isPartiallyPaid
+                                ? "text-amber-700"
+                                : "text-rose-700"
+                          )}
+                        >
+                          {isFullyPaid ? "PAID" : isPartiallyPaid ? "PARTIAL DUE" : "UNPAID"}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Optional Optical Prescription Table */}
+                  {showPrescriptionOnInvoice && hasPrescription && (
+                    <div className="mt-2.5 border border-black text-black">
+                      <div className="flex items-center justify-between bg-slate-100 border-b border-black px-2 py-1 text-[8.5px] font-black uppercase tracking-wide">
+                        <div className="flex items-center gap-1.5">
+                          <span>Optical Prescription (Rx)</span>
+                          {rxCategory && (
+                            <span className="text-[8px] font-bold px-1 bg-white border border-black/40 rounded">
+                              {rxCategory}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[8px] font-bold text-slate-800">
+                          {rxDoctorName && <span>Optom: <strong className="text-black">{rxDoctorName}</strong></span>}
+                          {rxNumber && <span>Rx: <strong className="text-black">{rxNumber}</strong></span>}
+                        </div>
+                      </div>
+                      <PrescriptionClinicalTable
+                        sections={rxDisplay.sections}
+                        isDualDistinct={rxDisplay.isDualDistinct}
+                        compact
+                      />
+                      {(metaRx?.lensType || metaRx?.frameName || metaRx?.notes || metaRx?.specialInstructions) && (
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[8px] font-semibold text-slate-800 px-2 py-0.5 bg-slate-50 border-t border-black/40">
+                          {metaRx.lensType && <span>Lens: <strong className="text-black">{metaRx.lensType}</strong></span>}
+                          {metaRx.frameName && <span>Frame: <strong className="text-black">{metaRx.frameName}</strong></span>}
+                          {metaRx.notes && <span>Notes: <strong className="text-black">{metaRx.notes}</strong></span>}
+                          {metaRx.specialInstructions && <span>Instructions: <strong className="text-black">{metaRx.specialInstructions}</strong></span>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Full-Width 8-Column Items Ledger Table (All Data Preserved, Crisp & Readable) */}
+                  <div className="mt-3">
+                    <table className="w-full table-fixed text-[9px] text-black border-collapse border border-black font-semibold leading-snug">
+                      <thead>
+                        <tr className="border-b border-black bg-slate-100 font-black text-[8.5px] uppercase tracking-tight">
+                          <th className="border-r border-black px-1 py-1.5 text-center w-[5%]">#</th>
+                          <th className="border-r border-black px-1.5 py-1.5 text-left w-[30%]">Item / Description</th>
+                          <th className="border-r border-black px-1 py-1.5 text-center w-[8%]">Qty</th>
+                          <th className="border-r border-black px-1 py-1.5 text-right w-[11%]">Rate</th>
+                          <th className="border-r border-black px-1 py-1.5 text-right w-[9%]">Disc.</th>
+                          <th className="border-r border-black px-1 py-1.5 text-right w-[12%]">Taxable</th>
+                          <th className="border-r border-black px-1 py-1.5 text-right w-[12%]">GST</th>
+                          <th className="px-1.5 py-1.5 text-right w-[13%]">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {lineItems.map((item, idx) => {
+                          const cgstPercent = parseFloat(item.cgstPercent) || 0;
+                          const sgstPercent = parseFloat(item.sgstPercent) || 0;
+                          const igstPercent = parseFloat(item.igstPercent) || 0;
+                          const totalGstPercent = igstPercent > 0 ? igstPercent : cgstPercent + sgstPercent;
+
+                          const resolved = resolveInvoiceLineDisplay(item, isNetSubtotal);
+                          const rowGst = resolved.gst;
+                          const taxable = resolved.taxable;
+                          const totalAmount = resolved.amount;
+
+                          const cellPadY = lineItems.length >= 6 ? "py-1" : "py-2";
+
+                          return (
+                            <tr key={item.id} className="border-b border-black/80 align-top">
+                              <td className={cn("border-r border-black px-1 text-center font-bold text-[9px]", cellPadY)}>
+                                {idx + 1}
+                              </td>
+                              <td className={cn("border-r border-black px-1.5 break-words", cellPadY)}>
+                                <div className="font-black text-black uppercase text-[9px] leading-tight">
+                                  {item.description}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[8px] text-slate-700 leading-tight">
+                                  {item.brand && <span className="font-bold uppercase text-slate-900">{item.brand}</span>}
+                                  {item.sku && <span className="font-mono font-bold">{item.sku}</span>}
+                                  {item.hsnCode && (
+                                    <span>
+                                      HSN: <strong className="font-mono text-black">{item.hsnCode}</strong>
+                                    </span>
+                                  )}
+                                  <span className="text-slate-500">{formatDateDMY(invoice.createdAt)}</span>
+                                </div>
+                              </td>
+                              <td className={cn("border-r border-black px-1 text-center font-bold whitespace-nowrap", cellPadY)}>
+                                {item.quantity} <span className="text-[7.5px] font-semibold text-slate-600">pcs</span>
+                              </td>
+                              <td className={cn("border-r border-black px-1 text-right font-medium", cellPadY)}>
+                                {formatDecimal(item.unitPrice)}
+                              </td>
+                              <td className={cn("border-r border-black px-1 text-right font-medium", cellPadY)}>
+                                {formatDecimal(item.discountAmount)}
+                              </td>
+                              <td className={cn("border-r border-black px-1 text-right font-bold", cellPadY)}>
+                                {formatDecimal(taxable)}
+                              </td>
+                              <td className={cn("border-r border-black px-1 text-right leading-tight", cellPadY)}>
+                                <div className="font-bold">{formatDecimal(rowGst)}</div>
+                                <div className="text-[7.5px] text-slate-600 font-semibold">
+                                  {totalGstPercent > 0 ? `${totalGstPercent.toFixed(1)}%` : "0%"}
+                                  {igstPercent > 0
+                                    ? " I"
+                                    : cgstPercent > 0 || sgstPercent > 0
+                                      ? ` (${cgstPercent.toFixed(0)}+${sgstPercent.toFixed(0)})`
+                                      : ""}
+                                </div>
+                              </td>
+                              <td className={cn("px-1.5 text-right font-black text-[9.5px]", cellPadY)}>
+                                {formatDecimal(totalAmount)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+
+                        {/* Subtle ruled filler rows for short invoices so printed A5 sheet looks full & balanced */}
+                        {!showPrescriptionOnInvoice && lineItems.length > 0 && lineItems.length <= 2 &&
+                          Array.from({ length: 3 - lineItems.length }).map((_, fillerIdx) => (
+                            <tr key={`filler-${fillerIdx}`} className="border-b border-black/15 h-9">
+                              <td className="border-r border-black" />
+                              <td className="border-r border-black" />
+                              <td className="border-r border-black" />
+                              <td className="border-r border-black" />
+                              <td className="border-r border-black" />
+                              <td className="border-r border-black" />
+                              <td className="border-r border-black" />
+                              <td />
+                            </tr>
+                          ))}
+
+                        {/* Line Total Row */}
+                        <tr className="border-t border-black font-black bg-slate-100 text-[9px]">
+                          <td className="border-r border-black px-1 py-1.5" />
+                          <td className="border-r border-black px-1.5 py-1.5 uppercase">
+                            Total ({lineItems.length} {lineItems.length === 1 ? "Item" : "Items"})
+                          </td>
+                          <td className="border-r border-black px-1 py-1.5 text-center">
+                            {totals.qty}
+                          </td>
+                          <td className="border-r border-black px-1 py-1.5 text-right text-[8px] text-slate-600">
+                            {formatDecimal(totals.subtotal)}
+                          </td>
+                          <td className="border-r border-black px-1 py-1.5 text-right">
+                            {formatDecimal(totals.discount)}
+                          </td>
+                          <td className="border-r border-black px-1 py-1.5 text-right">
+                            {formatDecimal(totals.taxable)}
+                          </td>
+                          <td className="border-r border-black px-1 py-1.5 text-right">
+                            {formatDecimal(totals.gst)}
+                          </td>
+                          <td className="px-1.5 py-1.5 text-right text-[9.5px]">
+                            {formatDecimal(totals.amount)}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Amount in Words + Totals Settlement Summary */}
+                  <div className="grid grid-cols-[1.15fr_1fr] border border-black mt-3 a5-keep-together">
+                    <div className="border-r border-black p-2.5 flex flex-col justify-between gap-2 bg-slate-50/30">
+                      <div className="text-[9px] leading-snug">
+                        <span className="font-black uppercase text-[8.5px] text-slate-700 block mb-0.5">
+                          Amount in Words:
+                        </span>
+                        <span className="font-black italic text-black text-[9.5px]">
+                          {convertNumberToWords(databaseTotal)}
+                        </span>
+                      </div>
+
+                      <div className="border-t border-black/25 pt-1.5 grid grid-cols-2 gap-2 text-[9px]">
+                        <div>
+                          <span className="text-[8px] font-bold uppercase text-slate-600 block">
+                            Amount Paid
+                          </span>
+                          <span className="text-[10.5px] font-black text-emerald-800">
+                            {formatCurrency(amountPaidNum)}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[8px] font-bold uppercase text-slate-600 block">
+                            Balance Due
+                          </span>
+                          <span
+                            className={cn(
+                              "text-[10.5px] font-black",
+                              balanceDueNum > 0 ? "text-rose-700" : "text-emerald-800"
+                            )}
+                          >
+                            {formatCurrency(balanceDueNum)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 flex flex-col justify-center gap-1 text-[9.5px] font-bold">
+                      <div className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1 text-black">
+                        <span className="text-slate-700">{isNetSubtotal ? "Taxable Value" : "Sub Total"}</span>
+                        <span className="text-right font-bold">{formatDecimal(isNetSubtotal ? totals.taxable : totals.subtotal)}</span>
+
+                        <span className="text-slate-700">{isNetSubtotal ? "Discount (Incl.)" : "Discount"}</span>
+                        <span className="text-right font-bold">-{formatDecimal(totals.discount)}</span>
+
+                        <span className="text-slate-700">{isNetSubtotal ? "GST (Included)" : "Total GST"}</span>
+                        <span className="text-right font-bold">{formatDecimal(totals.gst)}</span>
+
+                        <span className="text-slate-700">Round Off</span>
+                        <span className="text-right font-bold">{formatDecimal(roundOff)}</span>
+                      </div>
+
+                      <div className="border-t-2 border-black mt-1 pt-1.5 flex items-baseline justify-between">
+                        <span className="text-[11px] font-black uppercase text-black">Grand Total</span>
+                        <span className="text-[13px] font-black text-black">
+                          ₹{formatDecimal(databaseTotal)}
+                        </span>
+                      </div>
+
+                      {parseFloat(invoice.creditApplied || "0") > 0 && (
+                        <div className="border-t border-black/30 pt-1 flex flex-col gap-0.5 text-[9px]">
+                          <div className="flex justify-between text-emerald-800 font-bold">
+                            <span>Store Credit Applied</span>
+                            <span>-{formatDecimal(parseFloat(invoice.creditApplied))}</span>
+                          </div>
+                          <div className="flex justify-between text-black font-black text-[10px]">
+                            <span>Net Payable</span>
+                            <span>₹{formatDecimal(Math.max(0, databaseTotal - parseFloat(invoice.creditApplied)))}</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Full-Width Statutory GST Breakdown Table */}
+                  <div className="border border-black mt-3 a5-keep-together">
+                    <div className="bg-slate-100 border-b border-black px-2 py-1 text-[8.5px] font-black uppercase tracking-wide">
+                      Statutory GST Breakdown
+                    </div>
+                    <table className="w-full text-[8.5px] text-black border-collapse">
+                      <thead>
+                        <tr className="border-b border-black font-bold bg-slate-50">
+                          <th className="border-r border-black px-1.5 py-1 text-left">Category</th>
+                          <th className="border-r border-black px-1 py-1 text-center">GST %</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Taxable</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">CGST</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">SGST</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">IGST</th>
+                          <th className="px-1.5 py-1 text-right">Total Tax</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {taxSummaryRows.map((row, idx) => (
+                          <tr key={idx} className="border-b border-black/40">
+                            <td className="border-r border-black px-1.5 py-1 text-left font-semibold">{row.particularsName}</td>
+                            <td className="border-r border-black px-1 py-1 text-center">{row.gstPercent.toFixed(1)}%</td>
+                            <td className="border-r border-black px-1.5 py-1 text-right">{formatDecimal(row.taxableValue)}</td>
+                            <td className="border-r border-black px-1.5 py-1 text-right">{formatDecimal(row.cgst)}</td>
+                            <td className="border-r border-black px-1.5 py-1 text-right">{formatDecimal(row.sgst)}</td>
+                            <td className="border-r border-black px-1.5 py-1 text-right">{formatDecimal(row.igst)}</td>
+                            <td className="px-1.5 py-1 text-right font-bold">{formatDecimal(row.total)}</td>
+                          </tr>
+                        ))}
+                        <tr className="font-black bg-slate-100 border-t border-black">
+                          <td className="border-r border-black px-1.5 py-1 text-left uppercase">Total</td>
+                          <td className="border-r border-black px-1 py-1" />
+                          <td className="border-r border-black px-1.5 py-1 text-right">{formatDecimal(totals.taxable)}</td>
+                          <td className="border-r border-black px-1.5 py-1 text-right">
+                            {formatDecimal(lineItems.reduce((s, i) => s + (parseFloat(i.cgstAmount) || 0), 0))}
+                          </td>
+                          <td className="border-r border-black px-1.5 py-1 text-right">
+                            {formatDecimal(lineItems.reduce((s, i) => s + (parseFloat(i.sgstAmount) || 0), 0))}
+                          </td>
+                          <td className="border-r border-black px-1.5 py-1 text-right">
+                            {formatDecimal(lineItems.reduce((s, i) => s + (parseFloat(i.igstAmount) || 0), 0))}
+                          </td>
+                          <td className="px-1.5 py-1 text-right">{formatDecimal(totals.gst)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Installment Payment History Log */}
+                  {data.allReceipts && data.allReceipts.length > 0 && (
+                    <div className="border border-black mt-3 text-[8.5px] a5-keep-together">
+                      <div className="bg-slate-100 border-b border-black px-2 py-1 font-black text-black uppercase flex items-center justify-between text-[8px]">
+                        <span>Payment History ({data.allReceipts.length})</span>
+                        <span className="font-extrabold text-emerald-800">
+                          {balanceDueNum <= 0 ? "FULLY SETTLED" : `DUE: ₹${balanceDueNum.toFixed(2)}`}
+                        </span>
+                      </div>
+                      <table className="w-full text-center border-collapse text-[8.5px]">
+                        <thead>
+                          <tr className="border-b border-black font-bold bg-slate-50 text-slate-700 uppercase">
+                            <th className="py-1 px-1.5 border-r border-black text-left">Receipt #</th>
+                            <th className="py-1 px-1 border-r border-black">Date</th>
+                            <th className="py-1 px-1 border-r border-black">Mode</th>
+                            <th className="py-1 px-1.5 border-r border-black text-right">Paid</th>
+                            <th className="py-1 px-1.5 text-right">Balance</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.allReceipts.map((r) => (
+                            <tr key={r.id} className="border-b border-black/30 font-semibold text-slate-800">
+                              <td className="py-1 px-1.5 border-r border-black text-left font-mono font-bold text-black">
+                                {r.receiptNumber}
+                              </td>
+                              <td className="py-1 px-1 border-r border-black">
+                                {safeFormatDateLocale(r.createdAt, "—", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                })}
+                              </td>
+                              <td className="py-1 px-1 border-r border-black font-bold uppercase">
+                                {r.paymentMethod}
+                              </td>
+                              <td className="py-1 px-1.5 border-r border-black text-right font-black text-emerald-800">
+                                {formatCurrency(parseFloat(r.amountPaid))}
+                              </td>
+                              <td className="py-1 px-1.5 text-right font-bold">
+                                {formatCurrency(parseFloat(r.balanceDue))}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* Bottom Anchored Bank Details (Optional) & Authorised Signatory */}
+                  <div className="mt-auto pt-3 a5-keep-together">
+                    {shopDetails.enableBankDetails && shopDetails.bankAccountNumber ? (
+                      <div className="grid grid-cols-[1.2fr_0.9fr] gap-3 border border-black p-2 text-[8.5px]">
+                        <div className="border-r border-black/40 pr-2.5">
+                          <span className="font-black uppercase text-[8.5px] border-b border-black/50 pb-0.5 mb-1 block">
+                            Bank Details
+                          </span>
+                          <div className="grid grid-cols-[62px_6px_1fr] gap-y-0.5 font-semibold leading-snug">
+                            {shopDetails.bankName && (
+                              <>
+                                <span className="text-slate-700">Bank</span>
+                                <span>:</span>
+                                <span className="font-bold">{shopDetails.bankName}</span>
+                              </>
+                            )}
+                            <span className="text-slate-700">A/c No.</span>
+                            <span>:</span>
+                            <span className="font-black font-mono">{shopDetails.bankAccountNumber}</span>
+                            {shopDetails.bankIfsc && (
+                              <>
+                                <span className="text-slate-700">IFSC</span>
+                                <span>:</span>
+                                <span className="font-black font-mono">{shopDetails.bankIfsc}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col justify-between items-end text-right min-h-[48px]">
+                          <span className="text-[8.5px] font-black uppercase text-black leading-tight">
+                            For {shopName}
+                          </span>
+                          <div className="w-full pt-5 border-b border-black/50" />
+                          <span className="text-[8px] font-bold text-slate-700 uppercase">
+                            Authorised Signatory
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex justify-end">
+                        <div className="w-[180px] flex flex-col justify-between items-end text-right min-h-[44px]">
+                          <span className="text-[8.5px] font-black uppercase text-black leading-tight">
+                            For {shopName}
+                          </span>
+                          <div className="w-full pt-5 border-b border-black/60" />
+                          <span className="text-[8px] font-bold text-slate-700 uppercase">
+                            Authorised Signatory
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* A5 Footer */}
+                <div className="border-t-2 border-black pt-1.5 mt-2 flex justify-between items-center text-[8.5px] font-bold text-black a5-keep-together">
+                  <div className="font-mono">{invoiceRefId}</div>
+                  <div className="text-slate-700 font-semibold uppercase text-[7.5px]">
+                    Computer-generated tax invoice
+                  </div>
+                  {lineItems.length <= 6 && <div>Page 1 of 1</div>}
+                </div>
+              </div>
+            ) : (
+            /* ================= SINGLE PAGE A4 TAX INVOICE ================= */
+            <div
+              className="bg-white border border-slate-200 shadow-xl flex flex-col justify-between print:border-none print:shadow-none print-page shrink-0 w-[794px] min-h-[1123px] max-w-[794px] p-[10mm] print:w-[210mm] print:h-[297mm] print:max-h-[297mm] print:p-[8mm]"
+            >
             <div className="flex-1 flex flex-col">
               {/* Header Block */}
               <div className="flex justify-between items-start border-b border-black pb-2.5">
@@ -868,6 +1439,7 @@ export function InvoiceDocument({ data, mode }: InvoiceDocumentProps) {
               <div>Page 1 of 1</div>
             </div>
           </div>
+          )}
         </div>
       </div>
     </>

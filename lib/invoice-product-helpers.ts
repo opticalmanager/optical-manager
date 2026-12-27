@@ -284,27 +284,89 @@ export interface OpticalSelectionPricing {
   unitPrice: number;
 }
 
+export interface OpticalQuantityContext {
+  inventoryId?: string | null;
+  barcode?: string | null;
+  productCode?: string | null;
+  sku?: string | null;
+}
+
 /**
- * Resolves initial quantity and per-unit rate when selecting a catalog product on New Invoice.
- * For Lenses and Contact Lenses, automatically suggests `defaultQuantity = 2` while keeping
- * `unitPrice` as the exact catalog selling price per unit so line totals scale linearly:
- * Qty 1 = 1 × price, Qty 2 = 2 × price, Qty 3 = 3 × price, Qty 4 = 4 × price, etc.
+ * Returns true when an optical product is linked to a real inventory record AND has
+ * at least one authentic barcode / product code / SKU (excluding synthetic auto-ingested `CUST-...` codes).
  */
-export function resolveOpticalSelectionPricing(
-  catalogPrice: number,
-  ...categoryCandidates: Array<string | null | undefined>
+export function hasInventoryLensIdentifier(
+  ctx?: OpticalQuantityContext | null
+): boolean {
+  if (!ctx) return false;
+  if (!cleanProductToken(ctx.inventoryId)) return false;
+  const candidates = [
+    cleanProductToken(ctx.barcode),
+    cleanProductToken(ctx.productCode),
+    cleanProductToken(ctx.sku),
+  ].filter(Boolean);
+  return candidates.some((code) => !/^CUST-/i.test(code));
+}
+
+/**
+ * Smart pair-quantity policy for Lenses & Contact Lenses:
+ * - Real inventoried lenses with a barcode / product code / SKU default to Qty `1`.
+ * - Custom / uncoded lenses (no inventory link, no barcode/code, or synthetic `CUST-...`) default to Qty `2` (pair).
+ * - Non-lens categories (Frames, Sunglasses, Solutions, Accessories, etc.) always default to Qty `1`.
+ */
+export function shouldDefaultToPairQuantity(
+  categoryCandidates: Array<string | null | undefined>,
+  ctx?: OpticalQuantityContext | null
+): boolean {
+  if (!isPairPricedOpticalCategory(...categoryCandidates)) return false;
+  if (hasInventoryLensIdentifier(ctx)) return false;
+  return true;
+}
+
+export interface SmartOpticalPricingInput extends OpticalQuantityContext {
+  price: number;
+  categories: Array<string | null | undefined>;
+}
+
+/**
+ * Centralized optical quantity & unit price resolver shared across New Invoice and Bill-to-Bill.
+ * Keeps `unitPrice` as the exact catalog selling/cost price (never altered or halved).
+ */
+export function resolveSmartOpticalPricing(
+  input: SmartOpticalPricingInput
 ): OpticalSelectionPricing {
   const safePrice =
-    Number.isFinite(catalogPrice) && catalogPrice > 0
-      ? Number(catalogPrice.toFixed(2))
+    Number.isFinite(input.price) && input.price > 0
+      ? Number(input.price.toFixed(2))
       : 0;
-  const isPairDefaultQty = isPairPricedOpticalCategory(...categoryCandidates);
+  const isPairDefaultQty = shouldDefaultToPairQuantity(input.categories, {
+    inventoryId: input.inventoryId,
+    barcode: input.barcode,
+    productCode: input.productCode,
+    sku: input.sku,
+  });
 
   return {
     isPairDefaultQty,
     defaultQuantity: isPairDefaultQty ? 2 : 1,
     unitPrice: safePrice,
   };
+}
+
+/**
+ * Resolves initial quantity and per-unit rate when selecting a catalog product on New Invoice.
+ * For Lenses and Contact Lenses without a real inventory code/barcode, automatically suggests `defaultQuantity = 2`
+ * while keeping `unitPrice` as the exact catalog selling price per unit so line totals scale linearly:
+ * Qty 1 = 1 × price, Qty 2 = 2 × price, Qty 3 = 3 × price, Qty 4 = 4 × price, etc.
+ */
+export function resolveOpticalSelectionPricing(
+  catalogPrice: number,
+  ...categoryCandidates: Array<string | null | undefined>
+): OpticalSelectionPricing {
+  return resolveSmartOpticalPricing({
+    price: catalogPrice,
+    categories: categoryCandidates,
+  });
 }
 
 export interface RoundedPayableResult {
@@ -324,4 +386,34 @@ export function roundUpToNearestRupee(rawAmount: number): RoundedPayableResult {
   const roundedTotal = paise % 100 === 0 ? paise / 100 : Math.ceil(paise / 100);
   const roundOff = Number((roundedTotal - exactTotal).toFixed(2));
   return { exactTotal, roundedTotal, roundOff };
+}
+
+/**
+ * Computes the line-level display price (`qty * unitPrice`) shown in the New Invoice
+ * Price cell so changing quantity updates the displayed Price proportionally.
+ */
+export function computeLineDisplayPrice(
+  quantity: number | "" | null | undefined,
+  unitOrSellingPrice: number | null | undefined
+): number {
+  const qty = quantity === "" || quantity === null || quantity === undefined ? 0 : Math.max(0, Number(quantity) || 0);
+  const unit = Math.max(0, Number(unitOrSellingPrice) || 0);
+  if (qty <= 0 || unit <= 0) return 0;
+  return Number((qty * unit).toFixed(2));
+}
+
+/**
+ * Converts a user-entered line price back into a per-unit price (`linePrice / qty`)
+ * so `unitPrice` / `sellingPrice` remain accurate for subsequent quantity changes and DB storage.
+ */
+export function resolveUnitPriceFromLinePrice(
+  linePrice: number | null | undefined,
+  quantity: number | "" | null | undefined
+): number {
+  const safeLine = Math.max(0, Number(linePrice) || 0);
+  const effectiveQty =
+    quantity === "" || quantity === null || quantity === undefined
+      ? 1
+      : Math.max(1, Number(quantity) || 1);
+  return safeLine / effectiveQty;
 }

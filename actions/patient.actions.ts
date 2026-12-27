@@ -16,6 +16,7 @@ import { linkPrescriptionsToOrder, persistMultiModePrescriptions, upsertPatientP
 import { roundUpToNearestRupee } from "@/lib/invoice-product-helpers";
 import {
   getAllowCustomProductOrder,
+  getAutoAddCustomItemsToInventory,
   getRequireCustomerPhoneOnInvoice,
 } from "@/services/customization.service";
 import {
@@ -242,8 +243,9 @@ export async function registerPatientAndInvoiceAction(
       return { success: false, message: "No active shop associated with your session." };
     }
 
-    const [allowCustomProductOrder, requireCustomerPhone] = await Promise.all([
+    const [allowCustomProductOrder, autoAddCustomToInventory, requireCustomerPhone] = await Promise.all([
       getAllowCustomProductOrder(user.organizationId!, shopId),
+      getAutoAddCustomItemsToInventory(user.organizationId!, shopId),
       getRequireCustomerPhoneOnInvoice(user.organizationId!, shopId),
     ]);
 
@@ -631,28 +633,34 @@ export async function registerPatientAndInvoiceAction(
             );
           }
 
-          // Auto-ingest custom on-demand item into inventory with initial negative stock (-quantity) and allowNegativeStock = true
-          validInventoryId = await ingestCustomProductToInventory(
-            {
-              shopId,
-              organizationId: user.organizationId!,
-              description: item.description,
-              category: item.category || "General",
-              quantity: item.quantity,
-              unitPrice: item.unitPrice,
-              cgstPercent: item.cgstPercent,
-              sgstPercent: item.sgstPercent,
-              igstPercent: item.igstPercent,
-              barcode: item.barcode,
-              productCode: item.productCode,
-              sku: item.sku,
-              invoiceNumber: invoice.invoiceNumber,
-              customerName: customerRecord.fullName,
-              userId: user.id,
-              createdAt: invoiceTimestamp,
-            },
-            tx
-          );
+          // Auto-ingest custom on-demand item into inventory ONLY when org/shop explicitly enables
+          // `auto_add_custom_items_to_inventory` (AND `allow_custom_product_order` is ON).
+          // Defaults to OFF so custom items / exempt Lenses do not pollute store inventory.
+          if (autoAddCustomToInventory) {
+            validInventoryId = await ingestCustomProductToInventory(
+              {
+                shopId,
+                organizationId: user.organizationId!,
+                description: item.description,
+                category: item.category || "General",
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                cgstPercent: item.cgstPercent,
+                sgstPercent: item.sgstPercent,
+                igstPercent: item.igstPercent,
+                barcode: item.barcode,
+                productCode: item.productCode,
+                sku: item.sku,
+                invoiceNumber: invoice.invoiceNumber,
+                customerName: customerRecord.fullName,
+                userId: user.id,
+                createdAt: invoiceTimestamp,
+              },
+              tx
+            );
+          } else {
+            validInventoryId = null;
+          }
         }
 
         await tx.insert(invoiceItems).values({

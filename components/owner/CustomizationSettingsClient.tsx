@@ -180,9 +180,23 @@ export function CustomizationSettingsClient({
   const handleToggleItem = (moduleKey: keyof CustomizationConfig, itemId: string) => {
     setConfig((prev) => {
       const targetModule = prev[moduleKey];
-      const updatedItems = targetModule.items.map((item) =>
-        item.id === itemId ? { ...item, enabled: !item.enabled } : item
-      );
+      const toggled = targetModule.items.find((item) => item.id === itemId);
+      const nextEnabled = toggled ? !toggled.enabled : false;
+      const updatedItems = targetModule.items.map((item) => {
+        if (item.id === itemId) {
+          return { ...item, enabled: nextEnabled };
+        }
+        // Smart dependency: turning OFF allow_custom_product_order automatically turns OFF auto-add to inventory
+        if (
+          moduleKey === "sales" &&
+          itemId === "allow_custom_product_order" &&
+          !nextEnabled &&
+          item.id === "auto_add_custom_items_to_inventory"
+        ) {
+          return { ...item, enabled: false };
+        }
+        return item;
+      });
       return {
         ...prev,
         [moduleKey]: {
@@ -265,11 +279,17 @@ export function CustomizationSettingsClient({
 
   const activeMeta = MODULES_META.find((m) => m.key === activeTab)!;
   const isMultiStoreOrg = shops.length > 1;
+  const allowCustomProductOrderEnabled = Boolean(
+    config.sales?.items?.find((i) => i.id === "allow_custom_product_order")?.enabled
+  );
   const isItemVisibleForOrg = (item: { id: string; scope?: string }) => {
     if (item.id === "allow_cross_store_inventory_view" && !isMultiStoreOrg) {
       return false;
     }
     if (item.id === "enable_bill_to_bill" && selectedShopId !== "org") {
+      return false;
+    }
+    if (item.id === "auto_add_custom_items_to_inventory" && !allowCustomProductOrderEnabled) {
       return false;
     }
     return true;
