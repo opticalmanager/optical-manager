@@ -11,8 +11,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npx next typegen && npx tsc --noEmit
+
   deploy:
     name: Deploy to EC2 (PM2)
+    needs: typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -41,8 +65,26 @@ jobs:
               npm install --no-audit --no-fund
             fi
 
+            # The running server reads its files from .next, and a build replaces them.
+            # Keep a copy so a failed build does not leave the live site broken.
+            PREVIOUS_BUILD="$HOME/optical-manager-previous-build"
+            rm -rf "$PREVIOUS_BUILD"
+            if [ -f .next/BUILD_ID ]; then
+              echo "==> Saving the current build..."
+              mkdir -p "$PREVIOUS_BUILD"
+              find .next -mindepth 1 -maxdepth 1 ! -name cache -exec cp -a {} "$PREVIOUS_BUILD"/ \;
+            fi
+
             echo "==> Building Next.js production bundle..."
-            NODE_OPTIONS="--max-old-space-size=1536" npm run build
+            if ! SKIP_BUILD_TYPECHECK=1 NODE_OPTIONS="--max-old-space-size=1536" npm run build; then
+              echo "Build failed!"
+              if [ -f "$PREVIOUS_BUILD/BUILD_ID" ]; then
+                echo "==> Restoring the previous build..."
+                find .next -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +
+                cp -a "$PREVIOUS_BUILD"/. .next/
+              fi
+              exit 1
+            fi
 
             echo "==> Reloading PM2 process..."
             pm2 reload optical-manager --update-env || pm2 start ecosystem.config.cjs
