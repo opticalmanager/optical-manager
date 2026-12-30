@@ -3,6 +3,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   compress: true,
+  // The EC2 box runs out of memory type checking the whole app, so the deploy
+  // workflow type checks on the GitHub runner first and sets this for the server build.
+  typescript: {
+    ignoreBuildErrors: process.env.SKIP_BUILD_TYPECHECK === "1",
+  },
   allowedDevOrigins: [
     "admin.lvh.me",
     "admin.lvh.me:3000",

@@ -36,6 +36,7 @@ This document provides a comprehensive inventory of all external SaaS APIs, clou
 ### 3. AWS Amplify / AWS EC2 / Vercel (Hosting Infrastructure)
 - **Primary Function**: Builds and serves the Next.js 16 App Router application, managing dynamic SSR routes, static asset caching, and domain SSL certificates.
 - **Implementation**: Configured via root `amplify.yml` build specification injecting environment variables into Next.js SSR at runtime.
+- **EC2 deploy (`.github/workflows/deploy-ec2.yml`)**: Every push to `main` type checks on the GitHub runner, then builds and reloads PM2 on the server over SSH. The server build sets `SKIP_BUILD_TYPECHECK=1` because the instance runs out of memory type checking the whole app. The previous `.next` is copied to `~/optical-manager-previous-build` first and put back if the build fails.
 - **Cost Analysis**:
   - **AWS Amplify Build**: $0.01 per build minute (~$1.00 - $3.00/month).
   - **AWS Data Transfer**: $0.15/GB data transfer out (~$5.00 - $15.00/month for mid-scale optical traffic).
