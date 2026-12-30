@@ -1,12 +1,35 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Mail, MapPin, Phone, Send, CheckCircle2, MessageSquare, Sparkles } from "lucide-react";
+import { useState, useTransition, type ComponentProps } from "react";
+import { CheckCircle2, Mail, MessageCircle, Phone, Send } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { submitContactInquiryAction } from "@/actions/contact.actions";
-import { FadeIn, TiltCard } from "./motion";
-import { motion } from "framer-motion";
+import { CONTACT } from "@/lib/seo/site";
+import { toIndianMobile } from "@/utils/phone-input";
+import { Reveal } from "./Reveal";
+import { BTN_PRIMARY, BTN_SECONDARY, CONTAINER, SectionHeading } from "./ui";
+
+const FOUNDERS = [
+  { name: "Gaurav Tiwari", role: "Co-Founder, Technology", phone: CONTACT.phonePrimary, whatsapp: CONTACT.whatsappPrimary },
+  { name: "Deepak Mishra", role: "Co-Founder, UI/UX", phone: CONTACT.phoneSecondary, whatsapp: CONTACT.whatsappSecondary },
+];
+
+const INPUT =
+  "mt-1.5 w-full rounded-xl border border-[#c9d6e8] bg-white px-3.5 py-2.5 text-base text-slate-900 transition focus:border-[#2563eb] focus:outline-none focus:ring-4 focus:ring-[#2563eb]/15";
+const ICON_LINK =
+  "grid size-11 place-items-center rounded-full border border-[#c9d9f2] bg-white text-[#2563eb] transition-colors hover:border-[#2563eb] hover:bg-[#2563eb] hover:text-white";
+
+function Field({ id, label, ...input }: { id: string; label: string } & ComponentProps<"input">) {
+  return (
+    <div>
+      <label htmlFor={id} className="text-sm font-semibold text-slate-800">
+        {label}
+        {!input.required && <span className="font-normal text-slate-500"> (optional)</span>}
+      </label>
+      <input id={id} className={INPUT} {...input} />
+    </div>
+  );
+}
 
 export default function ContactSection() {
   const [isPending, startTransition] = useTransition();
@@ -15,7 +38,6 @@ export default function ContactSection() {
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-
     startTransition(async () => {
       const res = await submitContactInquiryAction(formData);
       if (res.success) {
@@ -28,229 +50,89 @@ export default function ContactSection() {
   };
 
   return (
-    <section id="contact" className="scroll-mt-24 py-20 lg:py-28 bg-transparent relative overflow-hidden">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <FadeIn direction="up" className="text-center mb-16 max-w-3xl mx-auto">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200/60 mb-3 shadow-2xs">
-            <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-blue-700">
-              Direct Connection
-            </span>
-          </div>
-          <h2 className="text-3xl sm:text-4xl lg:text-[2.6rem] font-extrabold text-slate-900 tracking-tight">
-            Contact Our Engineering &amp; Product Team
-          </h2>
-          <p className="mt-3.5 text-slate-600 text-sm sm:text-base leading-relaxed font-medium">
-            Have questions about Optical Manager, need a live demonstration, or want to discuss enterprise store onboarding? Connect directly with our core leadership.
-          </p>
-        </FadeIn>
+    <section id="contact" aria-labelledby="contact-heading" className="scroll-mt-20 bg-[linear-gradient(180deg,#eaf2ff_0%,#dbe9ff_100%)] py-16 sm:py-24">
+      <div className={`${CONTAINER} grid gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16`}>
+        <div>
+          <SectionHeading id="contact-heading" align="left" title="See it running" accent="with your own shop in mind.">
+            Book a live demo or ask anything. You will be talking to the people
+            who build Optical Manager.
+          </SectionHeading>
 
-        <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-          {/* Left Column: Direct Contacts & Office Info */}
-          <div className="lg:col-span-5 space-y-6">
-            <FadeIn direction="right" delay={0.1}>
-              <div className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-200/80 shadow-xs space-y-5">
-                <h3 className="text-lg font-extrabold text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
-                  <span>Corporate Details</span>
-                </h3>
-                
-                <div className="flex items-start gap-3.5">
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
-                    <MapPin className="w-4 h-4 text-blue-600" />
-                  </div>
+          <Reveal delay={80}>
+            <ul className="mt-8 divide-y divide-[#bcd2f5] border-y border-[#bcd2f5]">
+              {FOUNDERS.map((person) => (
+                <li key={person.name} className="flex items-center justify-between gap-4 py-4">
                   <div>
-                    <h4 className="text-xs font-bold text-slate-900">Headquarters Location</h4>
-                    <p className="text-xs text-slate-500 mt-0.5 font-medium">New Delhi, India</p>
+                    <p className="font-semibold text-slate-900">{person.name}</p>
+                    <p className="text-[15px] text-slate-600">{person.role}</p>
                   </div>
-                </div>
-
-                <div className="flex items-start gap-3.5">
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
-                    <Mail className="w-4 h-4 text-blue-600" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900">Official Support Email</h4>
-                    <a
-                      href="mailto:support@opticalmanager.in"
-                      className="text-xs text-blue-600 hover:underline font-bold break-all"
-                    >
-                      support@opticalmanager.in
+                  <div className="flex gap-2">
+                    <a href={`tel:${person.phone.replace(/-/g, "")}`} aria-label={`Call ${person.name}`} className={ICON_LINK}>
+                      <Phone className="size-[18px]" aria-hidden="true" />
+                    </a>
+                    <a href={`https://wa.me/${person.whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${person.name}`} className={ICON_LINK}>
+                      <MessageCircle className="size-[18px]" aria-hidden="true" />
                     </a>
                   </div>
-                </div>
-              </div>
-            </FadeIn>
-
-            {/* Founders & Leadership Team */}
-            <div className="space-y-3.5">
-              <h3 className="text-[11px] font-black uppercase tracking-wider text-slate-400 px-1">
-                Executive Leadership
-              </h3>
-
-              {/* Gaurav Tiwari */}
-              <FadeIn direction="right" delay={0.2}>
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 font-black flex items-center justify-center shrink-0 text-xs border border-blue-200">
-                      GT
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">Gaurav Tiwari</h4>
-                      <p className="text-[11px] font-bold text-blue-700">Co-Founder &amp; Head of Technology</p>
-                      <p className="text-[10px] text-slate-400 font-medium">System Architecture &amp; Engineering</p>
-                    </div>
-                  </div>
-                  <a
-                    href="tel:+918178962366"
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/70 text-xs font-bold text-slate-800 transition-colors shrink-0"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-blue-600" />
-                    <span>+91 81789 62366</span>
-                  </a>
-                </div>
-              </FadeIn>
-
-              {/* Deepak Mishra */}
-              <FadeIn direction="right" delay={0.3}>
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 font-black flex items-center justify-center shrink-0 text-xs border border-indigo-200">
-                      DM
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">Deepak Mishra</h4>
-                      <p className="text-[11px] font-bold text-indigo-700">Co-Founder &amp; Head of UI/UX</p>
-                      <p className="text-[10px] text-slate-400 font-medium">Domain Research &amp; User Experience</p>
-                    </div>
-                  </div>
-                  <a
-                    href="tel:+917678106554"
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/70 text-xs font-bold text-slate-800 transition-colors shrink-0"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-blue-600" />
-                    <span>+91 76781 06554</span>
-                  </a>
-                </div>
-              </FadeIn>
-            </div>
-          </div>
-
-          {/* Right Column: Contact Form */}
-          <div className="lg:col-span-7">
-            <FadeIn direction="left" delay={0.2}>
-              <div className="bg-white rounded-2xl p-6 sm:p-9 border border-slate-200/90 shadow-sm">
-                {submitted ? (
-                  <div className="text-center py-10 space-y-4">
-                    <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                      <CheckCircle2 className="w-7 h-7" />
-                    </div>
-                    <h3 className="text-xl font-extrabold text-slate-900">Message Delivered!</h3>
-                    <p className="text-slate-500 max-w-md mx-auto text-xs sm:text-sm leading-relaxed font-medium">
-                      Thank you for contacting Optical Manager. Gaurav Tiwari (Head of Tech) and Deepak Mishra (Head of UI/UX) have received your message and will respond promptly.
-                    </p>
-                    <Button
-                      variant="outline"
-                      onClick={() => setSubmitted(false)}
-                      className="mt-3 text-xs font-bold rounded-xl"
-                    >
-                      Send Another Message
-                    </Button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleSubmit} className="space-y-4">
-                    <div className="border-b border-slate-100 pb-3">
-                      <h3 className="text-lg font-extrabold text-slate-900">Send Us an Inquiry</h3>
-                      <p className="text-xs text-slate-500 font-medium">Fill in your requirements and our team will get in touch directly.</p>
-                    </div>
-                    
-                    <div className="grid sm:grid-cols-2 gap-3.5">
-                      <div className="space-y-1">
-                        <label htmlFor="contact-name" className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
-                          Your Full Name <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          id="contact-name"
-                          name="name"
-                          type="text"
-                          required
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label htmlFor="contact-phone" className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
-                          Phone Number <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          id="contact-phone"
-                          name="phone"
-                          type="tel"
-                          required
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid sm:grid-cols-2 gap-3.5">
-                      <div className="space-y-1">
-                        <label htmlFor="contact-email" className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
-                          Email Address <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          id="contact-email"
-                          name="email"
-                          type="email"
-                          required
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label htmlFor="contact-shop" className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
-                          Shop / Business Name
-                        </label>
-                        <input
-                          id="contact-shop"
-                          name="shopName"
-                          type="text"
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="contact-message" className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
-                        Message / Inquiry Details <span className="text-rose-500">*</span>
-                      </label>
-                      <textarea
-                        id="contact-message"
-                        name="message"
-                        required
-                        rows={3}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all resize-none"
-                      ></textarea>
-                    </div>
-
-                    <Button
-                      type="submit"
-                      disabled={isPending}
-                      className="w-full sm:w-auto px-6 py-2.5 text-xs font-extrabold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md shadow-blue-500/20 gap-2 cursor-pointer"
-                    >
-                      {isPending ? (
-                        "Submitting Inquiry..."
-                      ) : (
-                        <>
-                          <span>Submit Inquiry</span>
-                          <Send className="w-3.5 h-3.5" />
-                        </>
-                      )}
-                    </Button>
-                  </form>
-                )}
-              </div>
-            </FadeIn>
-          </div>
+                </li>
+              ))}
+            </ul>
+            <a href={`mailto:${CONTACT.email}`} className="mt-5 inline-flex items-center gap-2.5 font-semibold text-[#1d4ed8] underline-offset-4 hover:underline">
+              <Mail className="size-4" aria-hidden="true" />
+              {CONTACT.email}
+            </a>
+            <p className="mt-2 text-[15px] text-slate-600">
+              Monday to Saturday, 9 AM to 7 PM. {CONTACT.addressLocality}, India.
+            </p>
+          </Reveal>
         </div>
+
+        <Reveal delay={100} className="rounded-3xl border border-[#cfdef5] bg-white p-5 shadow-[0_40px_80px_-56px_rgba(30,64,175,0.6)] sm:p-8">
+          {submitted ? (
+            <div className="flex h-full flex-col items-center justify-center py-12 text-center" role="status">
+              <CheckCircle2 className="size-12 text-emerald-600" aria-hidden="true" />
+              <h3 className="mt-4 text-2xl font-bold tracking-[-0.02em] text-slate-900">Message sent</h3>
+              <p className="mt-2 max-w-sm leading-relaxed text-slate-600">
+                Thank you. We will call or WhatsApp you on the number you gave.
+              </p>
+              <button type="button" onClick={() => setSubmitted(false)} className={`${BTN_SECONDARY} mt-6`}>
+                Send another message
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field id="contact-name" name="name" label="Your name" type="text" autoComplete="name" required />
+                <Field
+                  id="contact-phone"
+                  name="phone"
+                  label="Mobile number"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  pattern="[6-9][0-9]{9}"
+                  title="10-digit Indian mobile number"
+                  onInput={(e) => {
+                    e.currentTarget.value = toIndianMobile(e.currentTarget.value);
+                  }}
+                  required
+                />
+                <Field id="contact-email" name="email" label="Email" type="email" autoComplete="email" required />
+                <Field id="contact-shop" name="shopName" label="Shop name" type="text" autoComplete="organization" />
+              </div>
+              <div>
+                <label htmlFor="contact-message" className="text-sm font-semibold text-slate-800">
+                  How can we help?
+                </label>
+                <textarea id="contact-message" name="message" required rows={4} className={`${INPUT} resize-none`} />
+              </div>
+              <button type="submit" disabled={isPending} className={`${BTN_PRIMARY} w-full disabled:opacity-60 sm:w-auto`}>
+                {isPending ? "Sending…" : "Send message"}
+                <Send className="size-4" aria-hidden="true" />
+              </button>
+            </form>
+          )}
+        </Reveal>
       </div>
     </section>
   );

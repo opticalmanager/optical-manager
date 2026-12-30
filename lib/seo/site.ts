@@ -27,7 +27,7 @@ export const SITE_DESCRIPTION =
   "Optical Manager is cloud software for optical stores and eye clinics in India — GST billing & POS, frame and lens inventory, patient prescriptions, and WhatsApp receipts in one platform.";
 
 /** Bump when landing copy changes so sitemap <lastmod> stays truthful. */
-export const CONTENT_LAST_MODIFIED = new Date("2026-12-22T00:00:00.000Z");
+export const CONTENT_LAST_MODIFIED = new Date("2026-12-30T00:00:00.000Z");
 
 export const CONTACT = {
   email: "support@opticalmanager.in",
@@ -47,6 +47,7 @@ export const SOCIAL_PROFILES = [
 
 export const PUBLIC_ROUTES = [
   { path: "/", label: "Home", changeFrequency: "weekly", priority: 1 },
+  { path: "/how-it-works", label: "How it works", changeFrequency: "monthly", priority: 0.8 },
   { path: "/pricing", label: "Pricing", changeFrequency: "monthly", priority: 0.9 },
   { path: "/faq", label: "FAQ", changeFrequency: "monthly", priority: 0.7 },
   { path: "/about", label: "About", changeFrequency: "yearly", priority: 0.5 },

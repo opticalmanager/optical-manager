@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Play, ArrowRight, ShieldCheck, Check } from "lucide-react";
-import DemoRequestModal from "./DemoRequestModal";
+import Link from "next/link";
+import { ArrowRight, Check } from "lucide-react";
+import TrialButton from "./TrialButton";
+import { BTN_PRIMARY, BTN_SECONDARY } from "./ui";
 import { InstallAppButton } from "./InstallAppButton";
 import HeroVideoPlayer from "./HeroVideoPlayer";
 import { motion } from "framer-motion";
@@ -16,39 +16,19 @@ import { motion } from "framer-motion";
  * verifiable against shipped behaviour or published pricing.
  */
 const HERO_FACTS = [
-  "Cloud software for optical stores in India",
-  "₹499 per store per month · ₹4,999 per store per year",
-  "GST-compliant billing with multi-rate invoices",
-  "Works offline as an installable app",
-  "Built in New Delhi, India",
+  "₹499 per shop, per month",
+  "GST bills with many tax rates",
+  "Works without internet",
+  "Made in New Delhi",
 ];
 
 export default function HeroSection() {
-  const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
-
   return (
-    <section className="relative overflow-hidden bg-transparent pt-4 pb-12 sm:pt-6 sm:pb-16 lg:pt-8 lg:pb-20">
-      {/* Floating Gentle Depth Ambient Orbs */}
-      <div className="absolute top-0 right-10 w-[28rem] h-[28rem] bg-blue-400/10 rounded-full blur-3xl pointer-events-none animate-orb-1" />
-      <div className="absolute bottom-6 left-10 w-[22rem] h-[22rem] bg-indigo-300/15 rounded-full blur-3xl pointer-events-none animate-orb-2" />
-
+    <section className="relative -mt-16 overflow-hidden bg-[linear-gradient(180deg,#dfeaff_0%,#eff5ff_55%,#ffffff_100%)] pt-24 pb-14 sm:pt-28 sm:pb-20 lg:pt-32 lg:pb-24">
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid lg:grid-cols-2 gap-8 lg:gap-12 items-center">
+        <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.05fr] lg:gap-14">
           {/* Left: Text content with entrance stagger */}
           <div className="space-y-4 sm:space-y-5">
-            {/* Top Micro-Pill Tag */}
-            <motion.div
-              initial={{ opacity: 0, y: -12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-              className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200/80 shadow-2xs"
-            >
-              <span className="flex h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-blue-700">
-                Enterprise Optical POS &amp; CRM 2.0
-              </span>
-            </motion.div>
-
             {/*
               LCP element. Entrance animation animates `y` ONLY — never
               `opacity` — so the headline is painted at full opacity on the
@@ -58,10 +38,10 @@ export default function HeroSection() {
               initial={{ y: 16 }}
               animate={{ y: 0 }}
               transition={{ duration: 0.55, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-              className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold leading-[1.12] tracking-tight text-slate-900"
+              className="text-[2.6rem] sm:text-6xl lg:text-[3rem] xl:text-[3.55rem] font-bold leading-[1.04] tracking-[-0.04em] text-slate-900"
             >
               Everything Your <br />
-              <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 bg-clip-text text-transparent">
+              <span className="text-[#2563eb]">
                 Optical Store
               </span>{" "}
               Needs.
@@ -72,11 +52,11 @@ export default function HeroSection() {
               initial={{ y: 16 }}
               animate={{ y: 0 }}
               transition={{ duration: 0.55, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl font-medium"
+              className="text-lg text-slate-600 leading-relaxed max-w-xl"
             >
-              The ultimate all-in-one operating system for modern opticians.
-              Streamline billing, manage inventory with precision, and
-              strengthen patient relationships.
+              Billing, stock, prescriptions and orders in one place for modern
+              opticians. Then Eva, your AI assistant, shows what needs you today
+              and which customers to bring back.
             </motion.p>
 
             {/* CTA Buttons Row */}
@@ -86,61 +66,25 @@ export default function HeroSection() {
               transition={{ duration: 0.55, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
               className="pt-1 flex flex-wrap items-center gap-3"
             >
-              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
-                <Button 
-                  size="lg" 
-                  onClick={() => setIsDemoModalOpen(true)}
-                  className="px-5 py-3 text-sm font-extrabold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-lg shadow-blue-600/25 hover:shadow-xl hover:shadow-blue-600/35 transition-all gap-2 cursor-pointer h-11"
-                >
-                  <span>Request 14-Day Access</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Button>
-              </motion.div>
-
-              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  onClick={() => setIsDemoModalOpen(true)}
-                  className="px-4.5 py-3 text-sm font-bold bg-white text-slate-800 border-slate-200 hover:border-slate-300 hover:bg-slate-50 rounded-xl shadow-2xs group cursor-pointer h-11"
-                >
-                  <Play className="w-4 h-4 mr-2 text-blue-600 group-hover:scale-110 transition-transform" />
-                  <span>Book Live Demo</span>
-                </Button>
-              </motion.div>
-
+              <TrialButton className={BTN_PRIMARY}>
+                Request 14-day trial
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </TrialButton>
+              <Link href="/#contact" className={BTN_SECONDARY}>
+                Book a live demo
+              </Link>
               <InstallAppButton variant="hero" />
             </motion.div>
 
-            {/* Citable fact strip — replaces the previous invented brand marquee */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.6, delay: 0.32 }}
-              className="pt-6 border-t border-slate-200/70"
-            >
-              <div className="flex items-center gap-2 mb-3">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  Built for Indian optical retail
-                </p>
-              </div>
-
-              <ul className="grid gap-x-5 gap-y-1.5 sm:grid-cols-2">
-                {HERO_FACTS.map((fact) => (
-                  <li
-                    key={fact}
-                    className="flex items-start gap-1.5 text-[12px] font-semibold leading-snug text-slate-600"
-                  >
-                    <Check
-                      aria-hidden="true"
-                      className="mt-0.5 size-3.5 shrink-0 text-emerald-600"
-                    />
-                    <span>{fact}</span>
-                  </li>
-                ))}
-              </ul>
-            </motion.div>
+            {/* Citable fact strip */}
+            <ul className="flex flex-wrap gap-x-5 gap-y-2 pt-3 text-[15px] text-slate-700">
+              {HERO_FACTS.map((fact) => (
+                <li key={fact} className="flex items-center gap-2">
+                  <Check aria-hidden="true" className="size-4 shrink-0 text-[#2563eb]" />
+                  {fact}
+                </li>
+              ))}
+            </ul>
           </div>
 
           {/* Right: Interactive Product Video Preview */}
@@ -154,11 +98,6 @@ export default function HeroSection() {
           </motion.div>
         </div>
       </div>
-
-      <DemoRequestModal
-        isOpen={isDemoModalOpen}
-        onClose={() => setIsDemoModalOpen(false)}
-      />
     </section>
   );
 }

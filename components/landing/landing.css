@@ -1,0 +1,70 @@
+/*
+ * Motion for the public marketing pages.
+ *
+ * Everything rests in its FINISHED state. Keyframes only describe where an
+ * element comes from, so with reduced motion (see the global guard in
+ * app/globals.css) or without JavaScript the reader sees complete content.
+ *
+ *  .lp-reveal   section content that pulls into focus once (Reveal.tsx)
+ *  .lp-stage    a preview that starts on first view; loops pause off screen
+ */
+.lp-reveal {
+  transition:
+    opacity 700ms cubic-bezier(0.16, 1, 0.3, 1) var(--lp-delay, 0ms),
+    transform 700ms cubic-bezier(0.16, 1, 0.3, 1) var(--lp-delay, 0ms),
+    filter 600ms ease-out var(--lp-delay, 0ms);
+}
+.lp-reveal[data-state="pending"] {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  filter: blur(7px);
+}
+
+.lp-stage [class*="lp-a-"] {
+  animation-delay: var(--d, 0ms);
+}
+/* Entrances wait for the first view, then finish even if scrolled past. */
+.lp-stage:not([data-seen="true"]) [class*="lp-a-"],
+.lp-stage[data-active="false"] :is(.lp-a-scan, .lp-a-flow, .lp-a-float, .lp-a-halo, .lp-a-travel) {
+  animation-play-state: paused;
+}
+
+@keyframes lp-rise { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
+@keyframes lp-pop { 0% { opacity: 0; transform: scale(0.7); } 70% { transform: scale(1.06); } }
+@keyframes lp-grow-x { from { transform: scaleX(0); } }
+@keyframes lp-grow-y { from { transform: scaleY(0); } }
+@keyframes lp-focus { from { opacity: 0.35; filter: blur(6px); } }
+@keyframes lp-draw { from { stroke-dashoffset: 1; } }
+@keyframes lp-scan { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(var(--scan, 116px)); } }
+@keyframes lp-flow { to { stroke-dashoffset: -28; } }
+@keyframes lp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+@keyframes lp-halo { 0% { opacity: 0.5; transform: scale(0.82); } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes lp-travel { 0%, 12% { left: 0%; } 42%, 58% { left: 50%; } 88%, 100% { left: 100%; } }
+@keyframes lp-dim { from { opacity: 0.25; } }
+
+.lp-a-rise { animation: lp-rise 620ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.lp-a-pop { animation: lp-pop 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both; }
+.lp-a-grow-x { animation: lp-grow-x 900ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: left; }
+.lp-a-grow-y { animation: lp-grow-y 900ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: bottom; }
+.lp-a-focus { animation: lp-focus 900ms ease-out both; }
+.lp-a-dim { animation: lp-dim 600ms ease-out both; }
+.lp-a-draw { stroke-dasharray: 1; animation: lp-draw 1100ms ease-out both; }
+.lp-a-scan { animation: lp-scan 3.6s ease-in-out infinite; }
+.lp-a-flow { stroke-dasharray: 4 10; animation: lp-flow 1.3s linear infinite; }
+.lp-a-float { animation: lp-float 5s ease-in-out infinite; }
+.lp-a-halo { animation: lp-halo 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.lp-a-travel { animation: lp-travel 6s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate; }
+
+/* FAQ answers open smoothly where the browser supports it. */
+.lp-faq { interpolate-size: allow-keywords; }
+.lp-faq details::details-content {
+  height: 0;
+  overflow: hidden;
+  transition: height 260ms ease, content-visibility 260ms allow-discrete;
+}
+.lp-faq details[open]::details-content { height: auto; }
+
+/* How it works: cards stack over each other on tall desktop screens only. */
+@media (min-width: 1024px) and (min-height: 760px) {
+  .lp-stack > li { position: sticky; top: calc(96px + var(--i) * 14px); }
+}

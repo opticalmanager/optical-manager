@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { X, Sparkles, CheckCircle2, Store, Phone, Mail, User, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { toIndianMobile } from "@/utils/phone-input";
 import { submitDemoRequest } from "@/actions/demo-request.actions";
 
 interface DemoRequestModalProps {
@@ -50,9 +51,11 @@ export default function DemoRequestModal({ isOpen, onClose }: DemoRequestModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 animate-in fade-in duration-200 select-none">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 animate-in fade-in duration-200 select-none">
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 max-w-lg w-full space-y-5 text-slate-800 shadow-2xl relative animate-in zoom-in-95 duration-150">
         <button
+          type="button"
+          aria-label="Close"
           onClick={onClose}
           className="absolute top-5 right-5 p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
         >
@@ -134,9 +137,13 @@ export default function DemoRequestModal({ isOpen, onClose }: DemoRequestModalPr
                   <Phone className="absolute left-3 h-4 w-4 text-slate-400" />
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    pattern="[6-9][0-9]{9}"
+                    title="10-digit Indian mobile number"
                     required
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => setPhone(toIndianMobile(e.target.value))}
                     className="w-full pl-9 pr-3 py-2 bg-slate-50/50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#2563eb]"
                   />
                 </div>

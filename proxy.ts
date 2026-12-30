@@ -25,6 +25,7 @@ const publicRoutes = [
   "/reset-password", 
   "/privacy-policy", 
   "/terms-of-service",
+  "/how-it-works",
   "/pricing",
   "/faq",
   "/about",
