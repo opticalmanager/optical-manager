@@ -1637,3 +1637,21 @@ Every public marketing route is prerendered as static content:
 
 **One criterion is deliberately not met:** §4.5's deletion of `app/api/video/route.ts` and `public/landing/hero-intro.mp4` — see §11.2. The redundant `<source>` was removed instead, which is the actual performance fix.
 
+
+---
+
+## 12. Landing redesign (2026-12-30)
+
+Supersedes the section layout and motion components described in phases 4 and 5.
+
+| Area | Now |
+|---|---|
+| Navbar and footer | One `Navbar` and one `Footer` on every public and legal page |
+| New page | `/how-it-works`, registered in `PUBLIC_ROUTES` and the `proxy.ts` allowlist |
+| New sections | `FeaturesSection`, `WorkspacesSection`, `EvaSection`, `GrowthSection`, `HowItWorksSection` |
+| Deleted | `FeaturesShowcase`, `DeepDive`, `StatsSection`, `ContinuousGridBackground`, `motion.tsx` |
+| Assets | `public/landing/*` images are kept, as in section 11.2. The manifest still uses two of them. |
+
+**Copy rules.** Eva claims map to `eva/` (read tools, bill scan, daily briefing, confirmation cards). Growth claims map to `services/ai-growth.service.ts` (six cohorts, 14-day shield). Low-risk edits asked of Eva save without a confirmation card, so the copy never says that everything needs approval.
+
+**Open question.** `PRICING_MATRIX` does not say which plan includes Eva AI and the AI Growth Copilot, so no page states it.

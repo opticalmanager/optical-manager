@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, Minus } from "lucide-react";
+import CtaBand from "@/components/landing/CtaBand";
+import FaqList from "@/components/landing/FaqList";
+import PageHeader from "@/components/landing/PageHeader";
+import PlanCards from "@/components/landing/PlanCards";
+import { CONTAINER } from "@/components/landing/ui";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { breadcrumbGraph } from "@/lib/seo/schema";
 import { PRICING, PRICING_MATRIX } from "@/lib/seo/pricing";
@@ -25,19 +30,8 @@ export const metadata: Metadata = {
 
 const PRICING_FAQ = ALL_FAQ.filter((item) => item.category === "pricing");
 
-const INCLUDED = [
-  "GST-compliant POS billing with multi-rate invoices",
-  "Patient records with dioptre prescriptions (SPH, CYL, AXIS, ADD)",
-  "Frame, lens and accessory inventory ledger",
-  "Thermal and A4 invoice printing",
-  "Offline session mode — bill without internet, sync later",
-];
-
-const NOT_INCLUDED = [
-  "Thermal printer hardware (TSC / Zebra) is purchased separately",
-  "WhatsApp Cloud API message charges billed by Meta",
-  "Custom hardware installation or on-site training",
-];
+const NOT_INCLUDED =
+  "TSC or Zebra printer hardware, WhatsApp Cloud API message charges billed by Meta, and on-site installation or training.";
 
 function pricingGraph() {
   return {
@@ -81,207 +75,68 @@ export default function PricingPage() {
     <>
       <JsonLd data={pricingGraph()} />
 
-      <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-        {/* Breadcrumb */}
-        <nav
-          aria-label="Breadcrumb"
-          className="mb-6 text-[11px] font-semibold text-slate-500"
-        >
-          <Link href="/" className="hover:text-slate-900">
-            Home
-          </Link>
-          <span className="mx-1.5 text-slate-300">/</span>
-          <span className="text-slate-900">Pricing</span>
-        </nav>
+      <PageHeader crumb="Pricing" title={`${PRICING.monthly.display} a month for each shop.`} accent="No charge per user.">
+        Billed in Indian Rupees. Start with a {PRICING.trialDays}-day trial, then
+        pay monthly or yearly, only for the shops you run.
+      </PageHeader>
 
-        <header className="max-w-3xl">
-          <span className="inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#2563eb]">
-            Pricing
-          </span>
-          <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            Optical Manager pricing — {PRICING.monthly.display}/month per store
-          </h1>
-          <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
-            One price per store, billed in Indian Rupees. Start with a{" "}
-            {PRICING.trialDays}-day trial, then choose monthly or annual
-            billing. Multi-store chains pay only for the stores they operate.
-          </p>
-        </header>
+      <div className={`${CONTAINER} space-y-16 sm:space-y-20`}>
+        <PlanCards />
 
-        {/* Plan cards */}
-        <div className="mt-8 grid gap-4 sm:grid-cols-2">
-          {[PRICING.monthly, PRICING.annual].map((plan) => (
-            <div
-              key={plan.label}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-            >
-              <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
-                {plan.label}
-              </p>
-              <p className="mt-2 flex items-baseline gap-1.5">
-                <span className="text-3xl font-black tracking-tight text-slate-900">
-                  {plan.display}
-                </span>
-                <span className="text-xs font-semibold text-slate-500">
-                  {plan.unit}
-                </span>
-              </p>
-              <p className="mt-2 text-xs font-medium text-slate-600">
-                {plan.label === "Annual"
-                  ? "Two months cheaper than paying monthly."
-                  : "Switch to annual billing at any time."}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        {/* Feature matrix */}
-        <section className="mt-12" aria-labelledby="matrix-heading">
-          <h2
-            id="matrix-heading"
-            className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl"
-          >
-            What each plan includes
+        <section aria-labelledby="matrix-heading" className="mx-auto max-w-4xl">
+          <h2 id="matrix-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900 sm:text-3xl">
+            Compare the plans
           </h2>
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
-            <table className="w-full min-w-[520px] border-collapse text-left text-sm">
-              <thead className="bg-slate-50">
-                <tr>
-                  <th scope="col" className="px-4 py-2.5 text-xs font-bold text-slate-700">
-                    Feature
+          <table className="mt-5 w-full border-collapse text-left">
+            <thead>
+              <tr className="text-sm font-semibold text-slate-700">
+                <th scope="col" className="rounded-l-xl px-3 py-3 sm:px-4">Feature</th>
+                <th scope="col" className="w-20 px-2 py-3 text-center sm:w-32">Monthly</th>
+                <th scope="col" className="w-20 rounded-r-xl px-2 py-3 text-center sm:w-32">Annual</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PRICING_MATRIX.map((row) => (
+                <tr key={row.feature} className="border-b border-[#e6edf7]">
+                  <th scope="row" className="px-3 py-3.5 text-[15px] font-medium text-slate-800 sm:px-4">
+                    {row.feature}
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-center text-xs font-bold text-slate-700">
-                    Monthly
-                  </th>
-                  <th scope="col" className="px-4 py-2.5 text-center text-xs font-bold text-slate-700">
-                    Annual
-                  </th>
+                  {[row.monthly, row.annual].map((included, i) => (
+                    <td key={i} className="px-2 py-3.5">
+                      {included ? (
+                        <Check aria-label="Included" className="mx-auto size-5 text-[#2563eb]" />
+                      ) : (
+                        <Minus aria-label="Not included" className="mx-auto size-5 text-slate-300" />
+                      )}
+                    </td>
+                  ))}
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {PRICING_MATRIX.map((row) => (
-                  <tr key={row.feature}>
-                    <th
-                      scope="row"
-                      className="px-4 py-2.5 text-xs font-semibold text-slate-700"
-                    >
-                      {row.feature}
-                    </th>
-                    <td className="px-4 py-2.5 text-center">
-                      {row.monthly ? (
-                        <Check aria-label="Included" className="mx-auto size-4 text-emerald-600" />
-                      ) : (
-                        <Minus aria-label="Not included" className="mx-auto size-4 text-slate-300" />
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-center">
-                      {row.annual ? (
-                        <Check aria-label="Included" className="mx-auto size-4 text-emerald-600" />
-                      ) : (
-                        <Minus aria-label="Not included" className="mx-auto size-4 text-slate-300" />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-6 text-[15px] leading-relaxed text-slate-600">
+            <span className="font-semibold text-slate-900">Paid separately:</span>{" "}
+            {NOT_INCLUDED}
+          </p>
         </section>
 
-        {/* Included / not included */}
-        <section className="mt-12 grid gap-4 sm:grid-cols-2">
-          <h2 className="sr-only">What is and is not included</h2>
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <p className="text-sm font-extrabold text-slate-900">
-              Included in every plan
-            </p>
-            <ul className="mt-3 space-y-2">
-              {INCLUDED.map((item) => (
-                <li
-                  key={item}
-                  className="flex items-start gap-2 text-xs font-medium text-slate-600"
-                >
-                  <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
-            <p className="text-sm font-extrabold text-slate-900">Not included</p>
-            <ul className="mt-3 space-y-2">
-              {NOT_INCLUDED.map((item) => (
-                <li
-                  key={item}
-                  className="flex items-start gap-2 text-xs font-medium text-slate-600"
-                >
-                  <Minus className="mt-0.5 size-3.5 shrink-0 text-slate-400" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        {/* Pricing FAQ */}
-        <section className="mt-12" aria-labelledby="pricing-faq-heading">
-          <h2
-            id="pricing-faq-heading"
-            className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl"
-          >
+        <section aria-labelledby="pricing-faq-heading" className="mx-auto max-w-4xl">
+          <h2 id="pricing-faq-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900 sm:text-3xl">
             Pricing questions
           </h2>
-          <div className="mt-4 divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            {PRICING_FAQ.map((item) => (
-              <details key={item.question} className="group px-4 py-3.5 sm:px-5">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-bold text-slate-900 marker:content-none">
-                  <span>{item.question}</span>
-                  <span
-                    aria-hidden="true"
-                    className="grid size-6 shrink-0 place-items-center rounded-full bg-blue-50 text-base leading-none text-[#2563eb] transition-transform duration-200 group-open:rotate-45"
-                  >
-                    +
-                  </span>
-                </summary>
-                <p className="mt-2.5 pr-8 text-sm leading-relaxed text-slate-600">
-                  {item.answer}
-                </p>
-              </details>
-            ))}
+          <div className="mt-5">
+            <FaqList items={PRICING_FAQ} />
           </div>
-          <p className="mt-3 text-xs font-medium text-slate-500">
-            More questions?{" "}
-            <Link href="/faq" className="font-bold text-[#2563eb] hover:underline">
+          <p className="mt-5 text-[15px] text-slate-600">
+            Something else?{" "}
+            <Link href="/faq" className="font-semibold text-[#1d4ed8] underline-offset-4 hover:underline">
               Read the full FAQ
             </Link>
-            .
           </p>
-        </section>
-
-        {/* CTA */}
-        <section className="mt-12 rounded-2xl border border-blue-100 bg-blue-50/60 p-6 text-center">
-          <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
-            Try it for {PRICING.trialDays} days
-          </h2>
-          <p className="mx-auto mt-1.5 max-w-lg text-xs font-medium text-slate-600">
-            Create an account and the team activates your trial on WhatsApp.
-          </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/signup"
-              className="rounded-xl bg-[#2563eb] px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-blue-500/20 transition-colors hover:bg-blue-700"
-            >
-              Create account
-            </Link>
-            <Link
-              href="/#contact"
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 transition-colors hover:border-slate-300"
-            >
-              Book a live demo
-            </Link>
-          </div>
         </section>
       </div>
+
+      <CtaBand />
     </>
   );
 }

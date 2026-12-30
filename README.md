@@ -271,11 +271,11 @@ Uninterrupted POS billing during internet outages:
 
 The public marketing surface is a self-contained, statically prerendered layer with no dependency on the authenticated app:
 
-- **Single source of truth (`lib/seo/`)**: `site.ts` (URLs, contact, `PUBLIC_ROUTES`, `absoluteUrl()`), `faq.ts` (12 categorised Q&A), `pricing.ts` (`PRICING`, `PRICING_MATRIX`), `schema.ts` (JSON-LD graph builders), `og-image.tsx` (shared 1200×630 card renderer).
-- **Dedicated indexable pages (`app/(marketing)/`)**: `/pricing` (`Product` + `Offer` + `BreadcrumbList` + feature matrix), `/faq` (all 12 questions grouped by category), `/about` (`AboutPage`, factual only). Shared server-rendered chrome in `app/(marketing)/layout.tsx` — zero `framer-motion`.
+- **Single source of truth (`lib/seo/`)**: `site.ts` (URLs, contact, `PUBLIC_ROUTES`, `absoluteUrl()`), `faq.ts` (categorised Q&A), `pricing.ts` (`PRICING`, `PRICING_MATRIX`), `schema.ts` (JSON-LD graph builders), `og-image.tsx` (shared 1200×630 card renderer).
+- **Dedicated indexable pages (`app/(marketing)/`)**: `/how-it-works` (`HowTo` + `BreadcrumbList`), `/pricing` (`Product` + `Offer` + `BreadcrumbList` + feature matrix), `/faq` (all questions grouped by category), `/about` (`AboutPage`, factual only). Shared server-rendered chrome in `app/(marketing)/layout.tsx` — zero `framer-motion`.
 - **Discovery routes**: `app/sitemap.ts` (from `PUBLIC_ROUTES`, fixed `lastmod`), `app/robots.ts` (explicitly allows AI answer-engine agents), `app/llms.txt/route.ts` (plain-text GEO/AEO index with the full 12-question FAQ), `app/opengraph-image.tsx` / `app/twitter-image.tsx` (build-time static 1200×630 PNG).
 - **Truthful structured data**: `Organization`, `WebSite`, `SoftwareApplication`, `Offer`, `FAQPage`, `BreadcrumbList`, `Product`, `AboutPage`. **No** `Review`, `AggregateRating` or `LocalBusiness` markup.
-- **Motion budget**: global `prefers-reduced-motion` guard, ref-driven `TiltCard` / `ContinuousGridBackground` (0 React renders per pointer move), real figures in SSR HTML, server-first sections.
+- **Motion budget**: global `prefers-reduced-motion` guard, CSS-driven `Reveal` and `Stage` (0 React renders while scrolling), real figures in SSR HTML, server-first sections.
 - Full roadmap and implementation delta: [`docs/landing-seo-uiux-plan.md`](./docs/landing-seo-uiux-plan.md).
 
 ---
@@ -346,7 +346,7 @@ optical-manager/
 │   │   ├── admin/            # Super Admin Platform Panel & Leads CRM
 │   │   ├── owner/            # Organization-wide multi-shop analytics & settings
 │   │   └── shop/             # Store-level operations (Inventory, POS, Prescriptions, Purchases)
-│   ├── (marketing)/          # Indexable marketing pages: /pricing, /faq, /about (server-rendered chrome)
+│   ├── (marketing)/          # Indexable marketing pages: /how-it-works, /pricing, /faq, /about (server-rendered chrome)
 │   ├── (legal)/              # /privacy-policy, /terms-of-service (server-rendered chrome)
 │   ├── api/                  # Edge API routes (AI check, offline sync endpoints)
 │   ├── llms.txt/             # GEO/AEO plain-text index (route handler)

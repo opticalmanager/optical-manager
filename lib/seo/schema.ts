@@ -6,6 +6,7 @@ import {
   SOCIAL_PROFILES,
 } from "./site";
 import type { FaqItem } from "./faq";
+import { HOW_IT_WORKS } from "./how-it-works";
 
 const ORG_ID = `${SITE_URL}/#organization`;
 const SITE_ID = `${SITE_URL}/#website`;
@@ -85,6 +86,9 @@ function softwareApplication() {
       "WhatsApp Cloud API receipts",
       "Multi-store, multi-tenant management",
       "Offline billing with sync",
+      "Purchase entry with supplier bill scanning",
+      "Eva AI assistant for sales, stock, order and dues questions",
+      "AI Growth Copilot for WhatsApp customer recall",
     ],
     offers: [
       {
@@ -150,5 +154,34 @@ export function breadcrumbGraph(crumbs: { name: string; path: string }[]) {
       name: crumb.name,
       item: `${SITE_URL}${crumb.path === "/" ? "" : crumb.path}`,
     })),
+  };
+}
+
+/** `/how-it-works`: the same four steps the page shows, as a HowTo. */
+export function howItWorksGraph(description: string) {
+  const url = `${SITE_URL}/how-it-works`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "HowTo",
+        "@id": `${url}#howto`,
+        name: `How ${SITE_NAME} works`,
+        description,
+        inLanguage: "en-IN",
+        isPartOf: { "@id": SITE_ID },
+        step: HOW_IT_WORKS.map((step, index) => ({
+          "@type": "HowToStep",
+          position: index + 1,
+          name: step.title,
+          text: step.body,
+          url: `${url}#${step.id}`,
+        })),
+      },
+      breadcrumbGraph([
+        { name: "Home", path: "/" },
+        { name: "How it works", path: "/how-it-works" },
+      ]),
+    ],
   };
 }

@@ -1,32 +1,26 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Download, Monitor, CheckCircle, X, ArrowRight, ShieldCheck, Zap, Printer } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Download, Monitor, CheckCircle, X, Zap, Printer } from "lucide-react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
 interface InstallAppButtonProps {
-  variant?: "navbar" | "hero" | "footer";
+  variant?: "hero" | "footer";
   className?: string;
 }
 
-export function InstallAppButton({ variant = "navbar", className = "" }: InstallAppButtonProps) {
+export function InstallAppButton({ variant = "hero", className = "" }: InstallAppButtonProps) {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-  const [isInstallable, setIsInstallable] = useState(false);
   const [showDesktopModal, setShowDesktopModal] = useState(false);
 
   useEffect(() => {
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e);
-      setIsInstallable(true);
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-
-    if (window.matchMedia("(display-mode: standalone)").matches) {
-      setIsInstallable(false);
-    }
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
@@ -42,7 +36,6 @@ export function InstallAppButton({ variant = "navbar", className = "" }: Install
           toast.success("Optical Manager Desktop App installed to your PC!");
         }
         setDeferredPrompt(null);
-        setIsInstallable(false);
         setShowDesktopModal(false);
       } catch (err) {
         console.error("Desktop install prompt error:", err);
@@ -53,50 +46,30 @@ export function InstallAppButton({ variant = "navbar", className = "" }: Install
     }
   };
 
-  if (variant === "hero") {
-    return (
-      <>
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          onClick={handleInstallClick}
-          className={`px-5 py-3 text-base font-semibold border-indigo-200 bg-indigo-50/50 text-indigo-700 hover:bg-indigo-100/70 hover:border-indigo-300 transition-all cursor-pointer flex items-center gap-2 shadow-xs ${className}`}
-        >
-          <Monitor className="w-4 h-4 text-indigo-600" />
-          <span>Install Desktop App (PC / Mac)</span>
-        </Button>
-
-        {showDesktopModal && (
-          <DesktopInstallModal
-            onClose={() => setShowDesktopModal(false)}
-            onDirectInstall={handleInstallClick}
-            hasDirectPrompt={Boolean(deferredPrompt)}
-          />
-        )}
-      </>
-    );
-  }
+  const tone =
+    variant === "footer"
+      ? "border border-white/20 px-4 py-2 text-white hover:bg-white/10"
+      : "px-2 py-2 text-slate-600 hover:text-[#1d4ed8]";
 
   return (
     <>
       <button
         type="button"
         onClick={handleInstallClick}
-        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/60 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all cursor-pointer shadow-xs ${className}`}
-        title="Install Optical Manager as a Standalone Desktop App on Windows PC / Mac"
+        className={`inline-flex cursor-pointer items-center gap-2 rounded-full text-sm font-semibold transition-colors ${tone} ${className}`}
       >
-        <Monitor className="w-3.5 h-3.5 text-indigo-600" />
-        <span>Install Desktop App</span>
+        <Monitor className="size-4" aria-hidden="true" />
+        <span>Install the desktop app</span>
       </button>
 
-      {showDesktopModal && (
-        <DesktopInstallModal
-          onClose={() => setShowDesktopModal(false)}
-          onDirectInstall={handleInstallClick}
-          hasDirectPrompt={Boolean(deferredPrompt)}
-        />
-      )}
+      {showDesktopModal &&
+        createPortal(
+          <DesktopInstallModal
+            onClose={() => setShowDesktopModal(false)}
+            onDirectInstall={handleInstallClick}
+          />,
+          document.body
+        )}
     </>
   );
 }
@@ -104,14 +77,12 @@ export function InstallAppButton({ variant = "navbar", className = "" }: Install
 function DesktopInstallModal({
   onClose,
   onDirectInstall,
-  hasDirectPrompt,
 }: {
   onClose: () => void;
   onDirectInstall: () => void;
-  hasDirectPrompt: boolean;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
       <div className="relative w-full max-w-xl rounded-2xl bg-white p-6 sm:p-8 shadow-2xl border border-slate-200 animate-in zoom-in-95 text-left">
         {/* Close Button */}
         <button
@@ -144,7 +115,7 @@ function DesktopInstallModal({
         {/* Browser Address Bar Illustration (Showing the Chrome / Edge Install icon) */}
         <div className="my-5 p-4 rounded-xl bg-slate-900 text-slate-100 border border-slate-800 shadow-inner">
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 mb-2">
-            <span>Install directly from your browser's top search / URL bar:</span>
+            <span>Install directly from your browser&apos;s top search / URL bar:</span>
             <span className="text-indigo-400 font-bold">Chrome & Edge</span>
           </div>
 

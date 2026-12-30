@@ -10,6 +10,7 @@
  */
 export type FaqCategory =
   | "product"
+  | "eva"
   | "pricing"
   | "compliance"
   | "hardware"
@@ -19,12 +20,13 @@ export type FaqItem = {
   question: string;
   answer: string;
   category: FaqCategory;
-  /** Rendered on the landing page (the 6 highest-intent questions). */
+  /** Rendered on the landing page (the highest-intent questions). */
   onLanding?: boolean;
 };
 
 export const FAQ_CATEGORY_LABELS: Record<FaqCategory, string> = {
   product: "Product",
+  eva: "Eva AI and promotions",
   pricing: "Pricing & trial",
   compliance: "Compliance & data",
   hardware: "Hardware & printing",
@@ -38,6 +40,40 @@ export const ALL_FAQ: FaqItem[] = [
       "Optical Manager is cloud software for optical stores, eye clinics and opticians in India. It combines GST-compliant billing and POS, frame and lens inventory, patient and prescription records, and WhatsApp receipts in one platform.",
     category: "product",
     onLanding: true,
+  },
+  {
+    question: "What is Eva AI and what does it do?",
+    answer:
+      "Eva is the AI assistant in the Optical Manager owner panel. It answers questions about sales, stock, orders and dues from your own shop records, reads supplier bills from a photo or PDF, and prepares a daily briefing with late orders, low stock and pending dues.",
+    category: "eva",
+    onLanding: true,
+  },
+  {
+    question: "Can Eva change my shop's data without asking me?",
+    answer:
+      "Changes to stock, prices, payments, transfers and order stages only go through after you approve them on a confirmation card. Small edits you ask for, such as a note or a customer's contact details, are saved straight away and shown to you. Eva cannot delete records.",
+    category: "eva",
+    onLanding: true,
+  },
+  {
+    question: "How does Optical Manager help me get more repeat customers?",
+    answer:
+      "The AI Growth Copilot in the owner panel groups customers who have a reason to return, such as a yearly eye test that is due, unused store credit or no visit in six months. It drafts a WhatsApp message for each group, and you choose who receives it.",
+    category: "eva",
+    onLanding: true,
+  },
+  {
+    question: "What is the difference between the owner panel and the shop panel?",
+    answer:
+      "The owner panel shows every shop together, with reports, staff access, Eva AI and promotions. The shop panel is for managers and counter staff in one shop, with billing, stock, purchases, customers and appointments.",
+    category: "product",
+    onLanding: true,
+  },
+  {
+    question: "Can I bring my existing customers and stock into Optical Manager?",
+    answer:
+      "Yes. You can import customers, stock, purchases and old invoices from CSV files, and check the rows before they are saved.",
+    category: "operations",
   },
   {
     question: "How much does Optical Manager cost?",
@@ -65,14 +101,12 @@ export const ALL_FAQ: FaqItem[] = [
     answer:
       "Yes. The built-in thermal barcode engine prints 81 × 12 mm dumbbell labels natively for TSC and Zebra thermal printers.",
     category: "hardware",
-    onLanding: true,
   },
   {
     question: "Does it store optical prescriptions?",
     answer:
       "Yes. Patient records store right and left eye prescriptions with sphere, cylinder, axis and add values in dioptres, linked to every invoice.",
     category: "operations",
-    onLanding: true,
   },
   {
     question: "Can I send invoices to customers on WhatsApp?",
@@ -112,7 +146,7 @@ export const ALL_FAQ: FaqItem[] = [
   },
 ];
 
-/** The 6 highest-intent questions rendered on the landing page. */
+/** The highest-intent questions rendered on the landing page. */
 export const LANDING_FAQ: FaqItem[] = ALL_FAQ.filter((item) => item.onLanding);
 
 /**

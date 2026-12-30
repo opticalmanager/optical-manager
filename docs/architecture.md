@@ -71,15 +71,21 @@ The public marketing surface is a self-contained, server-rendered layer with no 
 lib/seo/
   site.ts        SITE_URL, SITE_NAME, SITE_TITLE, SITE_DESCRIPTION, CONTACT,
                  SOCIAL_PROFILES, PUBLIC_ROUTES, CONTENT_LAST_MODIFIED, absoluteUrl()
-  faq.ts         ALL_FAQ (12 categorised entries) → LANDING_FAQ (6) + FAQ_PAGE_ONLY (6)
+  faq.ts         ALL_FAQ (categorised entries, incl. `eva`) → LANDING_FAQ + FAQ_PAGE_ONLY
+  how-it-works.ts  HOW_IT_WORKS: the four steps shared by `/`, `/how-it-works`, HowTo JSON-LD, llms.txt
+  nav.ts         NAV_LINKS (5) + FOOTER_LINKS
   pricing.ts     PRICING (monthly/annual) + PRICING_MATRIX
   schema.ts      Organization / WebSite / SoftwareApplication / Offer / FAQPage /
-                 BreadcrumbList / Product / AboutPage graph builders
+                 BreadcrumbList / Product / AboutPage / HowTo graph builders
   og-image.tsx   Shared 1200×630 ImageResponse renderer
 
 components/seo/JsonLd.tsx        Native <script type="application/ld+json"> (escapes `<` → \u003c)
 components/landing/FaqSection.tsx  Visible accordion, server component, zero JS
-components/landing/TrustSection.tsx  GST / data-isolation / support pillars
+components/landing/FaqList.tsx     The one <details> accordion (/, /faq, /pricing)
+components/landing/Navbar.tsx, Footer.tsx   One chrome for every public page
+components/landing/Reveal.tsx      Reveal (enter once) + Stage (preview animations), DOM writes only
+components/landing/landing.css     Keyframes; every element rests in its finished state
+components/landing/useAutoAdvance.ts  Timed tabs: stop on click, pause on hover/focus, off under reduced motion
 
 app/sitemap.ts                   Derived from PUBLIC_ROUTES, fixed lastmod
 app/robots.ts                    Allows AI answer-engine agents, disallows private paths
@@ -87,9 +93,10 @@ app/opengraph-image.tsx          File-convention 1200×630 card (build-time stat
 app/twitter-image.tsx            File-convention 1200×630 card (build-time static)
 app/llms.txt/route.ts            GEO/AEO plain-text index (revalidate 86400)
 
-app/(marketing)/layout.tsx       Server-rendered chrome for /pricing, /faq, /about
+app/(marketing)/layout.tsx       Shared Navbar + Footer for /how-it-works, /pricing, /faq, /about
+app/(marketing)/how-it-works/page.tsx  Four animated steps; HowTo + BreadcrumbList
 app/(marketing)/pricing/page.tsx Product + Offer + BreadcrumbList
-app/(marketing)/faq/page.tsx     All 12 questions by category; FAQPage for FAQ_PAGE_ONLY only
+app/(marketing)/faq/page.tsx     All questions by category; FAQPage for FAQ_PAGE_ONLY only
 app/(marketing)/about/page.tsx   AboutPage + BreadcrumbList, factual only
 ```
 
@@ -100,7 +107,9 @@ app/(marketing)/about/page.tsx   AboutPage + BreadcrumbList, factual only
 - No `Review`, `AggregateRating` or `LocalBusiness` markup is emitted — the previous testimonials were not verifiable third-party reviews (AGENTS.md rule 14).
 - The same `FAQPage` payload is never emitted on two URLs: `/` marks up `LANDING_FAQ`, `/faq` marks up `FAQ_PAGE_ONLY`.
 - `openGraph.images` / `twitter.images` are never declared in metadata — the file-based `opengraph-image.tsx` / `twitter-image.tsx` conventions outrank the metadata object in Next.js 16.
-- `app/(marketing)/*` and `app/(legal)/*` are server components with zero `framer-motion`; the landing page's motion is confined to leaf client components in `components/landing/`.
+- `app/(marketing)/*` and `app/(legal)/*` ship zero `framer-motion`. On `/` only the hero uses it; every other section animates with CSS from `landing.css`.
+- Marketing previews use real field names and statuses with grey bars for values. They never show invented customers, amounts or results (AGENTS.md rule 14).
+- Marketing copy must not claim automated promotion triggers or scheduled campaigns while `CampaignsTab`, `TemplatesTab` and `TriggersTab` render sample rows.
 
 ### 2. Service & Action Layer Architecture
 

@@ -7,17 +7,17 @@ import {
 } from "@/lib/seo/site";
 import Navbar from "@/components/landing/Navbar";
 import HeroSection from "@/components/landing/HeroSection";
-import FeaturesShowcase from "@/components/landing/FeaturesShowcase";
-import DeepDive from "@/components/landing/DeepDive";
-import StatsSection from "@/components/landing/StatsSection";
+import FeaturesSection from "@/components/landing/FeaturesSection";
+import WorkspacesSection from "@/components/landing/WorkspacesSection";
+import EvaSection from "@/components/landing/EvaSection";
+import GrowthSection from "@/components/landing/GrowthSection";
+import HowItWorksSection from "@/components/landing/HowItWorksSection";
 import TrustSection from "@/components/landing/TrustSection";
 import PricingSection from "@/components/landing/PricingSection";
 import FaqSection from "@/components/landing/FaqSection";
 import ContactSection from "@/components/landing/ContactSection";
 import Footer from "@/components/landing/Footer";
 import { StandaloneRedirect } from "@/components/landing/StandaloneRedirect";
-import { ScrollProgress } from "@/components/landing/motion";
-import ContinuousGridBackground from "@/components/landing/ContinuousGridBackground";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { landingGraph } from "@/lib/seo/schema";
 import { LANDING_FAQ } from "@/lib/seo/faq";
@@ -51,21 +51,23 @@ export const metadata: Metadata = {
 
 export default function HomePage() {
   return (
-    <main className="relative min-h-screen bg-white text-slate-900 selection:bg-blue-100 selection:text-blue-900">
+    <div className="relative min-h-screen bg-white text-slate-900 selection:bg-blue-100">
       <JsonLd data={landingGraph(LANDING_FAQ)} />
-      <ContinuousGridBackground />
-      <ScrollProgress />
       <StandaloneRedirect />
       <Navbar />
+      <main>
       <HeroSection />
-      <FeaturesShowcase />
-      <DeepDive />
-      <StatsSection />
+      <FeaturesSection />
+      <WorkspacesSection />
+      <EvaSection />
+      <GrowthSection />
+      <HowItWorksSection />
       <TrustSection />
       <PricingSection />
       <FaqSection />
       <ContactSection />
+      </main>
       <Footer />
-    </main>
+    </div>
   );
 }
