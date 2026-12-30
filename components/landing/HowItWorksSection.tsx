@@ -1,49 +1,54 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Megaphone, ReceiptText, Sparkles, Store } from "lucide-react";
 import { HOW_IT_WORKS } from "@/lib/seo/how-it-works";
 import { Reveal, Stage } from "./Reveal";
-import { BTN_SECONDARY, CONTAINER, SectionHeading } from "./ui";
+import { BTN_SECONDARY, CARD, delay, Section, SectionHeading, type Accent } from "./ui";
+
+const LOOK: { icon: typeof Store; accent: Accent }[] = [
+  { icon: Store, accent: "blue" },
+  { icon: ReceiptText, accent: "teal" },
+  { icon: Sparkles, accent: "amber" },
+  { icon: Megaphone, accent: "rose" },
+];
 
 /** Short version of /how-it-works for the landing page. */
 export default function HowItWorksSection() {
   return (
-    <section id="how-it-works" aria-labelledby="how-heading" className="scroll-mt-20 bg-[#f5f8fd] py-16 sm:py-24">
-      <div className={CONTAINER}>
-        <SectionHeading id="how-heading" title="From first setup" accent="to customers coming back.">
-          Each step feeds the next one. What staff enter at the counter is what
-          Eva works with.
-        </SectionHeading>
+    <Section id="how-it-works" tone="sky">
+      <SectionHeading id="how-it-works-heading" title="From first setup" accent="to repeat sales.">
+        Four steps, each feeding the next. What staff enter at the counter is
+        what Eva grows the business with.
+      </SectionHeading>
 
-        <Stage className="mt-12">
-          <div className="relative">
-            <span aria-hidden="true" className="absolute left-0 right-0 top-5 hidden h-0.5 bg-[#d5e2f7] lg:block" />
-            <span aria-hidden="true" className="lp-a-grow-x absolute left-0 right-0 top-5 hidden h-0.5 bg-[#2563eb] lg:block" style={{ animationDuration: "2.6s" }} />
-            <ol className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
-              {HOW_IT_WORKS.map((step, i) => (
-                <li key={step.id} className="relative flex gap-4 lg:block">
-                  <span
-                    className="lp-a-pop grid size-10 shrink-0 place-items-center rounded-full bg-[#2563eb] font-semibold text-white ring-8 ring-[#f5f8fd]"
-                    style={{ animationDelay: `${i * 620}ms` }}
-                  >
-                    {i + 1}
+      <Stage className="mt-7 lg:mt-9">
+        <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {HOW_IT_WORKS.map((step, i) => {
+            const { icon: Icon, accent } = LOOK[i];
+            return (
+              <li key={step.id} className="lp-a-rise" style={delay(i * 170)}>
+                <Link href={`/how-it-works#${step.id}`} data-glow data-accent={accent} className={`${CARD} block h-full p-4`}>
+                  <span className="flex items-center justify-between">
+                    <span className="lp-tile"><Icon className="size-[18px]" aria-hidden="true" /></span>
+                    <span className="text-sm font-semibold text-[var(--ink)]">Step {i + 1}</span>
                   </span>
-                  <div className="lg:mt-5">
-                    <h3 className="text-lg font-semibold tracking-[-0.015em] text-slate-900">{step.title}</h3>
-                    <p className="mt-1 max-w-xs text-[15px] leading-relaxed text-slate-600">{step.short}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </Stage>
+                  <h3 className="mt-3 text-[15px] font-semibold tracking-[-0.01em] text-slate-900">{step.title}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-600">{step.short}</p>
+                  <span aria-hidden="true" className="mt-3 block h-1 overflow-hidden rounded-full bg-[var(--soft)]">
+                    <span className="lp-a-grow-x block h-full rounded-full bg-[var(--accent)]" style={delay(500 + i * 450)} />
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      </Stage>
 
-        <Reveal className="mt-10 text-center">
-          <Link href="/how-it-works" className={BTN_SECONDARY}>
-            See each step
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </Link>
-        </Reveal>
-      </div>
-    </section>
+      <Reveal className="mt-6 text-center">
+        <Link href="/how-it-works" className={BTN_SECONDARY}>
+          See how it works
+          <ArrowRight className="lp-arrow size-4" aria-hidden="true" />
+        </Link>
+      </Reveal>
+    </Section>
   );
 }

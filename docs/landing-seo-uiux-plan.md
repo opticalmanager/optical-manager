@@ -1655,3 +1655,18 @@ Supersedes the section layout and motion components described in phases 4 and 5.
 **Copy rules.** Eva claims map to `eva/` (read tools, bill scan, daily briefing, confirmation cards). Growth claims map to `services/ai-growth.service.ts` (six cohorts, 14-day shield). Low-risk edits asked of Eva save without a confirmation card, so the copy never says that everything needs approval.
 
 **Open question.** `PRICING_MATRIX` does not say which plan includes Eva AI and the AI Growth Copilot, so no page states it.
+
+## 13. Second design pass (2026-12-30)
+
+Asked for by the owner after section 12 went live: smaller cards and type, no dark panels, more colour, motion and hover feedback.
+
+| Area | Now |
+|---|---|
+| Scale | `max-w-6xl` pages, 1.9rem section headings, 14 to 15px body, 2.5rem buttons. The home page is about 30% shorter at 1440px |
+| Colour | Four accents (`blue`, `teal`, `amber`, `rose`) and four page tones (`sky`, `mint`, `peach`, `blush`) in `landing.css`. No dark sections, the footer included |
+| Background | `PageBackdrop`: a canvas net that bends towards the pointer, over colours that follow each section's `data-tone` |
+| Cards | `.lp-card` with `data-glow` lifts, tints from the pointer and fills its icon tile. On phones the feature cards swipe sideways |
+| Buttons | `.lp-btn-primary` shifts from blue to teal; `.lp-btn-secondary` fills from the pointer |
+| Closing call to action | One slim row with a moving colour border |
+
+New sections should use `Section` from `components/landing/ui.tsx`, so they get a tone, an anchor offset and the shared spacing.

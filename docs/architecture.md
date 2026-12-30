@@ -83,6 +83,8 @@ components/seo/JsonLd.tsx        Native <script type="application/ld+json"> (esc
 components/landing/FaqSection.tsx  Visible accordion, server component, zero JS
 components/landing/FaqList.tsx     The one <details> accordion (/, /faq, /pricing)
 components/landing/Navbar.tsx, Footer.tsx   One chrome for every public page
+components/landing/PageBackdrop.tsx  Canvas net, section colours, pointer glow, Lenis wheel scrolling
+components/landing/ui.tsx          Section, SectionHeading, button and card classes, accent and tone names
 components/landing/Reveal.tsx      Reveal (enter once) + Stage (preview animations), DOM writes only
 components/landing/landing.css     Keyframes; every element rests in its finished state
 components/landing/useAutoAdvance.ts  Timed tabs: stop on click, pause on hover/focus, off under reduced motion
@@ -107,7 +109,8 @@ app/(marketing)/about/page.tsx   AboutPage + BreadcrumbList, factual only
 - No `Review`, `AggregateRating` or `LocalBusiness` markup is emitted — the previous testimonials were not verifiable third-party reviews (AGENTS.md rule 14).
 - The same `FAQPage` payload is never emitted on two URLs: `/` marks up `LANDING_FAQ`, `/faq` marks up `FAQ_PAGE_ONLY`.
 - `openGraph.images` / `twitter.images` are never declared in metadata — the file-based `opengraph-image.tsx` / `twitter-image.tsx` conventions outrank the metadata object in Next.js 16.
-- `app/(marketing)/*` and `app/(legal)/*` ship zero `framer-motion`. On `/` only the hero uses it; every other section animates with CSS from `landing.css`.
+- `app/(marketing)/*` and `app/(legal)/*` ship zero `framer-motion`. On `/` the hero and the sliding tab markers (`EvaDemo`, `GrowthExplorer`, `WorkspaceExplorer`) use it; everything else animates with CSS from `landing.css`.
+- `PageBackdrop` is mounted once in `app/page.tsx` and in the marketing and legal layouts. It owns the only animation loop and pointer listener. Lenis runs only with a mouse and never under reduced motion.
 - Marketing previews use real field names and statuses with grey bars for values. They never show invented customers, amounts or results (AGENTS.md rule 14).
 - Marketing copy must not claim automated promotion triggers or scheduled campaigns while `CampaignsTab`, `TemplatesTab` and `TriggersTab` render sample rows.
 

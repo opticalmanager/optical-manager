@@ -14,6 +14,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { motion } from "framer-motion";
 import { useAutoAdvance } from "./useAutoAdvance";
 
 type Module = { name: string; icon: LucideIcon; line: string };
@@ -41,50 +42,46 @@ const MODULES: Record<"owner" | "shop", Module[]> = {
 export default function WorkspaceExplorer({ kind }: { kind: "owner" | "shop" }) {
   const modules = MODULES[kind];
   const { ref, active, pick } = useAutoAdvance<HTMLDivElement>(modules.length, kind === "owner" ? 3000 : 3400);
-  const dark = kind === "owner";
 
   return (
-    <div
-      ref={ref}
-      className={`grid overflow-hidden rounded-2xl border sm:grid-cols-[10.5rem_1fr] ${
-        dark ? "border-white/10 bg-white/[0.05]" : "border-[#dfe7f2] bg-[#f5f8fd]"
-      }`}
-    >
-      <ul className={`grid grid-cols-2 gap-1 p-2 sm:grid-cols-1 sm:border-r ${dark ? "border-white/10" : "border-[#dfe7f2]"}`}>
+    <div ref={ref} className="rounded-xl bg-[var(--soft)] p-2">
+      <ul className="grid grid-cols-2 gap-1 min-[420px]:grid-cols-3">
         {modules.map(({ name, icon: Icon }, i) => (
           <li key={name}>
             <button
               type="button"
               aria-pressed={i === active}
               onClick={() => pick(i)}
-              className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors duration-300 ${
-                i === active
-                  ? "bg-[#2563eb] text-white"
-                  : dark
-                    ? "text-slate-300 hover:bg-white/10"
-                    : "text-slate-600 hover:bg-white"
+              className={`relative flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold transition-colors duration-300 ${
+                i === active ? "text-white" : "text-slate-700 hover:bg-white/70 hover:text-[var(--ink)]"
               }`}
             >
-              <Icon className="size-4 shrink-0" aria-hidden="true" />
-              {name}
+              {i === active && (
+                <motion.span
+                  layoutId={`${kind}-module`}
+                  className="absolute inset-0 rounded-lg bg-[var(--ink)]"
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                />
+              )}
+              <Icon className="relative size-4 shrink-0" aria-hidden="true" />
+              <span className="relative truncate">{name}</span>
             </button>
           </li>
         ))}
       </ul>
 
       {/* Every description is in the HTML; the inactive ones are only faded out. */}
-      <div className="grid p-5 sm:p-6">
+      <div className="mt-2 grid min-h-[74px] rounded-lg bg-white p-3.5">
         {modules.map(({ name, icon: Icon, line }, i) => (
           <div
             key={name}
             aria-hidden={i !== active}
-            className={`flex flex-col justify-center [grid-area:1/1] transition-[opacity,transform,filter] duration-500 ${
-              i === active ? "opacity-100" : "pointer-events-none translate-y-2 opacity-0 blur-[4px]"
+            className={`flex items-center gap-3 [grid-area:1/1] transition-[opacity,transform,filter] duration-500 ${
+              i === active ? "opacity-100" : "pointer-events-none translate-y-2 opacity-0 blur-[3px]"
             }`}
           >
-            <Icon className={`size-8 ${dark ? "text-[#8db4ff]" : "text-[#2563eb]"}`} strokeWidth={1.6} aria-hidden="true" />
-            <p className={`mt-4 text-xl font-semibold tracking-[-0.02em] ${dark ? "text-white" : "text-slate-900"}`}>{name}</p>
-            <p className={`mt-1.5 text-[15px] leading-relaxed ${dark ? "text-slate-300" : "text-slate-600"}`}>{line}</p>
+            <Icon className="size-6 shrink-0 text-[var(--accent)]" strokeWidth={1.7} aria-hidden="true" />
+            <p className="text-sm leading-relaxed text-slate-700">{line}</p>
           </div>
         ))}
       </div>

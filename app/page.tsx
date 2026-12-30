@@ -5,6 +5,7 @@ import {
   SITE_DESCRIPTION,
   SITE_LOCALE,
 } from "@/lib/seo/site";
+import PageBackdrop from "@/components/landing/PageBackdrop";
 import Navbar from "@/components/landing/Navbar";
 import HeroSection from "@/components/landing/HeroSection";
 import FeaturesSection from "@/components/landing/FeaturesSection";
@@ -51,9 +52,10 @@ export const metadata: Metadata = {
 
 export default function HomePage() {
   return (
-    <div className="relative min-h-screen bg-white text-slate-900 selection:bg-blue-100">
+    <div className="relative isolate min-h-screen text-slate-900 selection:bg-blue-100">
       <JsonLd data={landingGraph(LANDING_FAQ)} />
       <StandaloneRedirect />
+      <PageBackdrop />
       <Navbar />
       <main>
       <HeroSection />

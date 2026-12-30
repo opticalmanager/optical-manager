@@ -80,33 +80,34 @@ export default function PricingPage() {
         pay monthly or yearly, only for the shops you run.
       </PageHeader>
 
-      <div className={`${CONTAINER} space-y-16 sm:space-y-20`}>
+      <div className={`${CONTAINER} space-y-12`}>
         <PlanCards />
 
-        <section aria-labelledby="matrix-heading" className="mx-auto max-w-4xl">
-          <h2 id="matrix-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900 sm:text-3xl">
+        <section aria-labelledby="matrix-heading" data-tone="mint" className="mx-auto max-w-3xl">
+          <h2 id="matrix-heading" className="text-xl font-bold tracking-[-0.02em] text-slate-900 sm:text-2xl">
             Compare the plans
           </h2>
-          <table className="mt-5 w-full border-collapse text-left">
+          <div className="mt-4 overflow-hidden rounded-2xl border border-[#d5e2f5] bg-white/85">
+          <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-sm font-semibold text-slate-700">
-                <th scope="col" className="rounded-l-xl px-3 py-3 sm:px-4">Feature</th>
-                <th scope="col" className="w-20 px-2 py-3 text-center sm:w-32">Monthly</th>
-                <th scope="col" className="w-20 rounded-r-xl px-2 py-3 text-center sm:w-32">Annual</th>
+              <tr className="bg-[#e3edff] text-sm font-semibold text-slate-700">
+                <th scope="col" className="px-3 py-2.5 sm:px-4">Feature</th>
+                <th scope="col" className="w-20 px-2 py-2.5 text-center sm:w-32">Monthly</th>
+                <th scope="col" className="w-20 px-2 py-2.5 text-center sm:w-32">Annual</th>
               </tr>
             </thead>
             <tbody>
               {PRICING_MATRIX.map((row) => (
-                <tr key={row.feature} className="border-b border-[#e6edf7]">
-                  <th scope="row" className="px-3 py-3.5 text-[15px] font-medium text-slate-800 sm:px-4">
+                <tr key={row.feature} className="border-t border-[#e6edf7] transition-colors hover:bg-[#f0f6ff]">
+                  <th scope="row" className="px-3 py-2.5 text-sm font-medium text-slate-800 sm:px-4">
                     {row.feature}
                   </th>
                   {[row.monthly, row.annual].map((included, i) => (
-                    <td key={i} className="px-2 py-3.5">
+                    <td key={i} className="px-2 py-2.5">
                       {included ? (
-                        <Check aria-label="Included" className="mx-auto size-5 text-[#2563eb]" />
+                        <Check aria-label="Included" className="mx-auto size-4 text-[#2563eb]" />
                       ) : (
-                        <Minus aria-label="Not included" className="mx-auto size-5 text-slate-300" />
+                        <Minus aria-label="Not included" className="mx-auto size-4 text-slate-300" />
                       )}
                     </td>
                   ))}
@@ -114,14 +115,15 @@ export default function PricingPage() {
               ))}
             </tbody>
           </table>
+          </div>
           <p className="mt-6 text-[15px] leading-relaxed text-slate-600">
             <span className="font-semibold text-slate-900">Paid separately:</span>{" "}
             {NOT_INCLUDED}
           </p>
         </section>
 
-        <section aria-labelledby="pricing-faq-heading" className="mx-auto max-w-4xl">
-          <h2 id="pricing-faq-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900 sm:text-3xl">
+        <section aria-labelledby="pricing-faq-heading" data-tone="peach" className="mx-auto max-w-3xl">
+          <h2 id="pricing-faq-heading" className="text-xl font-bold tracking-[-0.02em] text-slate-900 sm:text-2xl">
             Pricing questions
           </h2>
           <div className="mt-5">

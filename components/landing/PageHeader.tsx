@@ -15,18 +15,18 @@ export default function PageHeader({
   children: ReactNode;
 }) {
   return (
-    <header className="-mt-16 bg-[linear-gradient(180deg,#dfeaff_0%,#f1f6ff_70%,#ffffff_100%)] pt-16">
-      <div className={`${CONTAINER} pb-12 pt-10 sm:pb-16 sm:pt-16`}>
+    <header data-tone="sky" className="-mt-16 pt-16">
+      <div className={`${CONTAINER} pb-8 pt-8 sm:pb-10 sm:pt-12`}>
         <nav aria-label="Breadcrumb" className="text-sm text-slate-500">
           <Link href="/" className="hover:text-slate-900">Home</Link>
           <span aria-hidden="true" className="mx-2 text-slate-400">/</span>
           <span aria-current="page" className="text-slate-800">{crumb}</span>
         </nav>
-        <h1 className="mt-5 max-w-3xl text-balance text-4xl font-bold leading-[1.08] tracking-[-0.035em] text-slate-900 sm:text-5xl lg:text-6xl">
+        <h1 className="mt-3 max-w-2xl text-balance text-3xl font-bold leading-[1.12] tracking-[-0.03em] text-slate-900 sm:text-[2.5rem]">
           {title}
-          {accent && <span className="text-[#2563eb]"> {accent}</span>}
+          {accent && <span className="lp-ink"> {accent}</span>}
         </h1>
-        <p className="mt-5 max-w-2xl text-pretty text-lg leading-relaxed text-slate-600">{children}</p>
+        <p className="mt-3 max-w-xl text-pretty text-base leading-relaxed text-slate-600">{children}</p>
       </div>
     </header>
   );

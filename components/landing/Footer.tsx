@@ -4,14 +4,14 @@ import { CONTACT, SITE_NAME, SOCIAL_PROFILES } from "@/lib/seo/site";
 import { FOOTER_LINKS } from "@/lib/seo/nav";
 import { InstallAppButton } from "./InstallAppButton";
 
-const LINK = "text-sm text-slate-400 transition-colors hover:text-white";
+const LINK = "text-sm text-slate-600 transition-colors hover:text-[#1d4ed8]";
 
 /** Footer shared by every public page. Server component. */
 export default function Footer() {
   return (
-    <footer className="bg-[#0b1530] text-white print:hidden">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-        <div className="grid gap-10 lg:grid-cols-[1.3fr_2fr]">
+    <footer className="relative border-t border-[#c9dbf5] bg-white/60 text-slate-900 print:hidden">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+        <div className="grid gap-8 lg:grid-cols-[1.3fr_2fr]">
           <div>
             <div className="flex items-center gap-3">
               <span className="grid size-10 place-items-center rounded-full bg-white">
@@ -19,7 +19,7 @@ export default function Footer() {
               </span>
               <span className="text-lg font-bold tracking-[-0.02em]">{SITE_NAME}</span>
             </div>
-            <p className="mt-4 max-w-sm text-sm leading-relaxed text-slate-400">
+            <p className="mt-4 max-w-sm text-sm leading-relaxed text-slate-600">
               Billing, stock, prescriptions and promotions for optical stores
               and eye clinics in India.
             </p>
@@ -32,7 +32,7 @@ export default function Footer() {
             {FOOTER_LINKS.map((column) => (
               <nav key={column.title} aria-label={column.title}>
                 <p className="text-sm font-semibold">{column.title}</p>
-                <ul className="mt-3 space-y-2.5">
+                <ul className="mt-3 space-y-2">
                   {column.links.map((link) => (
                     <li key={link.href}>
                       <Link href={link.href} className={LINK}>
@@ -45,7 +45,7 @@ export default function Footer() {
             ))}
             <div className="col-span-2 sm:col-span-1">
               <p className="text-sm font-semibold">Contact</p>
-              <ul className="mt-3 space-y-2.5">
+              <ul className="mt-3 space-y-2">
                 <li>
                   <a href={`https://wa.me/${CONTACT.whatsappPrimary}`} target="_blank" rel="noopener noreferrer" className={LINK}>
                     WhatsApp us
@@ -73,7 +73,7 @@ export default function Footer() {
           </div>
         </div>
 
-        <p className="mt-12 border-t border-white/10 pt-6 text-sm text-slate-400">
+        <p className="mt-8 border-t border-[#d5e2f5] pt-5 text-sm text-slate-600">
           © {new Date().getFullYear()} {SITE_NAME}. Made in {CONTACT.addressLocality}, India.
         </p>
       </div>

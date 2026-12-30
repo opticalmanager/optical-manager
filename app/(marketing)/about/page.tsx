@@ -110,10 +110,10 @@ export default function AboutPage() {
         {SITE_DESCRIPTION}
       </PageHeader>
 
-      <div className={`${CONTAINER} space-y-12 pt-4`}>
-        <section aria-labelledby="who-heading" className="grid gap-4 border-t border-[#dfe7f2] pt-8 lg:grid-cols-[0.8fr_1.6fr] lg:gap-16">
-          <h2 id="who-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900">Who it is for</h2>
-          <p className="max-w-2xl text-lg leading-relaxed text-slate-700">
+      <div className={`${CONTAINER} space-y-4`}>
+        <section aria-labelledby="who-heading" data-tone="sky" className="grid gap-3 rounded-2xl border border-[#d5e2f5] bg-white/80 p-5 sm:p-7 lg:grid-cols-[0.6fr_1.6fr] lg:gap-10">
+          <h2 id="who-heading" className="text-lg font-bold tracking-[-0.02em] text-slate-900">Who it is for</h2>
+          <p className="max-w-2xl text-[15px] leading-relaxed text-slate-700">
             Independent optical retailers, eye clinics, opticians and
             multi-store chains operating in India. A single-store shop runs on
             one login; a chain runs every branch from an owner account with
@@ -121,44 +121,44 @@ export default function AboutPage() {
           </p>
         </section>
 
-        <section aria-labelledby="what-heading" className="grid gap-4 border-t border-[#dfe7f2] pt-8 lg:grid-cols-[0.8fr_1.6fr] lg:gap-16">
-          <h2 id="what-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900">What it does</h2>
-          <dl className="grid gap-x-10 gap-y-7 sm:grid-cols-2">
+        <section aria-labelledby="what-heading" data-tone="mint" className="grid gap-3 rounded-2xl border border-[#d5e2f5] bg-white/80 p-5 sm:p-7 lg:grid-cols-[0.6fr_1.6fr] lg:gap-10">
+          <h2 id="what-heading" className="text-lg font-bold tracking-[-0.02em] text-slate-900">What it does</h2>
+          <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
             {CAPABILITIES.map((cap) => (
               <div key={cap.title}>
-                <dt className="text-lg font-semibold tracking-[-0.015em] text-slate-900">{cap.title}</dt>
-                <dd className="mt-1 leading-relaxed text-slate-600">{cap.body}</dd>
+                <dt className="text-[15px] font-semibold text-slate-900">{cap.title}</dt>
+                <dd className="mt-1 text-sm leading-relaxed text-slate-600">{cap.body}</dd>
               </div>
             ))}
           </dl>
         </section>
 
-        <section aria-labelledby="tech-heading" className="grid gap-4 border-t border-[#dfe7f2] pt-8 lg:grid-cols-[0.8fr_1.6fr] lg:gap-16">
-          <h2 id="tech-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900">How it is built</h2>
-          <ul className="max-w-2xl space-y-3 leading-relaxed text-slate-700">
+        <section aria-labelledby="tech-heading" data-tone="peach" className="grid gap-3 rounded-2xl border border-[#d5e2f5] bg-white/80 p-5 sm:p-7 lg:grid-cols-[0.6fr_1.6fr] lg:gap-10">
+          <h2 id="tech-heading" className="text-lg font-bold tracking-[-0.02em] text-slate-900">How it is built</h2>
+          <ul className="max-w-2xl space-y-2 text-[15px] leading-relaxed text-slate-700">
             {TECHNOLOGY.map((line) => (
               <li key={line} className="flex items-start gap-3">
-                <span aria-hidden="true" className="mt-2.5 size-1.5 shrink-0 rounded-full bg-[#2563eb]" />
+                <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#2563eb]" />
                 {line}
               </li>
             ))}
           </ul>
         </section>
 
-        <section aria-labelledby="team-heading" className="grid gap-4 border-t border-[#dfe7f2] pt-8 lg:grid-cols-[0.8fr_1.6fr] lg:gap-16">
-          <h2 id="team-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900">Who builds it</h2>
+        <section aria-labelledby="team-heading" data-tone="blush" className="grid gap-3 rounded-2xl border border-[#d5e2f5] bg-white/80 p-5 sm:p-7 lg:grid-cols-[0.6fr_1.6fr] lg:gap-10">
+          <h2 id="team-heading" className="text-lg font-bold tracking-[-0.02em] text-slate-900">Who builds it</h2>
           <ul className="grid gap-6 sm:grid-cols-2">
             {FOUNDERS.map((person) => (
               <li key={person.name}>
-                <p className="text-lg font-semibold tracking-[-0.015em] text-slate-900">{person.name}</p>
+                <p className="text-[15px] font-semibold text-slate-900">{person.name}</p>
                 <p className="mt-0.5 text-slate-600">{person.role}</p>
               </li>
             ))}
           </ul>
         </section>
 
-        <section aria-labelledby="contact-heading" className="grid gap-4 border-t border-[#dfe7f2] pt-8 lg:grid-cols-[0.8fr_1.6fr] lg:gap-16">
-          <h2 id="contact-heading" className="text-2xl font-bold tracking-[-0.025em] text-slate-900">Talk to us</h2>
+        <section aria-labelledby="contact-heading" data-tone="sky" className="grid gap-3 rounded-2xl border border-[#d5e2f5] bg-white/80 p-5 sm:p-7 lg:grid-cols-[0.6fr_1.6fr] lg:gap-10">
+          <h2 id="contact-heading" className="text-lg font-bold tracking-[-0.02em] text-slate-900">Talk to us</h2>
           <ul className="space-y-2 text-slate-700">
             <li>
               <a href={`mailto:${CONTACT.email}`} className={LINK}>{CONTACT.email}</a>

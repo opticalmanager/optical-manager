@@ -1,34 +1,34 @@
 import { Headset, Lock, ReceiptIndianRupee, WifiOff } from "lucide-react";
 import { Reveal } from "./Reveal";
-import { CONTAINER, SectionHeading } from "./ui";
+import { CARD, Section, SectionHeading } from "./ui";
 
 /** Every line is checkable against shipped behaviour or the published terms. */
 const PROMISES = [
-  { icon: ReceiptIndianRupee, title: "GST done properly", body: "Different HSN codes and tax rates on the same bill, split into CGST, SGST or IGST." },
-  { icon: WifiOff, title: "Works through a power cut", body: "Install it on a laptop or phone. Billing continues offline and syncs when you reconnect." },
-  { icon: Lock, title: "Your records stay yours", body: "Each business is kept separate, and managers see only the shops you give them." },
-  { icon: Headset, title: "A person picks up", body: "WhatsApp or call the team that builds it, Monday to Saturday, 9 AM to 7 PM." },
+  { icon: ReceiptIndianRupee, accent: "blue", title: "GST done properly", body: "Mixed HSN codes and rates on one bill, split into CGST, SGST or IGST." },
+  { icon: WifiOff, accent: "amber", title: "No internet, no problem", body: "Install it and keep billing offline. It syncs when you reconnect." },
+  { icon: Lock, accent: "rose", title: "Your records stay yours", body: "Every business is kept separate. Managers see only their shops." },
+  { icon: Headset, accent: "teal", title: "A person picks up", body: "Call or WhatsApp the makers, Monday to Saturday, 9 AM to 7 PM." },
 ];
 
 export default function TrustSection() {
   return (
-    <section id="trust" aria-labelledby="trust-heading" className="scroll-mt-20 bg-white py-16 sm:py-24">
-      <div className={`${CONTAINER} grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16`}>
-        <SectionHeading id="trust-heading" align="left" title="Built for Indian optical shops," accent="on ordinary days and bad ones." />
-        <Reveal delay={80}>
-          <dl className="grid gap-x-10 gap-y-8 sm:grid-cols-2">
-            {PROMISES.map(({ icon: Icon, title, body }) => (
-              <div key={title}>
-                <dt className="flex items-center gap-3 text-lg font-semibold tracking-[-0.015em] text-slate-900">
-                  <Icon className="size-5 shrink-0 text-[#2563eb]" aria-hidden="true" />
-                  {title}
-                </dt>
-                <dd className="mt-2 text-[15px] leading-relaxed text-slate-600">{body}</dd>
+    <Section id="trust" tone="mint">
+      <SectionHeading id="trust-heading" title="Built for the way" accent="Indian optical shops work." />
+      <ul className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {PROMISES.map(({ icon: Icon, accent, title, body }, i) => (
+          <li key={title}>
+            <Reveal delay={i * 70} className="h-full">
+              <div data-glow data-accent={accent} className={`${CARD} flex h-full gap-3 p-3.5 sm:block sm:p-4`}>
+                <span className="lp-tile"><Icon className="size-[18px]" aria-hidden="true" /></span>
+                <div>
+                  <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-slate-900 sm:mt-3">{title}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-600">{body}</p>
+                </div>
               </div>
-            ))}
-          </dl>
-        </Reveal>
-      </div>
-    </section>
+            </Reveal>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
