@@ -1,61 +1,61 @@
-import { Check } from "lucide-react";
+import { Check, Glasses, Store } from "lucide-react";
 import { Reveal } from "./Reveal";
-import { CONTAINER, SectionHeading } from "./ui";
+import { CARD, Section, SectionHeading } from "./ui";
 import WorkspaceExplorer from "./WorkspaceExplorer";
 
 const PANELS = [
   {
     kind: "owner" as const,
+    accent: "blue",
+    icon: Store,
     title: "Owner panel",
-    lead: "For the person who answers for every shop. See all of them without standing in any of them.",
-    points: ["All shops together, or one at a time", "Decides what each manager can open", "Includes Eva AI and promotions"],
+    lead: "See every shop without standing in one.",
+    points: ["All shops, or one", "Set staff access", "Eva AI and promotions"],
   },
   {
     kind: "shop" as const,
+    accent: "teal",
+    icon: Glasses,
     title: "Shop panel",
-    lead: "For the manager and staff at the counter. Built to finish the bill while the customer is still standing there.",
-    points: ["Shows only the shop they work in", "Keeps billing when the internet drops", "Works with barcode and thermal printers"],
+    lead: "Finish the bill while the customer is still at the counter.",
+    points: ["Only their own shop", "Bills offline", "Barcode and thermal print"],
   },
 ];
 
 export default function WorkspacesSection() {
   return (
-    <section id="workspaces" aria-labelledby="workspaces-heading" className="scroll-mt-20 bg-white py-16 sm:py-24">
-      <div className={CONTAINER}>
-        <SectionHeading id="workspaces-heading" title="Two panels," accent="because owners and counters need different things.">
-          Both work on the same live records. Each person signs in to the one
-          that fits their job.
-        </SectionHeading>
+    <Section id="workspaces" tone="mint">
+      <SectionHeading id="workspaces-heading" title="Two panels." accent="Each person sees only what they need.">
+        Owners get the full picture. Counter staff get speed. Both work on the
+        same live records.
+      </SectionHeading>
 
-        <div className="mt-10 grid gap-4 lg:mt-14 lg:grid-cols-2">
-          {PANELS.map(({ kind, title, lead, points }, i) => {
-            const dark = kind === "owner";
-            return (
-              <Reveal key={kind} delay={i * 100}>
-                <article
-                  className={`flex h-full flex-col rounded-3xl p-5 sm:p-8 ${
-                    dark ? "bg-[#0b1530] text-white" : "border border-[#dfe7f2] bg-white text-slate-900"
-                  }`}
-                >
-                  <h3 className="text-2xl font-bold tracking-[-0.025em]">{title}</h3>
-                  <p className={`mt-2 max-w-md leading-relaxed ${dark ? "text-slate-300" : "text-slate-600"}`}>{lead}</p>
-                  <ul className={`mb-6 mt-4 space-y-2 text-[15px] ${dark ? "text-slate-200" : "text-slate-700"}`}>
-                    {points.map((point) => (
-                      <li key={point} className="flex items-center gap-2.5">
-                        <Check className={`size-4 shrink-0 ${dark ? "text-[#8db4ff]" : "text-[#2563eb]"}`} aria-hidden="true" />
-                        {point}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-auto">
-                    <WorkspaceExplorer kind={kind} />
-                  </div>
-                </article>
-              </Reveal>
-            );
-          })}
-        </div>
+      <div className="mt-7 grid gap-3.5 lg:mt-9 lg:grid-cols-2">
+        {PANELS.map(({ kind, accent, icon: Icon, title, lead, points }, i) => (
+          <Reveal key={kind} delay={i * 90}>
+            <article data-glow data-accent={accent} className={`${CARD} flex h-full flex-col p-4 sm:p-5`}>
+              <div className="flex items-center gap-3">
+                <span className="lp-tile"><Icon className="size-[18px]" aria-hidden="true" /></span>
+                <div>
+                  <h3 className="text-lg font-bold leading-tight tracking-[-0.02em] text-slate-900">{title}</h3>
+                  <p className="text-sm text-slate-600">{lead}</p>
+                </div>
+              </div>
+              <ul className="mb-4 mt-3.5 flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-slate-700">
+                {points.map((point) => (
+                  <li key={point} className="flex items-center gap-1.5">
+                    <Check className="size-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                    {point}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-auto">
+                <WorkspaceExplorer kind={kind} />
+              </div>
+            </article>
+          </Reveal>
+        ))}
       </div>
-    </section>
+    </Section>
   );
 }

@@ -20,6 +20,7 @@ Optical Manager is built with cutting-edge web technologies designed for zero-la
 | Technology | Version | Purpose |
 | :--- | :--- | :--- |
 | **TailwindCSS** | `^4.0.0` | Utility-first CSS framework for high-density SaaS layouts. |
+| **Lenis** | `^1.3.30` | Smooth wheel scrolling on the public pages only (`components/landing/PageBackdrop.tsx`). |
 | **Lucide React** | `^0.487.0` | Enterprise iconography set. |
 | **Shadcn UI / Radix** | `^4.6.0` | Unstyled accessible primitive components. |
 | **Recharts** | `^3.9.2` | SVG-based charting library for revenue trendlines, category splits, and fulfillment donuts. |

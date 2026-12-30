@@ -1,3 +1,4 @@
+import PageBackdrop from "@/components/landing/PageBackdrop";
 import Navbar from "@/components/landing/Navbar";
 import Footer from "@/components/landing/Footer";
 
@@ -8,7 +9,8 @@ export default function LegalLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col bg-[#f5f8fd]">
+    <div className="relative isolate flex min-h-screen flex-col">
+      <PageBackdrop />
       <Navbar />
       <div className="mx-auto w-full max-w-4xl flex-1 px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         {children}

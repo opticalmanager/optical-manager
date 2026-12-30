@@ -48,7 +48,7 @@ export function InstallAppButton({ variant = "hero", className = "" }: InstallAp
 
   const tone =
     variant === "footer"
-      ? "border border-white/20 px-4 py-2 text-white hover:bg-white/10"
+      ? "border border-[#bcd0ee] bg-white/70 px-3.5 py-1.5 text-slate-700 hover:border-[#2563eb] hover:text-[#1d4ed8]"
       : "px-2 py-2 text-slate-600 hover:text-[#1d4ed8]";
 
   return (
@@ -82,7 +82,7 @@ function DesktopInstallModal({
   onDirectInstall: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+    <div data-lenis-prevent className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-[#1e3a6b]/35 backdrop-blur-xs p-4 animate-in fade-in">
       <div className="relative w-full max-w-xl rounded-2xl bg-white p-6 sm:p-8 shadow-2xl border border-slate-200 animate-in zoom-in-95 text-left">
         {/* Close Button */}
         <button
@@ -113,16 +113,16 @@ function DesktopInstallModal({
         </div>
 
         {/* Browser Address Bar Illustration (Showing the Chrome / Edge Install icon) */}
-        <div className="my-5 p-4 rounded-xl bg-slate-900 text-slate-100 border border-slate-800 shadow-inner">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 mb-2">
+        <div className="my-5 p-4 rounded-xl bg-[#eef5ff] text-slate-700 border border-[#cfdef5]">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 mb-2">
             <span>Install directly from your browser&apos;s top search / URL bar:</span>
-            <span className="text-indigo-400 font-bold">Chrome & Edge</span>
+            <span className="text-[#1d4ed8] font-bold">Chrome & Edge</span>
           </div>
 
           {/* Mock Browser URL Bar */}
-          <div className="flex items-center gap-2 bg-slate-800/90 border border-slate-700/80 rounded-lg px-3 py-2 text-xs">
+          <div className="flex items-center gap-2 bg-white border border-[#cfdef5] rounded-lg px-3 py-2 text-xs">
             <span className="text-slate-400">🔒</span>
-            <span className="text-slate-300 font-mono text-[11px] flex-1 truncate">
+            <span className="text-slate-700 font-mono text-[11px] flex-1 truncate">
               opticalmanager.in<span className="text-slate-500">/shop/dashboard</span>
             </span>
 
@@ -134,7 +134,7 @@ function DesktopInstallModal({
 
             <span className="text-slate-400 ml-1">⋮</span>
           </div>
-          <p className="text-[11px] text-slate-400 mt-2.5 leading-relaxed">
+          <p className="text-[11px] text-slate-600 mt-2.5 leading-relaxed">
             💡 Look at the <strong>right-hand side of your browser address bar</strong> at the top of the screen (next to the bookmark star). Click the <strong>Install icon</strong> (computer with down arrow) to add Optical Manager directly to your Windows desktop and taskbar.
           </p>
         </div>

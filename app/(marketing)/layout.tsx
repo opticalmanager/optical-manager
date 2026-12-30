@@ -1,3 +1,4 @@
+import PageBackdrop from "@/components/landing/PageBackdrop";
 import Navbar from "@/components/landing/Navbar";
 import Footer from "@/components/landing/Footer";
 
@@ -12,7 +13,8 @@ export default function MarketingLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col bg-white text-slate-900 selection:bg-blue-100">
+    <div className="relative isolate flex min-h-screen flex-col text-slate-900 selection:bg-blue-100">
+      <PageBackdrop />
       <Navbar />
       <main className="flex-1">{children}</main>
       <Footer />

@@ -1,3 +1,5 @@
+@layer theme, base, components, utilities;
+
 /*
  * Motion for the public marketing pages.
  *
@@ -16,8 +18,10 @@
 }
 .lp-reveal[data-state="pending"] {
   opacity: 0;
-  transform: translate3d(0, 22px, 0);
-  filter: blur(7px);
+  transform: translate3d(0, 26px, 0) scale(0.985);
+  filter: blur(6px);
+  /* Hide at once below the fold; only the arrival is animated. */
+  transition: none;
 }
 
 .lp-stage [class*="lp-a-"] {
@@ -65,6 +69,245 @@
 .lp-faq details[open]::details-content { height: auto; }
 
 /* How it works: cards stack over each other on tall desktop screens only. */
-@media (min-width: 1024px) and (min-height: 760px) {
-  .lp-stack > li { position: sticky; top: calc(96px + var(--i) * 14px); }
+@media (min-width: 1024px) and (min-height: 700px) {
+  .lp-stack > li { position: sticky; top: calc(84px + var(--i) * 12px); }
 }
+
+/* ---------------------------------------------------------------- colour */
+
+/* Registered so the page colours can cross-fade. */
+@property --page { syntax: "<color>"; inherits: true; initial-value: #eef5ff; }
+@property --glow-a { syntax: "<color>"; inherits: true; initial-value: #bfdbff; }
+@property --glow-b { syntax: "<color>"; inherits: true; initial-value: #b8f0ea; }
+
+.lp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  overflow: hidden;
+  background: var(--page);
+  transition: --page 1100ms ease, --glow-a 1100ms ease, --glow-b 1100ms ease;
+}
+.lp-backdrop[data-tone="sky"] { --page: #eef5ff; --glow-a: #b5d5ff; --glow-b: #b8f0ea; }
+.lp-backdrop[data-tone="mint"] { --page: #ecfaf6; --glow-a: #a9ecd8; --glow-b: #bcdcff; }
+.lp-backdrop[data-tone="peach"] { --page: #fff6ec; --glow-a: #ffd9ae; --glow-b: #ffc9cd; }
+.lp-backdrop[data-tone="blush"] { --page: #fdf1f5; --glow-a: #ffc6d8; --glow-b: #bfd8ff; }
+
+.lp-blob {
+  position: absolute;
+  width: 85vmax;
+  height: 85vmax;
+  border-radius: 50%;
+  will-change: transform;
+}
+.lp-blob-a {
+  top: -38vmax;
+  right: -22vmax;
+  background: radial-gradient(closest-side, var(--glow-a), transparent);
+  animation: lp-drift-a 26s ease-in-out infinite alternate;
+}
+.lp-blob-b {
+  bottom: -42vmax;
+  left: -26vmax;
+  background: radial-gradient(closest-side, var(--glow-b), transparent);
+  animation: lp-drift-b 32s ease-in-out infinite alternate;
+}
+@keyframes lp-drift-a { to { transform: translate3d(-24vmax, 14vmax, 0) scale(1.12); } }
+@keyframes lp-drift-b { to { transform: translate3d(26vmax, -12vmax, 0) scale(1.1); } }
+
+[data-accent="blue"] { --accent: #2563eb; --ink: #1d4ed8; --soft: #e3edff; --line: #b9d0fb; }
+[data-accent="teal"] { --accent: #0d9488; --ink: #0f766e; --soft: #d8f5ef; --line: #a3e0d6; }
+[data-accent="amber"] { --accent: #ea7a0c; --ink: #b45309; --soft: #ffedd3; --line: #fbd09a; }
+[data-accent="rose"] { --accent: #e11d63; --ink: #be185d; --soft: #ffe2ec; --line: #fdb9d0; }
+
+/* Two-colour text for the second half of a heading. */
+.lp-ink {
+  background: linear-gradient(95deg, #1d4ed8, #0e7490 55%, #0f766e);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/* Reading progress along the top edge, where the browser supports it. */
+.lp-progress { display: none; }
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lp-progress {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 60;
+      height: 3px;
+      transform-origin: left;
+      background: linear-gradient(90deg, #2563eb, #0d9488, #ea7a0c);
+      animation: lp-progress linear both;
+      animation-timeline: scroll();
+    }
+  }
+}
+@keyframes lp-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* In the components layer so Tailwind utilities can still adjust them. */
+@layer components {
+/* ----------------------------------------------------------------- cards */
+
+.lp-card {
+  --accent: #2563eb;
+  --ink: #1d4ed8;
+  --soft: #e3edff;
+  --line: #b9d0fb;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid rgba(148, 178, 222, 0.38);
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 1px 2px rgba(30, 64, 120, 0.05), 0 10px 28px -20px rgba(30, 64, 120, 0.35);
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1), border-color 320ms ease, box-shadow 320ms ease, background-color 320ms ease;
+}
+.lp-card[data-accent="teal"] { --ink: #0f766e; --accent: #0d9488; --soft: #d8f5ef; --line: #a3e0d6; }
+.lp-card[data-accent="amber"] { --ink: #b45309; --accent: #ea7a0c; --soft: #ffedd3; --line: #fbd09a; }
+.lp-card[data-accent="rose"] { --ink: #be185d; --accent: #e11d63; --soft: #ffe2ec; --line: #fdb9d0; }
+.lp-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), var(--soft), transparent 75%);
+  transition: opacity 320ms ease;
+}
+@media (hover: hover) {
+  .lp-card[data-glow]:hover {
+    transform: translateY(-4px);
+    border-color: var(--line);
+    box-shadow: 0 2px 4px rgba(30, 64, 120, 0.05), 0 22px 40px -24px color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+  .lp-card[data-glow]:hover::before { opacity: 1; }
+}
+
+/* Icon tile that fills with its accent when the card is hovered. */
+.lp-tile {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.7rem;
+  background: var(--soft);
+  color: var(--ink);
+  transition: background-color 280ms ease, color 280ms ease, transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@media (hover: hover) {
+  .lp-card:hover .lp-tile { background: var(--accent); color: #fff; transform: rotate(-6deg) scale(1.06); }
+}
+
+/* --------------------------------------------------------------- buttons */
+
+.lp-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  height: 2.5rem;
+  padding-inline: 1.1rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 260ms ease, color 220ms ease, border-color 220ms ease, background-position 520ms ease;
+}
+.lp-btn-sm { height: 2.1rem; padding-inline: 0.95rem; font-size: 0.8125rem; }
+.lp-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.lp-btn:active { transform: scale(0.96); }
+.lp-btn:disabled { opacity: 0.6; cursor: default; }
+.lp-btn svg { transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+.lp-btn-primary {
+  color: #fff;
+  background: linear-gradient(100deg, #2563eb 0%, #1d4ed8 45%, #0e7490 75%, #0f766e 100%) 0% 0 / 260% 100%;
+  box-shadow: 0 8px 18px -9px rgba(37, 99, 235, 0.8);
+}
+.lp-btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.38) 50%, transparent 65%);
+  transform: translateX(-110%);
+}
+/* A white button whose colour spreads out from the pointer. */
+.lp-btn-secondary {
+  color: #0f172a;
+  border: 1px solid #bcd0ee;
+  background: #fff;
+}
+.lp-btn-secondary::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: var(--mx, 50%);
+  top: var(--my, 50%);
+  width: 30rem;
+  height: 30rem;
+  margin: -15rem 0 0 -15rem;
+  border-radius: 50%;
+  background: #1d4ed8;
+  transform: scale(0);
+  transition: transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (hover: hover) {
+  .lp-btn:not(:disabled, :active):hover { transform: translateY(-2px); }
+  .lp-btn:hover .lp-arrow { transform: translateX(4px); }
+  .lp-btn-primary:hover { background-position: 100% 0; box-shadow: 0 14px 26px -12px rgba(14, 116, 144, 0.85); }
+  .lp-btn-primary:hover::after { transform: translateX(110%); transition: transform 700ms ease; }
+  .lp-btn-secondary:hover { color: #fff; border-color: #1d4ed8; }
+  .lp-btn-secondary:hover::before { transform: scale(1); }
+}
+}
+
+/* A thin border whose colours travel around the closing call to action. */
+@property --turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.lp-ring {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(100deg, #e6f0ff, #e2f8f3 60%, #fff3e2) padding-box,
+    conic-gradient(from var(--turn), #2563eb, #0d9488, #f59e0b, #e11d63, #2563eb) border-box;
+  animation: lp-turn 9s linear infinite;
+}
+@keyframes lp-turn { to { --turn: 360deg; } }
+
+/* One slow line of extra features; stops under the pointer. */
+.lp-marquee { overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+.lp-marquee > div { display: flex; width: max-content; animation: lp-marquee 38s linear infinite; }
+.lp-marquee:hover > div { animation-play-state: paused; }
+@keyframes lp-marquee { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .lp-marquee { overflow-x: auto; mask-image: none; }
+}
+
+/* The page stays put while one of the dialogs is open. */
+html:has(body > [data-lenis-prevent]) { overflow: hidden; scrollbar-gutter: stable; background: #c0ccdf; }
+
+/* On phones the feature cards sit in one row to swipe through. */
+@media (max-width: 639px) {
+  .lp-swipe {
+    grid-auto-flow: column;
+    grid-auto-columns: min(78%, 19rem);
+    margin-inline: -1rem;
+    padding: 0.25rem 1rem 1rem;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 1rem;
+    scrollbar-width: none;
+  }
+  .lp-swipe > * { scroll-snap-align: start; }
+}
+
+/* Lenis, the smooth scroller, replaces the browser's own smooth scrolling. */
+html.lenis { height: auto; scroll-behavior: auto; }
+.lenis.lenis-stopped { overflow: clip; }

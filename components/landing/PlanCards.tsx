@@ -25,35 +25,33 @@ const PLANS = [
 /** Both plans, built from lib/seo/pricing.ts. Used on `/` and `/pricing`. */
 export default function PlanCards() {
   return (
-    <div className="mx-auto grid max-w-4xl gap-4 md:grid-cols-2">
+    <div className="mx-auto grid max-w-3xl gap-3.5 md:grid-cols-2">
       {PLANS.map((plan) => {
         const annual = plan.label === "Annual";
         return (
           <article
             key={plan.label}
-            className={`flex h-full flex-col rounded-3xl border bg-white p-6 sm:p-8 ${
-              annual
-                ? "border-2 border-[#2563eb] shadow-[0_32px_64px_-40px_rgba(37,99,235,0.6)]"
-                : "border-[#dfe7f2]"
-            }`}
+            data-glow
+            data-accent={annual ? "teal" : "blue"}
+            className={`lp-card flex h-full flex-col p-5 ${annual ? "lp-ring" : ""}`}
           >
-            <h3 className="text-lg font-semibold text-slate-900">{plan.label}</h3>
-            <p className="mt-3 flex flex-wrap items-baseline gap-x-2">
-              <span className="text-5xl font-bold tracking-[-0.04em] text-slate-900">{plan.display}</span>
-              <span className="text-[15px] text-slate-500">{plan.unit}</span>
+            <h3 className="text-sm font-semibold text-[var(--ink)]">{plan.label}</h3>
+            <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2">
+              <span className="text-[2rem] font-bold leading-tight tracking-[-0.03em] text-slate-900">{plan.display}</span>
+              <span className="text-sm text-slate-600">{plan.unit}</span>
             </p>
-            <p className={`mt-2 text-[15px] font-medium ${annual ? "text-emerald-700" : "text-slate-600"}`}>{plan.note}</p>
-            <p className="mt-6 border-t border-[#e6edf7] pt-5 text-[15px] font-semibold text-slate-900">{plan.intro}</p>
-            <ul className="mb-8 mt-3 space-y-2.5">
+            <p className={`mt-1 text-sm font-medium ${annual ? "text-emerald-700" : "text-slate-600"}`}>{plan.note}</p>
+            <p className="mt-4 border-t border-[#d5e2f5] pt-3.5 text-sm font-semibold text-slate-900">{plan.intro}</p>
+            <ul className="mb-5 mt-2.5 space-y-2">
               {plan.features.map((row) => (
-                <li key={row.feature} className="flex items-start gap-2.5 text-[15px] leading-snug text-slate-700">
-                  <Check className="mt-0.5 size-4 shrink-0 text-[#2563eb]" aria-hidden="true" />
+                <li key={row.feature} className="flex items-start gap-2 text-sm leading-snug text-slate-700">
+                  <Check className="mt-0.5 size-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
                   {row.feature}
                 </li>
               ))}
             </ul>
             <TrialButton className={`${annual ? BTN_PRIMARY : BTN_SECONDARY} mt-auto w-full`}>
-              Request {PRICING.trialDays}-day trial
+              Try {PRICING.trialDays} days first
             </TrialButton>
           </article>
         );

@@ -13,7 +13,7 @@ const DemoRequestModal = dynamic(() => import("./DemoRequestModal"), { ssr: fals
  * (such as the navbar) `position: fixed` would be clipped to that parent.
  */
 export default function TrialButton({
-  children = "Request 14-day trial",
+  children = "Get your 14-day trial",
   className = "",
   onOpen,
 }: {

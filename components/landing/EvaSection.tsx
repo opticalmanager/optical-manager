@@ -1,13 +1,13 @@
 import Image from "next/image";
 import { Clock3, IndianRupee, PackageMinus, TrendingDown } from "lucide-react";
 import { Reveal, Stage } from "./Reveal";
-import { CONTAINER, SectionHeading } from "./ui";
+import { CARD, Section, SectionHeading } from "./ui";
 import EvaDemo from "./EvaDemo";
 
 const STEPS = [
-  { title: "You ask", body: "In plain words, by voice, or with a photo of a bill." },
-  { title: "Eva reads your records", body: "Sales, stock, orders and dues from your own shops, not a guess." },
-  { title: "You approve", body: "Stock, price, payment and order changes wait for your tap. Eva cannot delete anything." },
+  { title: "You ask", body: "Type it, say it, or send a photo of a bill." },
+  { title: "Eva reads your records", body: "Your own sales, stock, orders and dues. No guessing." },
+  { title: "You approve", body: "Stock, price and payment changes wait for your tap." },
 ];
 
 /** The four checks in eva/insights/anomalyEngine.ts. */
@@ -20,62 +20,56 @@ const WATCHES = [
 
 export default function EvaSection() {
   return (
-    <section
-      id="eva"
-      aria-labelledby="eva-heading"
-      className="scroll-mt-16 overflow-hidden bg-[linear-gradient(180deg,#eaf2ff_0%,#dbe9ff_60%,#eaf2ff_100%)] py-16 sm:py-24"
-    >
-      <div className={CONTAINER}>
-        <div className="grid items-center gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
-          <div>
-            <Stage className="mb-5 w-fit">
-              <div className="relative">
-                <span aria-hidden="true" className="lp-a-halo absolute inset-3 rounded-full bg-[#7fb0ff]/50" />
-                <Image
-                  src="/images/eva/eva-mascot.png"
-                  alt="Eva, the Optical Manager AI assistant"
-                  width={144}
-                  height={144}
-                  className="lp-a-float relative size-28 sm:size-36"
-                />
-              </div>
-            </Stage>
-            <SectionHeading id="eva-heading" align="left" title="Meet Eva." accent="Every bill in your shop, already read.">
-              Eva is the AI assistant in the owner panel. Ask how business is
-              going, hand over a supplier bill, or let Eva point out what needs
-              you today.
-            </SectionHeading>
-            <Reveal delay={120}>
-              <ol className="mt-7 space-y-5 border-l-2 border-[#a9c6f7] pl-5">
-                {STEPS.map((step) => (
-                  <li key={step.title}>
-                    <h3 className="font-semibold text-slate-900">{step.title}</h3>
-                    <p className="mt-0.5 text-[15px] leading-relaxed text-slate-600">{step.body}</p>
-                  </li>
-                ))}
-              </ol>
-            </Reveal>
-          </div>
-
-          <Reveal delay={80}>
-            <EvaDemo />
+    <Section id="eva" tone="peach">
+      <div className="grid items-center gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-12">
+        <div>
+          <Stage className="mb-3 w-fit">
+            <div className="relative">
+              <span aria-hidden="true" className="lp-a-halo absolute inset-2 rounded-full bg-[#ffc37d]/60" />
+              <Image
+                src="/images/eva/eva-mascot.png"
+                alt="Eva, the Optical Manager AI assistant"
+                width={96}
+                height={96}
+                className="lp-a-float relative size-20"
+              />
+            </div>
+          </Stage>
+          <SectionHeading id="eva-heading" align="left" title="Meet Eva." accent="Your shop's numbers, in plain answers.">
+            Eva is the AI assistant in the owner panel. It reads what your
+            staff already enter, then tells you what to fix and where to earn
+            more.
+          </SectionHeading>
+          <Reveal delay={100}>
+            <ol className="mt-5 space-y-2.5">
+              {STEPS.map((step, i) => (
+                <li key={step.title} className="flex gap-3">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#ffe3bd] text-[13px] font-bold text-[#9a4709]">{i + 1}</span>
+                  <p className="pt-0.5 text-sm leading-relaxed text-slate-600">
+                    <strong className="font-semibold text-slate-900">{step.title}.</strong> {step.body}
+                  </p>
+                </li>
+              ))}
+            </ol>
           </Reveal>
         </div>
 
-        <Reveal className="mt-12 lg:mt-16">
-          <div className="grid gap-5 border-t border-[#b7d0f7] pt-7 lg:grid-cols-[auto_1fr] lg:items-center lg:gap-10">
-            <h3 className="text-lg font-semibold tracking-[-0.015em] text-slate-900">Eva keeps watch for</h3>
-            <ul className="grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
-              {WATCHES.map(({ icon: Icon, label }) => (
-                <li key={label} className="flex items-center gap-2.5 text-[15px] font-medium text-slate-700">
-                  <Icon className="size-5 shrink-0 text-[#2563eb]" aria-hidden="true" />
-                  {label}
-                </li>
-              ))}
-            </ul>
-          </div>
+        <Reveal delay={80}>
+          <EvaDemo />
         </Reveal>
       </div>
-    </section>
+
+      <Reveal className="mt-8">
+        <h3 className="text-sm font-semibold text-slate-900">Eva also warns you about</h3>
+        <ul className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {WATCHES.map(({ icon: Icon, label }) => (
+            <li key={label} data-glow data-accent="amber" className={`${CARD} flex items-center gap-2.5 p-3 text-sm font-medium leading-snug text-slate-800`}>
+              <span className="lp-tile"><Icon className="size-[18px]" aria-hidden="true" /></span>
+              {label}
+            </li>
+          ))}
+        </ul>
+      </Reveal>
+    </Section>
   );
 }

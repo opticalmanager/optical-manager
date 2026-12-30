@@ -1,36 +1,40 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Stage } from "./Reveal";
+import { ArrowRight } from "lucide-react";
+import { Reveal, Stage } from "./Reveal";
 import TrialButton from "./TrialButton";
-import { CONTAINER } from "./ui";
+import { BTN_PRIMARY, BTN_SECONDARY, CONTAINER } from "./ui";
 
 /** Closing call to action on the inner public pages. */
 export default function CtaBand({
-  title = "See it with your own shop's stock and bills.",
-  body = "Request a 14-day trial and our team will set up your access on WhatsApp.",
+  title = "See it with your own stock and bills.",
+  body = "Try it for 14 days. Our team sets up your access on WhatsApp.",
 }: {
   title?: string;
   body?: string;
 }) {
   return (
-    <section className={`${CONTAINER} py-16 sm:py-24`}>
-      <div className="relative overflow-hidden rounded-3xl bg-[#1d4ed8] px-6 py-10 text-white sm:px-12 sm:py-14">
-        <div className="relative z-10 max-w-xl">
-          <h2 className="text-balance text-3xl font-bold leading-[1.12] tracking-[-0.03em] sm:text-4xl">{title}</h2>
-          <p className="mt-3 text-lg leading-relaxed text-blue-100">{body}</p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <TrialButton className="h-11 cursor-pointer rounded-full bg-white px-5 text-sm font-semibold text-[#1d4ed8] transition hover:bg-blue-50 active:scale-[0.98]">
-              Request 14-day trial
+    <section data-tone="mint" className={`${CONTAINER} py-12 sm:py-16`}>
+      <Reveal>
+        <div className="lp-ring flex flex-col gap-4 rounded-2xl p-5 sm:flex-row sm:flex-wrap sm:items-center lg:flex-nowrap lg:px-7">
+          <Stage className="hidden shrink-0 sm:block">
+            <Image src="/images/eva/eva-mascot-sm.png" alt="" width={64} height={64} className="lp-a-float size-14" />
+          </Stage>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-balance text-xl font-bold leading-tight tracking-[-0.02em] text-slate-900">{title}</h2>
+            <p className="mt-1 text-sm leading-relaxed text-slate-600">{body}</p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <TrialButton className={BTN_PRIMARY}>
+              Get your 14-day trial
+              <ArrowRight className="lp-arrow size-4" aria-hidden="true" />
             </TrialButton>
-            <Link href="/#contact" className="inline-flex h-11 items-center rounded-full border border-white/40 px-5 text-sm font-semibold transition hover:bg-white/10">
+            <Link href="/#contact" className={BTN_SECONDARY}>
               Book a live demo
             </Link>
           </div>
         </div>
-        <Stage className="absolute -bottom-10 right-6 hidden lg:block">
-          <Image src="/images/eva/eva-mascot.png" alt="" width={300} height={300} className="lp-a-float size-72" />
-        </Stage>
-      </div>
+      </Reveal>
     </section>
   );
 }

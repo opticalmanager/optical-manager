@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { motion } from "framer-motion";
+import { MessageCircle } from "lucide-react";
 import { useAutoAdvance } from "./useAutoAdvance";
 
 /**
@@ -45,8 +46,8 @@ export default function GrowthExplorer() {
   const { ref, active, pick } = useAutoAdvance<HTMLDivElement>(GROUPS.length, 4200);
 
   return (
-    <div ref={ref} className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-10">
-      <ul className="divide-y divide-[#e2eaf5] border-y border-[#e2eaf5]">
+    <div ref={ref} data-accent="rose" className="grid gap-3.5 lg:grid-cols-[1.25fr_0.75fr]">
+      <ul className="grid gap-2 sm:grid-cols-2">
         {GROUPS.map((group, i) => {
           const on = i === active;
           return (
@@ -55,54 +56,57 @@ export default function GrowthExplorer() {
                 type="button"
                 aria-pressed={on}
                 onClick={() => pick(i)}
-                className="flex w-full cursor-pointer items-start gap-4 py-4 text-left"
+                data-glow
+                data-accent="rose"
+                className="lp-card flex h-full w-full cursor-pointer flex-col p-3.5 text-left"
               >
-                <span
-                  aria-hidden="true"
-                  className={`mt-1 w-1 self-stretch rounded-full transition-colors duration-300 ${on ? "bg-[#2563eb]" : "bg-[#e2eaf5]"}`}
-                />
-                <span className="flex-1">
-                  <span className={`block text-lg font-semibold tracking-[-0.015em] transition-colors ${on ? "text-[#1d4ed8]" : "text-slate-900"}`}>
-                    {group.name}
-                  </span>
-                  <span className="mt-0.5 block text-[15px] leading-relaxed text-slate-600">{group.why}</span>
+                {on && (
+                  <motion.span
+                    layoutId="growth-group"
+                    className="absolute inset-0 -z-10 rounded-[0.95rem] border-2 border-[var(--accent)] bg-[var(--soft)]"
+                    transition={{ type: "spring", stiffness: 380, damping: 34 }}
+                  />
+                )}
+                <span className={`block text-[15px] font-semibold tracking-[-0.01em] transition-colors ${on ? "text-[var(--ink)]" : "text-slate-900"}`}>
+                  {group.name}
                 </span>
-                <ChevronDown aria-hidden="true" className={`mt-1.5 size-4 transition ${on ? "-rotate-90 text-[#2563eb]" : "-rotate-90 text-slate-300"}`} />
+                <span className="mt-0.5 block text-[13px] leading-relaxed text-slate-600">{group.why}</span>
               </button>
             </li>
           );
         })}
       </ul>
 
-      <div className="order-first flex flex-col justify-center rounded-3xl lg:order-last bg-[#e6f4ec] p-5 sm:p-8">
-        <p className="text-sm font-semibold text-emerald-900">WhatsApp message</p>
-        <div className="mt-4 grid">
+      <div className="lp-card order-first flex flex-col p-4 lg:order-last" data-accent="teal">
+        <p className="flex items-center gap-2 text-[13px] font-semibold text-[var(--ink)]">
+          <MessageCircle className="size-4" aria-hidden="true" />
+          WhatsApp message, ready to send
+        </p>
+        <div className="mt-3 grid flex-1 rounded-xl bg-[var(--soft)] p-3">
           {GROUPS.map((group, i) => (
-            <div
+            <p
               key={group.name}
               aria-hidden={i !== active}
-              className={`self-start [grid-area:1/1] transition-[opacity,transform,filter] duration-500 ${
-                i === active ? "opacity-100" : "pointer-events-none translate-y-3 opacity-0 blur-[5px]"
+              className={`self-start rounded-xl rounded-tl-sm bg-white p-3 text-sm leading-relaxed text-slate-800 [grid-area:1/1] transition-[opacity,transform,filter] duration-500 ${
+                i === active ? "opacity-100" : "pointer-events-none translate-y-3 opacity-0 blur-[4px]"
               }`}
             >
-              <p className="rounded-2xl rounded-tl-md bg-white p-5 text-[17px] leading-relaxed text-slate-800 shadow-[0_16px_32px_-24px_rgba(6,78,59,0.6)]">
-                {group.message.map((part, n) =>
-                  part.startsWith("{") ? (
-                    <span key={n} className="rounded-md bg-[#e3edff] px-1.5 py-0.5 text-[15px] font-medium text-[#1d4ed8]">
-                      {part.slice(1, -1)}
-                    </span>
-                  ) : (
-                    part
-                  )
-                )}
-              </p>
-            </div>
+              {group.message.map((part, n) =>
+                part.startsWith("{") ? (
+                  <span key={n} className="rounded bg-[#e3edff] px-1 py-0.5 text-[13px] font-medium text-[#1d4ed8]">
+                    {part.slice(1, -1)}
+                  </span>
+                ) : (
+                  part
+                )
+              )}
+            </p>
           ))}
         </div>
-        <ul className="mt-6 space-y-2 text-[15px] leading-snug text-emerald-950">
-          <li>You choose the customers and edit the words before it goes out.</li>
-          <li>Anyone messaged in the last 14 days is left out, so nobody feels chased.</li>
-        </ul>
+        <p className="mt-3 text-[13px] leading-relaxed text-slate-600">
+          You pick the customers and edit the words. Anyone messaged in the last
+          14 days is left out.
+        </p>
       </div>
     </div>
   );

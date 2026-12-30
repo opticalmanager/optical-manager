@@ -97,7 +97,7 @@ export default function Navbar() {
           className={`relative mx-auto rounded-[1.75rem] border transition-[max-width,background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             raised
               ? "max-w-5xl border-[#dbe5f3] bg-white/95 shadow-[0_14px_40px_-18px_rgba(15,23,42,0.32)] backdrop-blur-xl"
-              : "max-w-7xl border-transparent bg-transparent"
+              : "max-w-6xl border-transparent bg-transparent"
           }`}
         >
           <nav aria-label="Primary" className="flex h-13 items-center justify-between gap-4 pl-3 pr-2 sm:pl-4">
@@ -148,8 +148,8 @@ export default function Navbar() {
                 Sign in
               </Link>
               <TrialButton
-                className={`hidden h-9 cursor-pointer items-center whitespace-nowrap rounded-full bg-[#2563eb] px-4 text-sm font-semibold text-white transition hover:bg-[#1d4ed8] active:scale-[0.98] ${
-                  open ? "" : "min-[380px]:inline-flex"
+                className={`lp-btn lp-btn-primary lp-btn-sm ${
+                  open ? "max-lg:hidden" : "max-[379px]:hidden"
                 }`}
               >
                 Start trial
@@ -193,7 +193,7 @@ export default function Navbar() {
                       href={link.href}
                       onClick={() => setOpen(false)}
                       aria-current={pathname === link.href ? "page" : undefined}
-                      className="block rounded-xl px-3 py-3 text-lg font-semibold tracking-[-0.01em] text-slate-900 active:bg-[#e8effc] aria-[current=page]:text-[#2563eb]"
+                      className="block rounded-xl px-3 py-2.5 text-base font-semibold tracking-[-0.01em] text-slate-900 active:bg-[#e8effc] aria-[current=page]:text-[#2563eb]"
                     >
                       {link.label}
                     </Link>
@@ -203,13 +203,13 @@ export default function Navbar() {
               <div className="grid grid-cols-2 gap-2 p-3">
                 <Link
                   href="/login"
-                  className="grid h-12 place-items-center rounded-full border border-[#d3deed] text-sm font-semibold text-slate-900"
+                  className="lp-btn lp-btn-secondary"
                 >
                   Sign in
                 </Link>
                 <TrialButton
                   onOpen={() => setOpen(false)}
-                  className="h-12 cursor-pointer rounded-full bg-[#2563eb] text-sm font-semibold text-white"
+                  className="lp-btn lp-btn-primary"
                 >
                   Start trial
                 </TrialButton>

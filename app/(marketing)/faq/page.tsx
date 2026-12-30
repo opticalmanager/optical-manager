@@ -69,27 +69,30 @@ function faqGraph() {
   };
 }
 
+const TONES = ["sky", "mint", "peach", "blush"];
+
 export default function FaqPage() {
   return (
     <>
       <JsonLd data={faqGraph()} />
 
-      <PageHeader crumb="FAQ" title="Questions about Optical Manager," accent="answered plainly.">
+      <PageHeader crumb="FAQ" title="Everything owners ask," accent="answered straight.">
         Billing, GST, Eva AI, barcode labels, prescriptions, offline use and
         pricing, for optical shop owners in India.
       </PageHeader>
 
-      <div className={`${CONTAINER} space-y-14 pt-4`}>
-        {GROUPED.map((group) => (
+      <div className={`${CONTAINER} space-y-9`}>
+        {GROUPED.map((group, i) => (
           <section
             key={group.category}
             id={group.category}
+            data-tone={TONES[i % TONES.length]}
             aria-labelledby={`faq-${group.category}`}
-            className="grid scroll-mt-24 gap-4 lg:grid-cols-[0.8fr_1.6fr] lg:gap-16"
+            className="grid scroll-mt-24 gap-4 lg:grid-cols-[0.8fr_1.6fr] lg:gap-10"
           >
             <h2
               id={`faq-${group.category}`}
-              className="text-2xl font-bold tracking-[-0.025em] text-slate-900 lg:pt-4"
+              className="text-lg font-bold tracking-[-0.02em] text-slate-900 lg:pt-3"
             >
               {group.label}
             </h2>
@@ -98,7 +101,7 @@ export default function FaqPage() {
         ))}
       </div>
 
-      <CtaBand title="Still not sure? See it running." body="We will show you your own daily work in it, on a call or over WhatsApp." />
+      <CtaBand title="Still deciding? See it live." body="We will walk you through your own daily work, on a call or on WhatsApp." />
     </>
   );
 }
